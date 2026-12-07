@@ -1,0 +1,11 @@
+{
+  "infinite_trades.settings.category": "التداول اللامحدود",
+  "infinite_trades.settings.infinite_uses": "مقايضة لا نهائية (بدون نفاد)",
+  "infinite_trades.settings.infinite_uses.tooltip": "يعيد عداد الاستخدام إلى الصفر بعد كل مقايضة حتى لا تُقفل التداولات أبداً، حتى عند أخذ حزمة كاملة دفعة واحدة.",
+  "infinite_trades.settings.no_demand_markup": "منع غلاء الأسعار مع كثرة الطلب",
+  "infinite_trades.settings.no_demand_markup.tooltip": "يمنع ارتفاع الأسعار عند تكرار نفس المقايضة، مع الحفاظ على خصومات بطل القرية وعلاج القروي الزومبي.",
+  "infinite_trades.settings.unlock_on_interact": "تعبئة فورية عند الضغط على القروي",
+  "infinite_trades.settings.unlock_on_interact.tooltip": "يعيد تعبئة جميع التداولات فور الضغط على القروي، ويفتح التداولات التي نفدت قبل تثبيت المود.",
+  "infinite_trades.settings.wandering_trader": "تضمين التاجر المتجول",
+  "infinite_trades.settings.wandering_trader.tooltip": "تطبيق المقايضة اللامحدودة والتعبئة الفورية على التاجر المتجول أيضاً."
+}
