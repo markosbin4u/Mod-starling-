@@ -845,7 +845,7 @@ fn with_session<T>(
     host: &mut dyn ServerHost,
     player: PlayerRef,
     prefs: Prefs,
-    edit: impl FnOnce(&mut Session) -> Result<T, Box<Text>>,
+    edit: impl FnOnce(&mut Session, &dyn Host) -> Result<T, Box<Text>>,
 ) -> Result<T, Box<Text>> {
     let uuid = player.uuid();
     let mut store = Store::lock(&shared.store);
@@ -854,7 +854,9 @@ fn with_session<T>(
         let Some(session) = store.sessions.get_mut(&uuid) else {
             return Err(fail(no_placement()));
         };
-        let out = edit(session)?;
+        // Reborrow `&mut dyn ServerHost` as `&dyn Host` only for `edit`, then release it before
+        // `update_hud` needs `&mut dyn ServerHost` again (closures never capture outer `host`).
+        let out = edit(session, host)?;
         // `Session::to_saved` reads only placement + layer mode, so refreshing the HUD before
         // releasing the `&mut Session` borrow keeps `Store::mark_saved(&mut self)` borrow-safe.
         update_hud(host, player, uuid, session, prefs, now, true);
@@ -912,7 +914,7 @@ fn origin_panel_lines(session: &Session) -> Vec<Text> {
 
 fn origin_panel(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
     let (player, prefs) = player_guard(shared, host, cmd)?;
-    let lines = with_session(shared, host, player, prefs, |s| Ok(origin_panel_lines(s)))?;
+    let lines = with_session(shared, host, player, prefs, |s, _| Ok(origin_panel_lines(s)))?;
     send(host, Some(player), lines);
     Ok(1)
 }
@@ -953,7 +955,7 @@ pub fn shift_mode_clamped(mode: LayerMode, dy: i64) -> LayerMode {
 fn origin_here(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
     let (player, prefs) = player_guard(shared, host, cmd)?;
     let pos = player_block_pos(host, player);
-    let lines = with_session(shared, host, player, prefs, |session| {
+    let lines = with_session(shared, host, player, prefs, |session, host| {
         set_origin_and_layers(session, host, prefs, pos)?;
         Ok(origin_panel_lines(session))
     })?;
@@ -964,7 +966,7 @@ fn origin_here(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInv
 fn origin_set(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
     let (player, prefs) = player_guard(shared, host, cmd)?;
     let pos = arg_pos(cmd, "pos").ok_or_else(|| fail(tr1("msg.bad_arg", "Invalid value: %s", s("pos"))))?;
-    let lines = with_session(shared, host, player, prefs, |session| {
+    let lines = with_session(shared, host, player, prefs, |session, host| {
         set_origin_and_layers(session, host, prefs, pos)?;
         Ok(origin_panel_lines(session))
     })?;
@@ -979,7 +981,7 @@ fn origin_move(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInv
         arg_int(cmd, "dy").unwrap_or(0),
         arg_int(cmd, "dz").unwrap_or(0),
     ];
-    let lines = with_session(shared, host, player, prefs, |session| {
+    let lines = with_session(shared, host, player, prefs, |session, host| {
         let old = session.placement.origin;
         let mut next = [0; 3];
         for i in 0..3 {
@@ -1011,7 +1013,7 @@ fn origin_move(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInv
 fn step_size(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
     let (player, prefs) = player_guard(shared, host, cmd)?;
     let step = arg_int(cmd, "blocks").unwrap_or(1).clamp(1, 64);
-    let lines = with_session(shared, host, player, prefs, |session| {
+    let lines = with_session(shared, host, player, prefs, |session, _| {
         session.move_step = step;
         Ok(origin_panel_lines(session))
     })?;
@@ -1030,7 +1032,7 @@ pub fn parse_rotation_arg(text: &str, current: Rotation) -> Option<Rotation> {
 fn rotate(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
     let (player, prefs) = player_guard(shared, host, cmd)?;
     let arg = arg_str(cmd, "deg").map(str::to_string);
-    let (deg, lines) = with_session(shared, host, player, prefs, |session| {
+    let (deg, lines) = with_session(shared, host, player, prefs, |session, host| {
         let current = session.placement.rotation;
         let next = match arg.as_deref() {
             None => current.then(Rotation::Clockwise90),
@@ -1066,7 +1068,7 @@ pub fn parse_mirror_arg(text: &str) -> Option<Mirror> {
 fn mirror(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
     let (player, prefs) = player_guard(shared, host, cmd)?;
     let arg = arg_str(cmd, "axis").map(str::to_string);
-    let lines = with_session(shared, host, player, prefs, |session| {
+    let lines = with_session(shared, host, player, prefs, |session, host| {
         let next = match arg.as_deref() {
             None => plan::cycle_mirror(session.placement.mirror),
             Some(raw) => parse_mirror_arg(raw)

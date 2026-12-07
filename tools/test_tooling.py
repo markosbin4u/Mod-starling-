@@ -626,7 +626,7 @@ class NativeSdkCheckTests(unittest.TestCase):
                 self.assertIs(parsed["dependencies"]["schem-core"]["default-features"], False)
                 self.assertTrue((staged.stage_dir / "src" / "schem_core" / "src" / "inflate.rs").is_file())
                 text_rs = (staged.stage_dir / "src" / "text.rs").read_text(encoding="utf-8")
-                self.assertIn("use mod_api::text::{TextClick, TextStyle};", text_rs)
+                self.assertIn("use mod_api::text::TextClick;", text_rs)
 
     def test_subtable_target_alias_and_cache_dirs(self) -> None:
         cargo = (
@@ -802,7 +802,11 @@ class NativeSdkCheckTests(unittest.TestCase):
                     self.assertFalse(bad, f"{rs}: {sorted(bad)} must come from mod_api::text::{{...}}")
         self.assertGreaterEqual(checked, 5)
         planner_text = (ROOT / "mods" / "schem_planner" / "src" / "text.rs").read_text(encoding="utf-8")
-        self.assertIn("use mod_api::text::{TextClick, TextStyle};", planner_text)
+        self.assertIn("use mod_api::text::TextClick;", planner_text)
+        # `TextStyle` is #[non_exhaustive]: cross-crate struct literals fail E0639 even with ..Default.
+        for rs in sorted((ROOT / "mods" / "schem_planner" / "src").glob("*.rs")):
+            code_only = re.sub(r"(?m)//.*$", "", rs.read_text(encoding="utf-8"))
+            self.assertNotRegex(code_only, r"\bTextStyle\s*\{", rs.name)
 
     def test_multi_diagnostic_annotations_and_player_handle_gate(self) -> None:
         multi = (
@@ -815,6 +819,14 @@ class NativeSdkCheckTests(unittest.TestCase):
             "error: aborting due to 2 previous errors\n\n"
             "error: could not compile `mod-schem_planner` (lib) due to 2 previous errors\n"
         )
+        dup_target = (
+            "error[E0599]: no method named `block_states` found for reference `&dyn Host`\n"
+            "   --> mods/schem_planner/src/session.rs:241:25\n\n"
+            "error[E0599]: no method named `block_states` found for reference `&dyn mod_api::Host`\n"
+            "   --> mods/schem_planner/src/session.rs:241:25\n"
+        )
+        self.assertEqual(len(nsdk.diagnostic_blocks(dup_target)), 1, "lib + lib test duplicates collapse")
+
         out = nsdk.emit_annotations(multi, 101, ROOT)
         anns = [line for line in out.splitlines() if line.startswith("::error")]
         self.assertEqual(len(anns), 2, out)
@@ -832,7 +844,10 @@ class NativeSdkCheckTests(unittest.TestCase):
         self.assertGreaterEqual(len(calls), 20)
         for args in calls:
             self.assertEqual(args.replace(" ", ""), "shared,host,cmd")
-        self.assertIn("player\n        .dimension(read_host)", (planner_src / "session.rs").read_text(encoding="utf-8"))
+        session_src = (planner_src / "session.rs").read_text(encoding="utf-8")
+        self.assertIn("player\n        .dimension(read_host)", session_src)
+        self.assertIn("HostBlockStates", session_src, "&dyn Host::block_states() needs HostBlockStates in scope")
+        self.assertIn("FnOnce(&mut Session, &dyn Host)", commands)
 
     def test_mods_workflow_runs_native_sdk_gate(self) -> None:
         wf = (ROOT / ".github" / "workflows" / "mods.yml").read_text(encoding="utf-8")

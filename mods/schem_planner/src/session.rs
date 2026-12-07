@@ -7,8 +7,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use mod_api::{
-    BlockKey, BlockState as GameState, BlockStates, Host, Identifier, ItemIdLookup, ItemKey,
-    ItemStack, PlayerRef, ServerHost, Sidebar, SidebarLine, Text,
+    BlockKey, BlockState as GameState, BlockStates, Host, HostBlockStates, Identifier, ItemIdLookup,
+    ItemKey, ItemStack, PlayerRef, ServerHost, Sidebar, SidebarLine, Text,
 };
 use schem_core::materials::{items_for_state, planted_by};
 use schem_core::placement::{LayerMode, Placement};

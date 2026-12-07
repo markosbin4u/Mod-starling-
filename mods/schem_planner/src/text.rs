@@ -6,7 +6,7 @@
 
 use std::fmt::Display;
 
-use mod_api::text::{TextClick, TextStyle};
+use mod_api::text::TextClick;
 use mod_api::{Text, TextHover};
 use schem_core::placement::LayerMode;
 use schem_core::plan::MaterialSort;
@@ -112,43 +112,37 @@ pub fn tr8(
     tr(key, fallback, vec![a, b, c, d, e, f, g, h])
 }
 
-pub fn colored(text: Text, color: &str) -> Text {
-    text.with_style(TextStyle {
-        color: Some(color.to_string()),
-        ..TextStyle::default()
-    })
+pub fn colored(mut text: Text, color: &str) -> Text {
+    // `TextStyle` is `#[non_exhaustive]`, so cross-crate code mutates public fields on `Text`
+    // instead of struct-literal update syntax (the pattern Starling's own native tests use).
+    text.style.color = Some(color.to_string());
+    text
 }
 
-pub fn heading(text: Text) -> Text {
-    text.with_style(TextStyle {
-        color: Some(GOLD.to_string()),
-        bold: Some(true),
-        ..TextStyle::default()
-    })
+pub fn heading(mut text: Text) -> Text {
+    text.style.color = Some(GOLD.to_string());
+    text.style.bold = Some(true);
+    text
 }
 
 /// Tappable chat button running an internally built `/schem ...` command line.
-pub fn run_button(label: Text, command: String, color: &str) -> Text {
+pub fn run_button(mut label: Text, command: String, color: &str) -> Text {
     let hint = command.clone();
-    label.with_style(TextStyle {
-        color: Some(color.to_string()),
-        bold: Some(true),
-        click: Some(TextClick::RunCommand(command)),
-        hover: Some(TextHover::Text(Box::new(s(hint)))),
-        ..TextStyle::default()
-    })
+    label.style.color = Some(color.to_string());
+    label.style.bold = Some(true);
+    label.style.click = Some(TextClick::RunCommand(command));
+    label.style.hover = Some(TextHover::Text(Box::new(s(hint))));
+    label
 }
 
 /// Tappable chat button copying `value` (e.g. the on-device schematics folder) to the clipboard.
-pub fn copy_button(label: Text, value: &str) -> Text {
-    label.with_style(TextStyle {
-        color: Some(AQUA.to_string()),
-        bold: Some(true),
-        underlined: Some(true),
-        click: Some(TextClick::CopyToClipboard(value.to_string())),
-        hover: Some(TextHover::Text(Box::new(s(value)))),
-        ..TextStyle::default()
-    })
+pub fn copy_button(mut label: Text, value: &str) -> Text {
+    label.style.color = Some(AQUA.to_string());
+    label.style.bold = Some(true);
+    label.style.underlined = Some(true);
+    label.style.click = Some(TextClick::CopyToClipboard(value.to_string()));
+    label.style.hover = Some(TextHover::Text(Box::new(s(value))));
+    label
 }
 
 /// Joins components with one literal space so LTR buttons stay separated in RTL chat.

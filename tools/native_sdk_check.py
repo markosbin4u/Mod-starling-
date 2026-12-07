@@ -51,9 +51,11 @@ DEP_SECTIONS = ("dependencies", "dev-dependencies", "build-dependencies")
 # infinite_trades v0.1.0) byte-identical across stable-Clippy bumps while every correctness,
 # suspicious, complexity and perf lint stays denied via `-D warnings`.
 CLIPPY_ARGS = ("-D", "warnings", "-A", "clippy::question_mark")
-MAX_ANNOTATIONS_PER_MOD = 8
+# GitHub shows at most 10 error annotations per step; 9 unique + 1 overflow notice fits.
+MAX_ANNOTATIONS_PER_MOD = 9
 DIAG_START_RE = re.compile(r"(?m)^(?:error(?:\[[^\]]+\])?: |---- .+ stdout ----|thread '[^']+' panicked )")
 DIAG_SKIP_RE = re.compile(r"^error: (?:aborting due to|could not compile |\d+ warnings? emitted)")
+DIAG_CODE_RE = re.compile(r"^error(\[[^\]]+\])?: ([^\n]+)")
 
 
 class CheckError(RuntimeError):
@@ -473,10 +475,12 @@ def normalize_diagnostics(log: str, staged: StagedMod, root: Path, starling_src:
 
 
 def diagnostic_blocks(log: str) -> list[str]:
-    """Split human Cargo/rustc/Clippy output into individual diagnostics (not just the first 4.5 KiB).
+    """Split human Cargo/rustc/Clippy output into unique individual diagnostics (not just 4.5 KiB).
 
     Blank lines inside multi-line `help:` / code-frame blocks are preserved; a new block starts at
     column-0 `error:` / `error[Exxxx]:` / test `---- ... stdout ----` / `thread '...' panicked`.
+    `--all-targets` compiles both `lib` and `lib test`, which report the same error at the same
+    primary `--> path:line:col` (sometimes spelled `Host` vs `mod_api::Host`); those collapse to one.
     """
     clean = ci_annotate.ANSI_RE.sub("", log)
     starts = [m.start() for m in DIAG_START_RE.finditer(clean)]
@@ -484,17 +488,28 @@ def diagnostic_blocks(log: str) -> list[str]:
         return []
     starts.append(len(clean))
     blocks: list[str] = []
+    seen: set[tuple[str, str, str]] = set()
     for a, b in zip(starts, starts[1:], strict=False):
         block = clean[a:b].rstrip() + "\n"
         first = block.splitlines()[0]
         if DIAG_SKIP_RE.match(first):
             continue
+        code_m = DIAG_CODE_RE.match(first)
+        loc = ci_annotate.LOCATION_RE.search(block)
+        key = (
+            code_m.group(1) if code_m else first.split(":", 1)[0],
+            loc.group(0).strip() if loc else "",
+            re.sub(r"\b\w+::", "", code_m.group(2)) if code_m else first,
+        )
+        if key in seen:
+            continue
+        seen.add(key)
         blocks.append(block[:4500])
     return blocks
 
 
 def emit_annotations(log: str, rc: int, root: Path) -> str:
-    """Publish up to MAX_ANNOTATIONS_PER_MOD file-linked diagnostics so one CI run shows a batch."""
+    """Publish up to MAX_ANNOTATIONS_PER_MOD unique file-linked diagnostics per CI run."""
     if rc == 0:
         return ci_annotate.annotation_for(log, rc, workspace=root)
     blocks = diagnostic_blocks(log)
