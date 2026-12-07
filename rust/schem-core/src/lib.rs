@@ -2972,6 +2972,9 @@ pub mod nbt {
             // Modified UTF-8: fine as lossy UTF-8 for block and region names.
             Ok(String::from_utf8_lossy(bytes).into_owned())
         }
+        // Keep the adapted upstream reader's portable `chunks_exact` idiom rather than
+        // raising the toolchain floor for nightly-era `slice::as_chunks` suggestions.
+        #[allow(clippy::chunks_exact_to_as_chunks)]
         fn payload(&mut self, kind: u8, depth: usize) -> R<Tag> {
             if depth > MAX_DEPTH {
                 return Err("NBT: nested too deeply".into());

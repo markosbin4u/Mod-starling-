@@ -11,21 +11,22 @@ fn wide_palette_schematic() -> Schematic {
     // 7, 14, ... cross a u64 boundary (7*9 = 63 -> bits 63..71).
     let size = [9, 5, 3];
     let mut b = RegionBuilder::new(size);
-    let mut ids = Vec::new();
-    ids.push(b.intern(BlockState::air())); // 0
-    ids.push(b.intern(BlockState::new("minecraft:stone", &[]))); // 1
-    ids.push(b.intern(BlockState::new(
-        "minecraft:oak_slab",
-        &[("type", "double"), ("waterlogged", "false")],
-    ))); // 2
-    ids.push(b.intern(BlockState::new(
-        "minecraft:oak_door",
-        &[("facing", "north"), ("half", "upper"), ("hinge", "left"), ("open", "false"), ("powered", "false")],
-    ))); // 3 -> 0 items
-    ids.push(b.intern(BlockState::new("minecraft:snow", &[("layers", "4")]))); // 4
-    ids.push(b.intern(BlockState::new("minecraft:water", &[("level", "0")]))); // 5
-    ids.push(b.intern(BlockState::new("minecraft:wheat", &[("age", "7")]))); // 6
-    ids.push(b.intern(BlockState::new("minecraft:structure_void", &[]))); // 7
+    let mut ids = vec![
+        b.intern(BlockState::air()), // 0
+        b.intern(BlockState::new("minecraft:stone", &[])), // 1
+        b.intern(BlockState::new(
+            "minecraft:oak_slab",
+            &[("type", "double"), ("waterlogged", "false")],
+        )), // 2
+        b.intern(BlockState::new(
+            "minecraft:oak_door",
+            &[("facing", "north"), ("half", "upper"), ("hinge", "left"), ("open", "false"), ("powered", "false")],
+        )), // 3 -> 0 items
+        b.intern(BlockState::new("minecraft:snow", &[("layers", "4")])), // 4
+        b.intern(BlockState::new("minecraft:water", &[("level", "0")])), // 5
+        b.intern(BlockState::new("minecraft:wheat", &[("age", "7")])), // 6
+        b.intern(BlockState::new("minecraft:structure_void", &[])), // 7
+    ];
     for k in 8..288 {
         let slot = k.to_string();
         ids.push(b.intern(BlockState::new(&format!("test:state_{k}"), &[("slot", slot.as_str())])));
