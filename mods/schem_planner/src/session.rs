@@ -542,11 +542,11 @@ impl Session {
             }
             found
         });
-        if let Some(counts) = counts {
-            if counts != self.carried {
-                self.carried = counts;
-                self.invalidate_hud();
-            }
+        if let Some(counts) = counts
+            && counts != self.carried
+        {
+            self.carried = counts;
+            self.invalidate_hud();
         }
         self.inv_dirty = false;
     }
@@ -725,11 +725,11 @@ fn signature(text: &str) -> u64 {
 }
 
 fn progress_pct(p: &LayerProgress) -> u64 {
-    if p.total == 0 {
-        100
-    } else {
-        p.placed.saturating_mul(100) / p.total
-    }
+    // An empty probe counts as complete (100%), matching the old zero-total arm.
+    p.placed
+        .saturating_mul(100)
+        .checked_div(p.total)
+        .unwrap_or(100)
 }
 
 #[allow(clippy::too_many_lines)]
@@ -916,8 +916,7 @@ pub fn update_hud(
         });
 
         let budget = prefs.hud_lines.clamp(1, 9);
-        let mut shown = 0usize;
-        for r in &summary.rows {
+        for (shown, r) in summary.rows.iter().enumerate() {
             if lines.len() >= 15 {
                 break;
             }
@@ -953,7 +952,6 @@ pub fn update_hud(
                 text: s(label),
                 value: Some(colored(s(value), color)),
             });
-            shown += 1;
         }
         if summary.rows.is_empty() && lines.len() < 15 {
             lines.push(SidebarLine {
@@ -974,12 +972,11 @@ pub fn update_hud(
                 title: title.clone(),
                 lines: lines.clone(),
             })
+        && player.set_sidebar(host, Some(sidebar.clone())).is_ok()
     {
-        if player.set_sidebar(host, Some(sidebar.clone())).is_ok() {
-            session.sidebar_shown = true;
-            session.last_sidebar_sig = sig;
-            session.cached_sidebar = Some(sidebar);
-        }
+        session.sidebar_shown = true;
+        session.last_sidebar_sig = sig;
+        session.cached_sidebar = Some(sidebar);
     } else if !want_sidebar && session.sidebar_shown {
         let _ = player.set_sidebar(host, None);
         session.sidebar_shown = false;
@@ -989,10 +986,9 @@ pub fn update_hud(
     if want_action
         && (force || sidebar_changed || now.saturating_sub(session.last_action_tick) >= ACTIONBAR_KEEPALIVE)
         && let Some(line) = session.cached_action.clone()
+        && player.action_bar(host, line).is_ok()
     {
-        if player.action_bar(host, line).is_ok() {
-            session.last_action_tick = now;
-        }
+        session.last_action_tick = now;
     }
     session.last_hud_tick = now;
 }
@@ -1085,6 +1081,11 @@ mod tests {
         p.bump(CellStatus::Placed, 1);
         assert_eq!((p.placed, p.missing), (1, 1));
         assert_eq!(progress_pct(&p), 50);
+        p.total = 0;
+        assert_eq!(progress_pct(&p), 100, "zero-total probe counts as complete");
+        p.total = u64::MAX;
+        p.placed = u64::MAX;
+        assert_eq!(progress_pct(&p), 100, "saturating numerator cannot wrap");
     }
 
     #[test]
@@ -1111,7 +1112,7 @@ mod tests {
             mirror: p.mirror,
             layer_mode: LayerMode::Single(64),
         };
-        let encoded = plan::encode_state(&[saved.clone()]).unwrap();
+        let encoded = plan::encode_state(std::slice::from_ref(&saved)).unwrap();
         assert_eq!(plan::decode_state(&encoded).unwrap(), vec![saved]);
     }
 

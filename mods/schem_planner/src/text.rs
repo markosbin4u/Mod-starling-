@@ -53,10 +53,12 @@ pub fn tr5(key: &str, fallback: &str, a: Text, b: Text, c: Text, d: Text, e: Tex
     tr(key, fallback, vec![a, b, c, d, e])
 }
 
+#[allow(clippy::too_many_arguments)] // positional tr0..=tr10 placeholder helpers
 pub fn tr6(key: &str, fallback: &str, a: Text, b: Text, c: Text, d: Text, e: Text, f: Text) -> Text {
     tr(key, fallback, vec![a, b, c, d, e, f])
 }
 
+#[allow(clippy::too_many_arguments)] // positional tr0..=tr10 placeholder helpers
 pub fn tr7(key: &str, fallback: &str, a: Text, b: Text, c: Text, d: Text, e: Text, f: Text, g: Text) -> Text {
     tr(key, fallback, vec![a, b, c, d, e, f, g])
 }
@@ -96,7 +98,8 @@ pub fn tr10(
     tr(key, fallback, vec![a, b, c, d, e, f, g, h, i, j])
 }
 
-#[allow(clippy::too_many_arguments)]
+// Completes the positional tr0..=tr10 family; exercised by translation-order unit tests.
+#[allow(clippy::too_many_arguments, dead_code)]
 pub fn tr8(
     key: &str,
     fallback: &str,

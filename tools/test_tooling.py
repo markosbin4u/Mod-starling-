@@ -827,6 +827,16 @@ class NativeSdkCheckTests(unittest.TestCase):
         )
         self.assertEqual(len(nsdk.diagnostic_blocks(dup_target)), 1, "lib + lib test duplicates collapse")
 
+        cap = nsdk.MAX_ANNOTATIONS_PER_MOD
+        many = "".join(
+            f"error[E0001]: synthetic diagnostic {i}\n   --> mods/schem_planner/src/lib.rs:{i}:1\n\n"
+            for i in range(1, cap + 3)
+        )
+        overflow = nsdk.emit_annotations(many, 101, ROOT)
+        self.assertIn(f"{cap + 2} unique diagnostics total", overflow)
+        self.assertIn(f"mods/schem_planner/src/lib.rs:{cap + 1}:1", overflow)
+        self.assertIn(f"mods/schem_planner/src/lib.rs:{cap + 2}:1", overflow)
+
         out = nsdk.emit_annotations(multi, 101, ROOT)
         anns = [line for line in out.splitlines() if line.startswith("::error")]
         self.assertEqual(len(anns), 2, out)
@@ -853,7 +863,11 @@ class NativeSdkCheckTests(unittest.TestCase):
         self.assertIn("let capped = Cell::new(false);", session_src, "dual for_each_block closures share Cell<bool>")
         self.assertNotIn("let mut capped = false;", session_src)
         self.assertNotIn("update_hud(host, player, uuid,", commands)
-        self.assertNotIn("update_hud(host, p, uuid,", (planner_src / "lib.rs").read_text(encoding="utf-8"))
+        lib_src = (planner_src / "lib.rs").read_text(encoding="utf-8")
+        self.assertNotIn("update_hud(host, p, uuid,", lib_src)
+        self.assertIn("now.is_multiple_of(HUD_MIN_INTERVAL)", lib_src)
+        self.assertIn("now.is_multiple_of(INVENTORY_REFRESH_TICKS)", lib_src)
+        self.assertIn(".checked_div(p.total)\n        .unwrap_or(100)", session_src)
 
     def test_mods_workflow_runs_native_sdk_gate(self) -> None:
         wf = (ROOT / ".github" / "workflows" / "mods.yml").read_text(encoding="utf-8")

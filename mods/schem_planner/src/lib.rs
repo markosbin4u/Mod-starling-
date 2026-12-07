@@ -370,11 +370,11 @@ impl Hooks for SchemPlanner {
         }
 
         let dirty = self.shared.hud_dirty.swap(false, Ordering::Relaxed);
-        let periodic = now % HUD_MIN_INTERVAL == 0;
+        let periodic = now.is_multiple_of(HUD_MIN_INTERVAL);
         if !dirty && !periodic {
             return;
         }
-        let refresh_inv = now % INVENTORY_REFRESH_TICKS == 0;
+        let refresh_inv = now.is_multiple_of(INVENTORY_REFRESH_TICKS);
         let mut any_sidebar = false;
         for p in players {
             let uuid = p.uuid();

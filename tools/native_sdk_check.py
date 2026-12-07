@@ -51,8 +51,9 @@ DEP_SECTIONS = ("dependencies", "dev-dependencies", "build-dependencies")
 # infinite_trades v0.1.0) byte-identical across stable-Clippy bumps while every correctness,
 # suspicious, complexity and perf lint stays denied via `-D warnings`.
 CLIPPY_ARGS = ("-D", "warnings", "-A", "clippy::question_mark")
-# GitHub shows at most 10 error annotations per step; 9 unique + 1 overflow notice fits.
-MAX_ANNOTATIONS_PER_MOD = 9
+# GitHub's UI highlights ~10 error annotations per step; keep 12 full frames + an overflow
+# notice that lists every remaining `path:line:col: message` so nothing hides behind the cap.
+MAX_ANNOTATIONS_PER_MOD = 12
 DIAG_START_RE = re.compile(r"(?m)^(?:error(?:\[[^\]]+\])?: |---- .+ stdout ----|thread '[^']+' panicked )")
 DIAG_SKIP_RE = re.compile(r"^error: (?:aborting due to|could not compile |\d+ warnings? emitted)")
 DIAG_CODE_RE = re.compile(r"^error(\[[^\]]+\])?: ([^\n]+)")
@@ -520,13 +521,20 @@ def emit_annotations(log: str, rc: int, root: Path) -> str:
         for block in blocks[:MAX_ANNOTATIONS_PER_MOD]
     ]
     if len(blocks) > MAX_ANNOTATIONS_PER_MOD:
-        lines.append(
-            "::error::"
-            + ci_annotate.escape_command(
-                f"{len(blocks)} diagnostics total; showing first {MAX_ANNOTATIONS_PER_MOD} "
-                "(see step log / job summary for the rest)"
-            )
+        tail: list[str] = []
+        for block in blocks[MAX_ANNOTATIONS_PER_MOD : MAX_ANNOTATIONS_PER_MOD + 24]:
+            first = block.splitlines()[0]
+            loc = ci_annotate.LOCATION_RE.search(block)
+            where = loc.group(0).strip() if loc else "(no location)"
+            tail.append(f"{where}: {first[:140]}")
+        unlisted = len(blocks) - MAX_ANNOTATIONS_PER_MOD - len(tail)
+        message = (
+            f"{len(blocks)} unique diagnostics total; first {MAX_ANNOTATIONS_PER_MOD} shown in full, "
+            "remaining locations:\n"
+            + "\n".join(tail)
+            + (f"\n... and {unlisted} more (see step log / job summary)" if unlisted else "")
         )
+        lines.append("::error::" + ci_annotate.escape_command(message[:3500]))
     return "\n".join(lines)
 
 
