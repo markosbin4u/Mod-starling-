@@ -30,6 +30,24 @@ Sources: `sunrise-client-gameplay/src/game/starling/native_builds.rs` and `tools
 4. The phone downloads `lib<id>.so` and extracts the full bundle under `native-libs/sunrise-native-mods/<id>/` (which is how bundled `assets/<id>/lang/*.json` reach the settings UI), then loads the library on **game restart**.
 5. Because `package_digest` covers **all** packed files (including a bundled `README.md`), any byte change produces a fresh library; any Starling APK update changes the commit pin and requires **Compile** again.
 
+### Host preflight against the pinned `mod_api` (`tools/native_sdk_check.py`)
+
+Packaging checks alone never type-check `mods/*/src/*.rs`. Before v0.2.1, an invalid root import (`mod_api::{TextClick, TextStyle}`) survived every Python gate and failed only inside on-device Compile v2 (`E0432`).
+
+`cargo sunrise-mod check` normally downloads `sdk-<full-sha>` from `sunrise_addresses::SDK_RELEASES` (`sunrise-org/sunrise`). Our pin `7a34d592d5da792abe8a003eaab564f2711a83fb` is the `starling-client/starling` Preview 8 commit and has **no** published `sdk-<sha>` release on either repository, so CI fetches the source tarball directly:
+
+1. `plan` / `discover_native_mods` verifies every `[native]` mod against `starling.json` (`sunrise` + `game`), refuses `[native.mixin/module/bridge/loop]` mods on this host-only path, and requires `sunrise-mod-api` to keep the exact sentinel `path = ".sunrise/sdk/api/crates/sunrise-mod-api"` (inline, sub-table, renamed `package =`, or `target.*` form) plus in-package local path deps only.
+2. `run` downloads `target.upstream` at `target.commit` (or accepts `--starling-src`), extracting without traversal, hardlinks, devices or size bombs; in-tree doc symlinks such as `CLAUDE.md -> AGENTS.md` are materialized as ordinary file copies.
+3. `stage` copies only build inputs (`Cargo.toml`, optional `Cargo.lock` / `build.rs`, `src/`, local path-dep dirs; never `target/`, `.sunrise/`, `__pycache__/`, or symlinks) into a scratch directory and rewrites **only** the sentinel path in that staged `Cargo.toml` to `<starling>/crates/sunrise-mod-api`, re-verifying every dependency table with `tomllib`. `mods/<id>/` is never modified. In place, `sunrise-mod-api` inherits Starling's workspace dependencies/lints and runs `sunrise-mod-api-gen` via its `build.rs` (9 local crates + 23 pure-Rust registry crates; no NDK, ALSA/udev, or Minecraft assets).
+4. `run` executes `cargo check --all-targets`, `cargo test --all-targets`, then `cargo clippy --all-targets -- -D warnings` per mod against one shared `CARGO_TARGET_DIR`, rewrites staged `--> src/...` locations back to `mods/<id>/src/...`, and feeds them through `tools/ci_annotate.py` so PR annotations land on the real mod files.
+
+Pinned `7a34d592` surface details worth keeping in mind:
+
+- `mod_api` root re-exports `Text`, `TextHover`, `TextFormError`, `InlineImageReplacement`; `TextClick` and `TextStyle` live under **`mod_api::text::`**. Domain handles (`BlockKey`, `ItemKey`, `PlayerRef`, `LevelRef`, `BlockChangedEvent`, lifecycle events, …) are root-exported via `exports/domains.rs` (`types::*` globs) and generated hooks.
+- Copy-only generated events such as `BlockChangedEvent` have **no** lifetime parameter (`&mut BlockChangedEvent`); events carrying borrowed fields (`RegisterCommandsEvent<'_>`, `PlayerLoggedInEvent<'_>`, `ServerTickEvent<'_>`, `SettingChangedEvent<'_>`) do. Eliding `<'_>` on `&mut …Event` is valid in both cases.
+- `BlockChangedEvent.dimension` is `LevelDimension` (`sunrise_core::dimension::Dimension`), not `&str`: use `ev.dimension.key().id()` to get canonical `"minecraft:overworld"`-style text. `Host::player_dimension` returns `Option<Identifier>` (`id.as_str()`).
+- `Store::mark_saved(&mut self)` reads `self.sessions` and writes `self.saved`; never hold a `store.sessions.get(_mut)` borrow across it.
+
 ## Package rules enforced by `tools/smod.py`
 
 Derived from `docs/modding/src/reference/manifest.md`, `crates/sunrise-mod-package`, and `cargo-sunrise-mod`:

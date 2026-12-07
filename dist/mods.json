@@ -46,7 +46,7 @@
     {
       "id": "schem_planner",
       "name": "Schematic Build Planner",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "kind": "native",
       "side": "both",
       "license": "MIT",
@@ -73,8 +73,8 @@
       "source": "mods/schem_planner",
       "readme": "mods/schem_planner/README.md",
       "package": "dist/schem_planner.smod",
-      "size": 135166,
-      "sha256": "fab601be71f64e068afc597ac2e76e74abdeaea7ca75bd97c42137a5e2dab093",
+      "size": 135682,
+      "sha256": "85c61bfc6484dc8c59a8529318613913b005dfd06ec1062bc0ff16c4a811ac7a",
       "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod"
     }
   ]

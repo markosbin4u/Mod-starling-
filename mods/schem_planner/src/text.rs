@@ -6,7 +6,8 @@
 
 use std::fmt::Display;
 
-use mod_api::{Text, TextClick, TextHover, TextStyle};
+use mod_api::text::{TextClick, TextStyle};
+use mod_api::{Text, TextHover};
 use schem_core::placement::LayerMode;
 use schem_core::plan::MaterialSort;
 use schem_core::transform::Mirror;

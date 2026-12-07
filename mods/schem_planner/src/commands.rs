@@ -850,12 +850,17 @@ fn with_session<T>(
     let uuid = player.uuid();
     let mut store = Store::lock(&shared.store);
     let now = store.tick;
-    let Some(session) = store.sessions.get_mut(&uuid) else {
-        return Err(fail(no_placement()));
+    let out = {
+        let Some(session) = store.sessions.get_mut(&uuid) else {
+            return Err(fail(no_placement()));
+        };
+        let out = edit(session)?;
+        // `Session::to_saved` reads only placement + layer mode, so refreshing the HUD before
+        // releasing the `&mut Session` borrow keeps `Store::mark_saved(&mut self)` borrow-safe.
+        update_hud(host, player, uuid, session, prefs, now, true);
+        out
     };
-    let out = edit(session)?;
     store.mark_saved(uuid, now);
-    update_hud(host, player, uuid, session, prefs, now, true);
     Ok(out)
 }
 
@@ -1191,16 +1196,18 @@ fn apply_layer(
     let uuid = player.uuid();
     let mut store = Store::lock(&shared.store);
     let now = store.tick;
-    let Some(session) = store.sessions.get_mut(&uuid) else {
-        return Err(fail(no_placement()));
+    let lines = {
+        let Some(session) = store.sessions.get_mut(&uuid) else {
+            return Err(fail(no_placement()));
+        };
+        let next = choose(session, py, prefs)?;
+        session.layer_mode = next;
+        session.progress = None;
+        session.invalidate_hud();
+        update_hud(host, player, uuid, session, prefs, now, true);
+        layer_panel_lines(session)
     };
-    let next = choose(session, py, prefs)?;
-    session.layer_mode = next;
-    session.progress = None;
-    session.invalidate_hud();
     store.mark_saved(uuid, now);
-    update_hud(host, player, uuid, session, prefs, now, true);
-    let lines = layer_panel_lines(session);
     drop(store);
     send(host, Some(player), lines);
     Ok(1)
