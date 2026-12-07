@@ -12,4 +12,5 @@ name = "schem_core"
 path = "src/lib.rs"
 
 [dependencies]
-# Intentionally zero third-party dependencies.
+# Game-independent: std + pure-Rust DEFLATE/gzip/zlib only (no C toolchain).
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }

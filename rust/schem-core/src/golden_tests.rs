@@ -93,6 +93,23 @@ fn straddling_v7_roundtrip_and_materials() {
 }
 
 #[test]
+fn zlib_wrapped_nbt_matches_gzip_reader() {
+    use std::io::Write;
+
+    let s = wide_palette_schematic();
+    let plain = crate::nbt::write("", &crate::nbt::read_file_bytes(&s.to_bytes(), crate::schematic::MAX_UNPACKED).unwrap());
+    let mut enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    enc.write_all(&plain).unwrap();
+    let zbytes = enc.finish().unwrap();
+    let (loaded, fmt) = formats::load(&zbytes).unwrap();
+    assert_eq!(fmt, Format::Litematic);
+    assert_eq!(loaded.block_count(), s.block_count());
+    let (gz_json, _) = report::analyze_bytes(&s.to_bytes(), ReportOptions::default()).unwrap();
+    let (zl_json, _) = report::analyze_bytes(&zbytes, ReportOptions::default()).unwrap();
+    assert_eq!(gz_json, zl_json);
+}
+
+#[test]
 fn canonical_json_is_stable_across_runs() {
     let bytes = wide_palette_schematic().to_bytes();
     let (a, _) = report::analyze_bytes(&bytes, ReportOptions::default()).unwrap();

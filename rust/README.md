@@ -1,6 +1,6 @@
 # Rust workspace (Stage 1)
 
-Standalone, zero-third-party-dependency Rust workspace behind the Starling schematic project:
+Standalone, std + pure-Rust `flate2` only Rust workspace behind the Starling schematic project:
 
 | Crate | Kind | Role |
 | --- | --- | --- |

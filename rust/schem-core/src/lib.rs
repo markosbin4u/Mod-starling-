@@ -3069,6 +3069,20 @@ pub mod nbt {
                 return Err("file too large once unpacked".into());
             }
             Ok(read_with(&out, skip_longs)?.1)
+        } else if bytes.len() >= 2 && bytes[0] == 0x78 && (u16::from(bytes[0]) << 8 | u16::from(bytes[1])) % 31 == 0 {
+            use std::io::Read;
+            // Some Sponge / structure exporters wrap NBT in zlib (RFC 1950) instead of gzip.
+            let mut out = Vec::new();
+            if let Ok(()) = flate2::read::ZlibDecoder::new(bytes)
+                .take(max_unpacked as u64 + 1)
+                .read_to_end(&mut out)
+            {
+                if out.len() > max_unpacked {
+                    return Err("file too large once unpacked".into());
+                }
+                return Ok(read_with(&out, skip_longs)?.1);
+            }
+            Ok(read_with(bytes, skip_longs)?.1)
         } else {
             Ok(read_with(bytes, skip_longs)?.1)
         }

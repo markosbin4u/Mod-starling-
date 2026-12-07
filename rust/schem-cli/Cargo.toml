@@ -1,6 +1,6 @@
 [package]
 name = "schem-cli"
-description = "Zero-dependency CLI for .litematic / .schem / .nbt inspection, materials & layer reports"
+description = "Game-independent CLI for .litematic / .schem / .nbt inspection, materials & layer reports"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

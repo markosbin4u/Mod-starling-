@@ -25,6 +25,7 @@ FAILURE_RE = re.compile(
     r"(?m)^(?:error(?:\[[^\]]+\])?:|---- .* stdout ----|thread '.*' panicked|Traceback |AssertionError|FAILED |failures:|error:)"
 )
 LOCATION_RE = re.compile(r"(?m)^\s*-->\s+([^\s:]+):(\d+):(\d+)")
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
 def escape_command(value: str) -> str:
@@ -36,6 +37,7 @@ def escape_property(value: str) -> str:
 
 
 def annotation_for(log: str, rc: int, workspace: Path | None = None) -> str:
+    log = ANSI_RE.sub("", log)
     if rc == 0:
         keep = [line for line in log.splitlines() if line.startswith(SUCCESS_PREFIXES)]
         body = " | ".join(keep) or "step passed"
