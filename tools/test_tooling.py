@@ -848,6 +848,10 @@ class NativeSdkCheckTests(unittest.TestCase):
         self.assertIn("player\n        .dimension(read_host)", session_src)
         self.assertIn("HostBlockStates", session_src, "&dyn Host::block_states() needs HostBlockStates in scope")
         self.assertIn("FnOnce(&mut Session, &dyn Host)", commands)
+        self.assertIn("let capped = Cell::new(false);", session_src, "dual for_each_block closures share Cell<bool>")
+        self.assertNotIn("let mut capped = false;", session_src)
+        self.assertNotIn("update_hud(host, player, uuid,", commands)
+        self.assertNotIn("update_hud(host, p, uuid,", (planner_src / "lib.rs").read_text(encoding="utf-8"))
 
     def test_mods_workflow_runs_native_sdk_gate(self) -> None:
         wf = (ROOT / ".github" / "workflows" / "mods.yml").read_text(encoding="utf-8")

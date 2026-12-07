@@ -437,7 +437,7 @@ fn load(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation
     let mut store = Store::lock(&shared.store);
     store.ensure_saved_loaded(host);
     let now = store.tick;
-    update_hud(host, player, uuid, &mut session, prefs, now, true);
+    update_hud(host, player, &mut session, prefs, now, true);
     let mut extra = controls_lines(&session);
     store.sessions.insert(uuid, session);
     store.mark_saved(uuid, now);
@@ -604,7 +604,7 @@ fn dashboard(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvoc
     if session.inv_dirty {
         session.refresh_carried(host, player);
     }
-    update_hud(host, player, uuid, session, prefs, now, true);
+    update_hud(host, player, session, prefs, now, true);
     let lines = info_lines(session, prefs);
     drop(store);
     let count = lines.len() as i32;
@@ -745,7 +745,7 @@ fn materials(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvoc
         return Err(fail(no_placement()));
     };
     session.refresh_carried(host, player);
-    update_hud(host, player, uuid, session, prefs, now, false);
+    update_hud(host, player, session, prefs, now, false);
     let n = render_materials(host, player, session, prefs, all_layers, page);
     Ok(n)
 }
@@ -765,7 +765,7 @@ fn sort(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation
     };
     session.sort_override = Some(next);
     session.invalidate_hud();
-    update_hud(host, player, uuid, session, prefs, now, true);
+    update_hud(host, player, session, prefs, now, true);
     Ok(render_materials(host, player, session, prefs, false, 1))
 }
 
@@ -859,7 +859,7 @@ fn with_session<T>(
         let out = edit(session, host)?;
         // `Session::to_saved` reads only placement + layer mode, so refreshing the HUD before
         // releasing the `&mut Session` borrow keeps `Store::mark_saved(&mut self)` borrow-safe.
-        update_hud(host, player, uuid, session, prefs, now, true);
+        update_hud(host, player, session, prefs, now, true);
         out
     };
     store.mark_saved(uuid, now);
@@ -1206,7 +1206,7 @@ fn apply_layer(
         session.layer_mode = next;
         session.progress = None;
         session.invalidate_hud();
-        update_hud(host, player, uuid, session, prefs, now, true);
+        update_hud(host, player, session, prefs, now, true);
         layer_panel_lines(session)
     };
     store.mark_saved(uuid, now);
@@ -1295,7 +1295,7 @@ fn hud(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation)
     };
     session.hud_mode_override = next;
     session.invalidate_hud();
-    update_hud(host, player, uuid, session, prefs, now, true);
+    update_hud(host, player, session, prefs, now, true);
     let effective = session.effective_hud(prefs);
     drop(store);
     send(
@@ -1343,7 +1343,7 @@ fn verify(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocati
         ));
         session.invalidate_hud();
     }
-    update_hud(host, player, uuid, session, prefs, now, true);
+    update_hud(host, player, session, prefs, now, true);
     let line = verify_line(session);
     drop(store);
     send(host, Some(player), vec![line]);
@@ -1529,7 +1529,7 @@ pub fn restore_on_join(
     };
     let mut store = Store::lock(&shared.store);
     let now = store.tick;
-    update_hud(host, player, uuid, &mut session, prefs, now, true);
+    update_hud(host, player, &mut session, prefs, now, true);
     let o = session.placement.origin;
     let lines = vec![
         tr5(

@@ -384,7 +384,7 @@ impl Hooks for SchemPlanner {
             if refresh_inv && session.effective_hud(prefs) != 0 {
                 session.inv_dirty = true;
             }
-            update_hud(host, p, uuid, session, prefs, now, false);
+            update_hud(host, p, session, prefs, now, false);
             any_sidebar |= session.sidebar_shown;
         }
         self.shared

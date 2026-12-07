@@ -1,7 +1,7 @@
 //! Per-player planner sessions, live game-registry mapping, bounded layer progress and
 //! throttled personal HUD rendering. No world writes, no per-tick disk I/O, no volume scans.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -327,13 +327,14 @@ pub fn scan_layer(
         complete: true,
     };
     let mut visited = 0usize;
-    let mut capped = false;
+    // `for_each_block` holds both closures at once: `Cell` lets the filter read the cap flag
+    // while the visitor sets it through `&self`, with no aliased `&mut` borrow (E0502).
+    let capped = Cell::new(false);
     placement.for_each_block(
-        |w| w[1] == y && !capped,
+        |w| w[1] == y && !capped.get(),
         |w, state| {
             if visited >= MAX_LAYER_PROBE {
-                capped = true;
-                out.complete = false;
+                capped.set(true);
                 return;
             }
             visited += 1;
@@ -346,6 +347,7 @@ pub fn scan_layer(
             out.bump(classify_cell(host, target, false, got), 1);
         },
     );
+    out.complete = !capped.get();
     out
 }
 
@@ -734,7 +736,6 @@ fn progress_pct(p: &LayerProgress) -> u64 {
 pub fn update_hud(
     host: &mut dyn ServerHost,
     player: PlayerRef,
-    uuid: u128,
     session: &mut Session,
     prefs: Prefs,
     now: u64,
@@ -794,25 +795,27 @@ pub fn update_hud(
     let summary = session.summary(sort);
     let name = truncate_chars(&session.placement.file_name, 18);
     let top = summary.rows.first();
-    let mut action_plain = String::new();
-    let action = if let Some(p) = session.progress.as_ref().filter(|p| p.complete) {
+    let (action, action_plain) = if let Some(p) = session.progress.as_ref().filter(|p| p.complete) {
         let (item_name, have, left) = top.map_or_else(
             || ("-".to_string(), 0, 0),
             |r| (truncate_chars(&session.items.name_of(&r.item), 14), r.carried.min(r.total), r.to_gather),
         );
-        action_plain = format!("{} {}/{} {} {}/{}", p.y, p.placed, p.total, item_name, have, left);
-        colored(
-            tr6(
-                "actionbar",
-                "Y=%s %s/%s | %s %s/%s",
-                s(p.y),
-                s(p.placed),
-                s(p.total),
-                s(&item_name),
-                s(have),
-                s(left),
+        let plain = format!("{} {}/{} {} {}/{}", p.y, p.placed, p.total, item_name, have, left);
+        (
+            colored(
+                tr6(
+                    "actionbar",
+                    "Y=%s %s/%s | %s %s/%s",
+                    s(p.y),
+                    s(p.placed),
+                    s(p.total),
+                    s(&item_name),
+                    s(have),
+                    s(left),
+                ),
+                if p.placed >= p.total { GREEN } else { YELLOW },
             ),
-            if p.placed >= p.total { GREEN } else { YELLOW },
+            plain,
         )
     } else {
         let left = summary.to_gather_units;
@@ -820,16 +823,19 @@ pub fn update_hud(
             || ("-".to_string(), 0, 0),
             |r| (truncate_chars(&session.items.name_of(&r.item), 14), r.carried.min(r.total), r.total),
         );
-        action_plain = format!("{} {} {}/{}", name, item_name, have, need);
-        tr6(
-            "actionbar",
-            "Y=%s %s/%s | %s %s/%s",
-            layer_label(session.layer_mode),
-            s(summary.useful_carried_units),
-            s(summary.total_units),
-            s(item_name),
-            s(left),
-            s(summary.remaining_shulker_boxes),
+        let plain = format!("{} {} {}/{}", name, item_name, have, need);
+        (
+            tr6(
+                "actionbar",
+                "Y=%s %s/%s | %s %s/%s",
+                layer_label(session.layer_mode),
+                s(summary.useful_carried_units),
+                s(summary.total_units),
+                s(item_name),
+                s(left),
+                s(summary.remaining_shulker_boxes),
+            ),
+            plain,
         )
     };
     session.cached_action = Some(action);
