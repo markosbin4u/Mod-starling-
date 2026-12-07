@@ -62,8 +62,12 @@ python3 tools/smod.py icon <id>
   ```toml
   sunrise-mod-api = { path = ".sunrise/sdk/api/crates/sunrise-mod-api" }
   ```
-- Check `host.on("<id>")` at the top of runtime hooks so disabling the mod in **Options > Mods** takes effect immediately.
-- Put decisions in pure Rust functions/structs and cover edge cases with `#[cfg(test)]` unit tests (see `Stock`, `Rules`, and `tune_after_trade` in `mods/infinite_trades/src/lib.rs`).
+- Check `host.on("<id>")` at the top of runtime hooks so disabling the mod in **Options > Mods** takes effect immediately. Use `host.on(MOD_ID)` in shared helper paths that receive `&dyn Host` (e.g. `player_logged_in` / `setting_changed` / deferred logout cleanup).
+- Keep `#![deny(unsafe_code)]` at the top of `src/lib.rs` (the scaffold uses `deny` so macro-expanded entry glue is never blocked by an overly broad `forbid`; pure library cores such as `schem-core` can use `#![forbid(unsafe_code)]`).
+- Mod `block_changed(&self, host: &dyn LevelHost, ...)` does **not** receive a full `Host`/`ServerHost`: use `host.block_states()` for state predicates and defer player notifications / `host.on(...)` work to `server_tick` (`ServerHost`).
+- Use `mod_api::ItemIdLookup` on `Host`/`ServerHost` for live registry lookups (`item_key_of`, `item_id_of`, `block_key`); `mod_api::item_id` / `block_id` helpers are test-crate utilities, not runtime mod API.
+- Keep all file I/O out of hot hooks; if a mod needs an extra pure library (see `schem_planner`), vendor it under `src/` with a concrete non-workspace `Cargo.toml`, zero crates.io dependencies for Compile v2, and a byte-sync check in CI.
+- Put decisions in pure Rust functions/structs and cover edge cases with `#[cfg(test)]` unit tests (see `Stock`, `Rules`, and `tune_after_trade` in `mods/infinite_trades/src/lib.rs`, and the `NoGame` host stub in `mods/schem_planner/src/lib.rs`).
 - Design for phones: avoid `tick`/`frame` hooks when an event hook works; cap scans (e.g. vein size, visited set, per-tick budget); never allocate unboundedly or touch files/network inside hot paths.
 - Respect vanilla costs where a mechanic accelerates work (tool durability, seed consumption, Creative bypass, permission checks) and keep each rule behind a localized setting when reasonable.
 

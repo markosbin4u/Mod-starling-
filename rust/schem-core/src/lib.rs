@@ -1,4 +1,4 @@
-//! Game-independent schematic engine for Starling Mods (Stage 1).
+//! Game-independent schematic engine for Starling Mods (Stage 1–2).
 //!
 //! Adapted from the MIT-licensed `core.rs` of the Litematica Horizon port /
 //! Horizonmatica (see `LICENSE` and `NOTICE`). The auto-build `printer` planner is
@@ -354,7 +354,21 @@ pub mod formats {
 
     /// Reads any supported file, telling the format by its contents (not its name).
     pub fn load(bytes: &[u8]) -> Result<(Schematic, Format), String> {
-        let root = nbt::read_file_bytes(bytes, MAX_UNPACKED)?;
+        load_with_limit(bytes, MAX_UNPACKED)
+    }
+
+    /// [`load`], with a caller-chosen unpacked NBT cap (phones use tens of MiB, not GiB).
+    pub fn load_with_limit(bytes: &[u8], max_unpacked: usize) -> Result<(Schematic, Format), String> {
+        from_root(nbt::read_file_bytes(bytes, max_unpacked)?)
+    }
+
+    /// [`load_with_limit`], always through the dependency-free [`crate::inflate`] reader.
+    pub fn load_pure(bytes: &[u8], max_unpacked: usize) -> Result<(Schematic, Format), String> {
+        from_root(nbt::read_file_bytes_pure(bytes, max_unpacked)?)
+    }
+
+    /// Parses an already-decoded NBT root of any supported format and checks its extent.
+    pub fn from_root(root: Tag) -> Result<(Schematic, Format), String> {
         let format = detect(&root).ok_or("not a schematic (unknown format)")?;
         let schematic = match format {
             Format::Litematic => Schematic::from_nbt(root)?,
@@ -3047,18 +3061,61 @@ pub mod nbt {
         Ok((name, tag))
     }
 
-    /// Reads a gzip-compressed (or, failing that, uncompressed) NBT file.
+    /// Reads a gzip- or zlib-compressed (or uncompressed) NBT file with the default backend:
+    /// `flate2` when `flate2-backend` is enabled, otherwise [`crate::inflate`].
     pub fn read_file_bytes(bytes: &[u8], max_unpacked: usize) -> R<Tag> {
-        read_file_with(bytes, max_unpacked, false)
+        read_file_default(bytes, max_unpacked, false)
     }
 
     /// Like `read_file_bytes`, but every long array comes back empty: a large `.litematic`'s
     /// metadata and region sizes without holding its blocks.
     pub fn read_file_bytes_light(bytes: &[u8], max_unpacked: usize) -> R<Tag> {
-        read_file_with(bytes, max_unpacked, true)
+        read_file_default(bytes, max_unpacked, true)
     }
 
-    fn read_file_with(bytes: &[u8], max_unpacked: usize, skip_longs: bool) -> R<Tag> {
+    /// Reads compressed or raw NBT through the dependency-free [`crate::inflate`] backend even
+    /// when `flate2` is linked (used by `schem-cli --pure-inflate` and backend parity tests).
+    pub fn read_file_bytes_pure(bytes: &[u8], max_unpacked: usize) -> R<Tag> {
+        read_file_pure(bytes, max_unpacked, false)
+    }
+
+    #[cfg(feature = "flate2-backend")]
+    fn read_file_default(bytes: &[u8], max_unpacked: usize, skip_longs: bool) -> R<Tag> {
+        read_file_flate2(bytes, max_unpacked, skip_longs)
+    }
+
+    #[cfg(not(feature = "flate2-backend"))]
+    fn read_file_default(bytes: &[u8], max_unpacked: usize, skip_longs: bool) -> R<Tag> {
+        read_file_pure(bytes, max_unpacked, skip_longs)
+    }
+
+    fn is_zlib(bytes: &[u8]) -> bool {
+        bytes.len() >= 2
+            && bytes[0] & 0x0f == 8
+            && bytes[0] >> 4 <= 7
+            && (u16::from(bytes[0]) << 8 | u16::from(bytes[1])) % 31 == 0
+    }
+
+    fn read_file_pure(bytes: &[u8], max_unpacked: usize, skip_longs: bool) -> R<Tag> {
+        if bytes.starts_with(&[0x1f, 0x8b]) {
+            // Never pre-reserve from a possibly forged ISIZE trailer: `gunzip` grows only up to `max_unpacked`.
+            let out = crate::inflate::gunzip(bytes, max_unpacked)?;
+            Ok(read_with(&out, skip_longs)?.1)
+        } else if is_zlib(bytes) {
+            // Some Sponge / structure exporters wrap NBT in zlib (RFC 1950) instead of gzip;
+            // raw NBT starting with 0x0a never looks like zlib, but keep the raw fallback.
+            match crate::inflate::unzlib(bytes, max_unpacked) {
+                Ok(out) => Ok(read_with(&out, skip_longs)?.1),
+                Err(e) if e == "file too large once unpacked" => Err(e),
+                Err(_) => Ok(read_with(bytes, skip_longs)?.1),
+            }
+        } else {
+            Ok(read_with(bytes, skip_longs)?.1)
+        }
+    }
+
+    #[cfg(feature = "flate2-backend")]
+    fn read_file_flate2(bytes: &[u8], max_unpacked: usize, skip_longs: bool) -> R<Tag> {
         if bytes.starts_with(&[0x1f, 0x8b]) {
             use std::io::Read;
             // gzip ends with the unpacked size (mod 2^32): room for it at once, not by doubling.
@@ -3072,7 +3129,7 @@ pub mod nbt {
                 return Err("file too large once unpacked".into());
             }
             Ok(read_with(&out, skip_longs)?.1)
-        } else if bytes.len() >= 2 && bytes[0] == 0x78 && (u16::from(bytes[0]) << 8 | u16::from(bytes[1])) % 31 == 0 {
+        } else if is_zlib(bytes) {
             use std::io::Read;
             // Some Sponge / structure exporters wrap NBT in zlib (RFC 1950) instead of gzip.
             let mut out = Vec::new();
@@ -3166,12 +3223,19 @@ pub mod nbt {
         out
     }
 
-    /// Writes a gzip-compressed named root tag.
+    /// Writes a gzip-compressed named root tag (`flate2` when enabled, stored DEFLATE otherwise).
     pub fn write_gzip(name: &str, tag: &Tag) -> Vec<u8> {
-        use std::io::Write;
-        let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-        enc.write_all(&write(name, tag)).unwrap();
-        enc.finish().unwrap()
+        #[cfg(feature = "flate2-backend")]
+        {
+            use std::io::Write;
+            let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+            enc.write_all(&write(name, tag)).unwrap();
+            enc.finish().unwrap()
+        }
+        #[cfg(not(feature = "flate2-backend"))]
+        {
+            crate::inflate::gzip_store(&write(name, tag))
+        }
     }
 
     #[cfg(test)]
@@ -4974,6 +5038,8 @@ pub fn find_schematic(dir: &std::path::Path, query: &str) -> Result<String, Stri
     }
 }
 
+pub mod inflate;
+pub mod plan;
 pub mod report;
 
 #[cfg(test)]

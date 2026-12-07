@@ -8,7 +8,8 @@ Goal: grow **Starling Mods** into a small, polished catalog of **3–5 well-test
 | --- | --- | :---: | :---: | --- |
 | [Infinite Villager Trades](../mods/infinite_trades/README.md) | `infinite_trades` | ⚙️ Native | `0.1.0` | ✅ Published &amp; verified in-game on Preview 8 |
 | Workshop CLI, catalog &amp; CI | `tools/smod.py` | 🧰 Tooling | — | ✅ Active (stdlib-only, automated tests + Mods CI) |
-| [Schematic toolkit — Stage 1](SCHEMATICS.md) | `schem-core` · `schem-cli` · `tools/schem.py` | 🧱 Schematics | `0.1.0` | ✅ Core, reports, real-sample golden &amp; Rust↔Python byte-parity CI |
+| [Schematic toolkit — Stage 1](SCHEMATICS.md) | `schem-core` · `schem-cli` · `tools/schem.py` | 🧱 Schematics | `0.2.0` | ✅ Core, `schem.plan.v1`, std-only `inflate`, real-sample golden &amp; 3-way byte-parity CI |
+| [Schematic Build Planner](../mods/schem_planner/README.md) | `schem_planner` | ⚙️ Native | `0.2.0` | 🧪 Experimental (Stage 2 packaged &amp; CI-gated; awaiting on-device ARM64 verification) |
 
 ## Planned mods
 
@@ -43,8 +44,8 @@ Exact hook signatures and event semantics are checked against the pinned Sunrise
 Adapted from the MIT-licensed [Horizonmatica](https://github.com/horizon-rust/horizonmatica) / Horizon Litematica port with attribution to **masa**, **Sakura-Ryoko**, **aleksilassila**, and **keksi2k**; no LGPL Fabric code or assets are copied. Details: **[docs/SCHEMATICS.md](SCHEMATICS.md)**.
 
 - [x] **Stage 1 — Core &amp; reports:** `schem-core` + `schem-cli` + stdlib `schem.py`, `.litematic` v1–v7 straddling bit arrays, Sponge v1–v3, structure `.nbt`, MCEdit table (including upstream indentation fix), stacks/shulkers/double-chests &amp; per-Y reports, real-sample golden + cross-checked CI. Auto-printer omitted.
-- [ ] **Stage 2 — Preview 8 native `.smod`:** touch-first EN/AR material &amp; layer guide, origin / rotation / mirror / `LayerMode`, live item stack sizes, documented Android schematic import, safe `mod_api` only.
-- [ ] **Stage 3 — Verifier &amp; progress:** bounded scheduled scanning (never full-volume per tick) with `Correct` / `Missing` / `Extra` / `WrongBlock` / `WrongState` tallies and per-layer build progress, verified on-device.
+- [x] **Stage 2 — Preview 8 native `.smod` (code &amp; packaging):** [`schem_planner`](../mods/schem_planner/README.md) v0.2.0 ([Arabic guide](../mods/schem_planner/README_AR.md)) with safe `mod_api` only, std-only RFC 1950/1951/1952 `inflate` (zero external mod crates), live `26.3` item/stack-size/hover-name resolution, `Total / Carried / To gather` shulker math, origin / rotation / mirror / `LayerMode`, touch chat controls, personal EN/AR sidebar + action bar, bounded layer probe + O(1) `block_changed` deltas, atomic per-player TSV restore, `schem.plan.v1` export, [`sync_schem_core.py --check`](../tools/sync_schem_core.py) in CI, and documented Android SAF/shared-storage import.
+- [ ] **Stage 3 — On-device verification &amp; verifier polish:** run Compile v2 + real Survival/Creative builds on Android ARM64, promote `schem_planner` out of `experimental` once verified, stress-test large layers, and tune bounded `Correct` / `Missing` / `Extra` / `WrongBlock` / `WrongState` tallies without per-tick full-volume scans.
 - [ ] **Stage 4 — Hologram spike:** time-boxed feasibility test for translucent overlay rendering on Sunrise; ship only if supported without fragile internals.
 
 ## Design guardrails

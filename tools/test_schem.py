@@ -177,7 +177,7 @@ class FixtureTests(unittest.TestCase):
         other = Path(self.tmp.name) / "again"
         second = schem.make_fixtures(other)
         self.assertEqual(self.manifest, second, "fixtures must be byte-reproducible")
-        self.assertEqual(len(self.manifest["fixtures"]), 6)
+        self.assertEqual(len(self.manifest["fixtures"]), 8)
         for entry in self.manifest["fixtures"]:
             report, cjson = schem.analyze_bytes((self.dir / entry["path"]).read_bytes())
             self.assertEqual(report["schema"], schem.REPORT_SCHEMA)
@@ -415,6 +415,19 @@ class CiAnnotateAndWorkflowTests(unittest.TestCase):
                 if line and not line.startswith((" ", "#")):
                     self.assertRegex(line, top_level, f"{wf.name}:{lineno} dedents to column 0")
 
+    def test_pure_inflate_and_vendored_crate_are_gated_in_ci(self) -> None:
+        wf = (ROOT / ".github" / "workflows" / "schematics.yml").read_text(encoding="utf-8")
+        self.assertIn("cargo test --locked -p schem-core --no-default-features --all-targets", wf)
+        self.assertIn("cargo clippy --locked -p schem-core --no-default-features --all-targets -- -D warnings", wf)
+        self.assertIn("sync_schem_core.py", wf)
+        self.assertIn("--check", wf)
+        self.assertIn("vendored-schem-core", wf)
+        self.assertIn('"$VENDORED/Cargo.toml"', wf)
+        self.assertIn("--pure-inflate", wf)
+        cli = (ROOT / "rust" / "schem-cli" / "src" / "main.rs").read_text(encoding="utf-8")
+        self.assertIn('"--pure-inflate"', cli)
+        self.assertIn("report::analyze_bytes_pure", cli)
+
 
 class RustCrossCheckTests(unittest.TestCase):
     def test_rust_and_python_canonical_json_are_byte_identical(self) -> None:
@@ -427,13 +440,20 @@ class RustCrossCheckTests(unittest.TestCase):
             fdir = Path(tmp) / "fx"
             schem.make_fixtures(fdir)
             lines = schem.cross_check_with_cli(fdir, cli)
-            self.assertEqual(len(lines), 6)
-            # Also cross-check the real sample when it is available in the workspace.
+            self.assertEqual(len(lines), 8)
+            # Also cross-check the real sample across flate2, pure inflate and Python when present.
             sample = next((p for p in schem.default_sample_candidates() if p.is_file()), None)
             if sample is not None:
                 proc = subprocess.run([str(cli), "report", str(sample), "--json"], capture_output=True, text=True, check=True)
+                pure = subprocess.run(
+                    [str(cli), "report", str(sample), "--json", "--pure-inflate"],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
                 _, py_json = schem.analyze_bytes(sample.read_bytes())
                 self.assertEqual(proc.stdout.rstrip("\n"), py_json, "real sample Rust vs Python JSON")
+                self.assertEqual(pure.stdout, proc.stdout, "real sample pure-inflate vs flate2 JSON")
 
 
 if __name__ == "__main__":

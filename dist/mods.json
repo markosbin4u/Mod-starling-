@@ -9,7 +9,7 @@
     "package_format": ".smod (Sunrise API 0.2)",
     "upstream": "https://github.com/starling-client/starling"
   },
-  "count": 1,
+  "count": 2,
   "mods": [
     {
       "id": "infinite_trades",
@@ -42,6 +42,40 @@
       "size": 8087,
       "sha256": "de96fd80c83b399bfa911b7b620aad78b383bc7469a40e355066fbd661cf76b0",
       "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/infinite_trades.smod"
+    },
+    {
+      "id": "schem_planner",
+      "name": "Schematic Build Planner",
+      "version": "0.2.0",
+      "kind": "native",
+      "side": "both",
+      "license": "MIT",
+      "authors": [
+        "markosbin4u"
+      ],
+      "summary_en": "Touch-first, non-cheat schematic build planner (EN/AR): import .litematic, .schem, .schematic and .nbt, count materials with live stack sizes, shulkers and double chests, follow a per-Y layer guide, and move, rotate or mirror placements from tappable chat controls.",
+      "features": [
+        "Imports .litematic, Sponge .schem (v1-v3), vanilla structure .nbt and MCEdit .schematic (gzip, zlib or uncompressed NBT) with a safe-Rust, zero-crates.io inflater.",
+        "Live material list (Total / Carried / To gather) using the game's own item registry, real max stack sizes, shulker-box and double-chest counts, and JSON / Markdown / TSV exports.",
+        "Per-Y layer guide (All, Single, Above, Below, Range) plus a personal 15-line sidebar and action bar updated incrementally from block changes, never full-volume tick scans.",
+        "Touch-first /schem controls for loading, origin nudging, 90-degree rotation, X/Z mirroring, layer stepping, HUD mode and Android folder import.",
+        "Strictly non-cheat: reads placements and inventory only; never places, breaks or gives blocks, never runs world-edit commands, and includes no auto-printer."
+      ],
+      "tags": [
+        "utility",
+        "building",
+        "schematics",
+        "touch",
+        "bilingual"
+      ],
+      "status": "experimental",
+      "tested_on": "",
+      "source": "mods/schem_planner",
+      "readme": "mods/schem_planner/README.md",
+      "package": "dist/schem_planner.smod",
+      "size": 134860,
+      "sha256": "02733149111012116e65202c3f00fa0e64a2eb01a4f935a0d965ef60d2672bfb",
+      "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod"
     }
   ]
 }

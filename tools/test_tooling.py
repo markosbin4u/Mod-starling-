@@ -305,6 +305,7 @@ class RepoDocsTests(unittest.TestCase):
             ("docs/assets/banner.png", (1200, 360)),
             ("docs/assets/social-preview.png", (1200, 630)),
             ("mods/infinite_trades/icon.png", (128, 128)),
+            ("mods/schem_planner/icon.png", (128, 128)),
         ):
             data = (ROOT / rel).read_bytes()
             self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n", rel)
@@ -334,6 +335,205 @@ class RepoDocsTests(unittest.TestCase):
                 text = doc.read_text(encoding="utf-8")
                 self.assertNotIn("githubusercontent.com/markosbin4u/Mod-starling-/arena/", text, str(doc))
                 self.assertNotIn("mods.yml/badge.svg?branch=arena/", text, str(doc))
+
+
+class SchemPlannerGateTests(unittest.TestCase):
+    """Stage 2 native `.smod` guardrails: SDK-only deps, exact vendored core, EN/AR arity, non-cheat."""
+
+    MOD = ROOT / "mods" / "schem_planner"
+
+    def prod_sources(self) -> dict[str, str]:
+        out: dict[str, str] = {}
+        for path in sorted((self.MOD / "src").glob("*.rs")):
+            text = path.read_text(encoding="utf-8")
+            prod = re.split(r"\n#\[cfg\(test\)\]\s*\nmod tests\s*\{", text, maxsplit=1)[0]
+            out[path.name] = prod
+        return out
+
+    @staticmethod
+    def placeholders(fmt: str) -> int:
+        return len(re.findall(r"%(?:\d+\$)?s", fmt.replace("%%", "")))
+
+    def test_vendored_schem_core_is_fresh_and_registry_free(self) -> None:
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "sync_schem_core.py"), "--check"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        vendored = tomllib.loads((self.MOD / "src" / "schem_core" / "Cargo.toml").read_text(encoding="utf-8"))
+        self.assertNotIn("dependencies", vendored)
+        self.assertNotIn("workspace", vendored)
+        self.assertNotIn("dev-dependencies", vendored)
+        self.assertNotIn("build-dependencies", vendored)
+        self.assertNotIn("target", vendored)
+        pkg = vendored["package"]
+        ws = tomllib.loads((ROOT / "rust" / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]
+        for key in ("version", "edition", "license", "repository"):
+            self.assertIsInstance(pkg[key], str, key)
+            self.assertEqual(pkg[key], ws[key], key)
+        self.assertEqual(vendored["features"], {"default": [], "flate2-backend": []})
+        for name in ("LICENSE", "NOTICE"):
+            self.assertEqual(
+                (self.MOD / "src" / "schem_core" / name).read_bytes(),
+                (ROOT / "rust" / "schem-core" / name).read_bytes(),
+                name,
+            )
+        self.assertIn("Stage 2", (self.MOD / "NOTICE").read_text(encoding="utf-8"))
+
+        root_cargo = tomllib.loads((self.MOD / "Cargo.toml").read_text(encoding="utf-8"))
+        for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+            for dep_name, spec in root_cargo.get(section, {}).items():
+                self.assertIsInstance(spec, dict, f"{dep_name} must be a local path dependency")
+                self.assertNotIn("version", spec, f"{dep_name} would pull from crates.io")
+                rel = str(spec.get("path", ""))
+                self.assertTrue(rel and ".." not in rel.split("/") and "\\" not in rel, rel)
+        core_dep = root_cargo["dependencies"]["schem-core"]
+        self.assertEqual(core_dep["path"], "src/schem_core")
+        self.assertIs(core_dep.get("default-features"), False)
+
+    def test_entry_lint_hooks_and_non_cheat_surface(self) -> None:
+        lib = (self.MOD / "src" / "lib.rs").read_text(encoding="utf-8")
+        self.assertIn("#![deny(unsafe_code)]", lib)
+        self.assertNotIn("#![forbid(unsafe_code)]", lib)
+        self.assertEqual(lib.count("#[mod_api::sunrise_mod]"), 1)
+        self.assertNotIn("__subscriptions", lib, "sunrise_mod already expands subscription metadata")
+        self.assertNotIn("ModEntry::new", lib, "sunrise_mod generates `pub fn hooks()` from Default")
+        joined = "\n".join(self.prod_sources().values())
+        for forbidden in (
+            ".set_block(",
+            "run_command",
+            "TextClick::OpenFile",
+            "auto_printer",
+            "schem_core::printer",
+            "Command::op(",
+        ):
+            self.assertNotIn(forbidden, joined, forbidden)
+        # Default feature flags on rust/schem-core vs the vendored copy: pure inflate needs no flate2.
+        core_toml = (ROOT / "rust" / "schem-core" / "Cargo.toml").read_text(encoding="utf-8")
+        self.assertIn('default = ["flate2-backend"]', core_toml)
+        self.assertIn("optional = true", core_toml)
+
+    def test_setting_visibility_controllers_registered_first(self) -> None:
+        lib = (self.MOD / "src" / "lib.rs").read_text(encoding="utf-8")
+        choice_sizes = {
+            m.group(1): len(re.findall(r'"schem_planner\.settings\.[^"]+"', m.group(2)))
+            for m in re.finditer(
+                r'SettingSpec::choice\(\s*"([a-z0-9_]+)"\s*,\s*"[^"]+"\s*,\s*\[(.*?)\]',
+                lib,
+                re.S,
+            )
+        }
+        self.assertEqual(choice_sizes, {"hud_mode": 4, "layer_scope": 5, "material_sort": 3})
+        order = [m.group(1) for m in re.finditer(r'remember\(\s*&s\.([a-z0-9_]+)\s*,', lib)]
+        conditions = re.findall(
+            r'show_setting_when_choice\(\s*"([a-z0-9_]+)"\s*,\s*"([a-z0-9_]+)"\s*,\s*(\d+)\s*\)',
+            lib,
+        )
+        self.assertEqual(len(conditions), 2)
+        for key, controller, idx in conditions:
+            self.assertIn(key, order)
+            self.assertIn(controller, choice_sizes)
+            self.assertLess(order.index(controller), order.index(key), f"{controller} must precede {key}")
+            self.assertLess(int(idx), choice_sizes[controller])
+
+    def test_translation_keys_and_printf_arity_match_en_ar_and_fallback(self) -> None:
+        lang_dir = self.MOD / "assets" / "schem_planner" / "lang"
+        en = json.loads((lang_dir / "en_us.json").read_text(encoding="utf-8"))
+        ar = json.loads((lang_dir / "ar_sa.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(en), set(ar))
+        self.assertGreater(len(en), 100)
+        call_re = re.compile(
+            r'\btr(10|[0-9])\(\s*(?:&\s*)?"([a-z0-9_.-]+)"\s*,\s*"((?:[^"\\]|\\.)*)"',
+            re.S,
+        )
+        used: set[str] = set()
+        checked = 0
+        for filename, text in self.prod_sources().items():
+            for m in call_re.finditer(text):
+                arity = int(m.group(1))
+                key = f"schem_planner.{m.group(2)}"
+                fallback = json.loads(f'"{m.group(3)}"')
+                with self.subTest(file=filename, key=key):
+                    self.assertIn(key, en, f"missing EN key {key}")
+                    self.assertIn(key, ar, f"missing AR key {key}")
+                    self.assertEqual(self.placeholders(fallback), arity, f"fallback arity for {key}")
+                    self.assertEqual(self.placeholders(en[key]), arity, f"en_us arity for {key}")
+                    self.assertEqual(self.placeholders(ar[key]), arity, f"ar_sa arity for {key}")
+                    used.add(key)
+                    checked += 1
+        self.assertGreater(checked, 45, "expected every chat/HUD message to go through tr0..tr10")
+
+        lib = (self.MOD / "src" / "lib.rs").read_text(encoding="utf-8")
+        for m in re.finditer(r'"(schem_planner\.settings\.[a-z0-9_.-]+)"', lib):
+            key = m.group(1)
+            self.assertIn(key, en, f"setting key {key} missing from en_us")
+            used.add(key)
+        for m in re.finditer(r'const CAT_[A-Z_]+: &str = "(schem_planner\.[a-z0-9_.-]+)";', lib):
+            used.add(m.group(1))
+        # `mirror_label` builds `msg.mirror.{none,flip-z,flip-x}` from `plan::mirror_axis`.
+        used.update(k for k in en if k.startswith("schem_planner.msg.mirror."))
+        orphan = sorted(set(en) - used)
+        self.assertEqual(orphan, [], f"unreferenced translation keys: {orphan}")
+
+    def test_command_tree_and_tappable_buttons_resolve(self) -> None:
+        src = self.prod_sources()["commands.rs"]
+        block = src.split("pub fn register(", 1)[1].split("] {", 1)[0]
+        usages = re.findall(r'\(\s*"((?:[^"\\]|\\.)*)"\s*,\s*[a-z_]+(?:\s+as\s+Handler)?\s*,?\s*\)', block)
+        self.assertGreater(len(usages), 25)
+        self.assertEqual(len(usages), len(set(usages)), "duplicate /schem usage")
+        trie: dict = {}
+        arg_re = re.compile(r"^\[([a-z_]+):(word|string|text|block_pos|integer(?:\(-?\d+,-?\d+\))?)\]$")
+        for usage in usages:
+            tokens = usage.split()
+            self.assertEqual(tokens[0], "schem", usage)
+            node = trie
+            seen_arg = False
+            for tok in tokens[1:]:
+                if tok.startswith("["):
+                    seen_arg = True
+                    self.assertRegex(tok, arg_re, usage)
+                    self.assertNotIn(":", tok.split(":", 1)[0], usage)
+                    node = node.setdefault("*", {})
+                else:
+                    self.assertFalse(seen_arg, f"literal after argument in {usage!r}")
+                    self.assertRegex(tok, r"^[a-z0-9_-]+$", usage)
+                    node = node.setdefault(tok, {})
+
+        def prefix_ok(command_prefix: str) -> bool:
+            tokens = command_prefix.strip().split()
+            if not tokens or tokens[0] != "/schem":
+                return False
+            node = trie
+            for tok in tokens[1:]:
+                if tok.startswith("{") or tok.startswith('"') or re.match(r"^-?\d", tok):
+                    return bool(node)
+                if tok in node:
+                    node = node[tok]
+                elif "*" in node:
+                    # Unquoted Brigadier word/string tokens never contain ':' or '"'.
+                    if any(ch in tok for ch in ':"{'):
+                        return False
+                    node = node["*"]
+                else:
+                    return False
+            return True
+
+        cmds: list[str] = re.findall(r'"(/schem(?:\s+[^"{]*)?)"', src)
+        cmds += re.findall(r'format!\(\s*"(/schem\s+[^"]*\{[^"]*)"', src)
+        cmds += re.findall(r'"(/schem\s+[a-z ]+)"\s*,\s*page', src)
+        self.assertGreater(len(cmds), 20)
+        for c in cmds:
+            with self.subTest(button=c):
+                self.assertTrue(prefix_ok(c), f"button command does not match registered tree: {c!r}")
+                if "{" in c and not c.startswith("/schem load "):
+                    self.assertNotIn(":", c.split("{", 1)[0], f"unquoted ':' in generated command {c!r}")
+
+    def test_new_mod_template_uses_deny_and_single_entry_macro(self) -> None:
+        smod_src = (ROOT / "tools" / "smod.py").read_text(encoding="utf-8")
+        self.assertIn("#![deny(unsafe_code)]", smod_src)
+        self.assertNotIn("#![forbid(unsafe_code)]", smod_src)
 
 
 if __name__ == "__main__":

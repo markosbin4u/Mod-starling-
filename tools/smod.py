@@ -800,7 +800,9 @@ edition = "2024"
 //! Implement only the `Hooks` methods you need inside the single marked
 //! `impl Hooks` block below. Keep per-tick / per-frame work minimal on phones.
 
-#![forbid(unsafe_code)]
+// `deny` (not `forbid`): Starling's prebuilt entry appends `#[unsafe(no_mangle)]` exports
+// with a module-local override, which `forbid` would reject before compiling.
+#![deny(unsafe_code)]
 
 use std::sync::OnceLock;
 

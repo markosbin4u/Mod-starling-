@@ -11,6 +11,12 @@ readme = "README.md"
 name = "schem_core"
 path = "src/lib.rs"
 
+[features]
+# CLI / desktop default: `flate2` (pure-Rust miniz_oxide) + differential tests of `inflate`.
+# Native `.smod` builds disable default features: zero crates.io deps, safe-Rust `inflate` only.
+default = ["flate2-backend"]
+flate2-backend = ["dep:flate2"]
+
 [dependencies]
 # Game-independent: std + pure-Rust DEFLATE/gzip/zlib only (no C toolchain).
-flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"], optional = true }

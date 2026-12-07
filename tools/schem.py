@@ -1653,6 +1653,22 @@ def make_fixtures(out_dir: Path) -> dict[str, Any]:
         {"blocks": 10, "volume": 12, "format": "mcedit", "data_version": FLATTENED_DATA_VERSION},
     )
 
+    # 7) Same Sponge v3 payload under RFC 1950 zlib (exercises `schem_core::inflate::unzlib`).
+    record(
+        "sponge_v3_zlib.schem",
+        zlib.compress(write_nbt({"Schematic": v3_inner}, compress=False), level=6),
+        "RFC 1950 zlib-wrapped Sponge v3 (pure inflate vs flate2 parity)",
+        {"blocks": 3, "volume": 4, "format": "sponge", "format_version": 3},
+    )
+
+    # 8) Uncompressed structure NBT (raw-NBT fast path shared by every inflater backend).
+    record(
+        "structure_raw.nbt",
+        write_nbt(structure, compress=False),
+        "Uncompressed vanilla structure NBT",
+        {"blocks": 2, "volume": 8, "structure_void_cells": 6, "air_cells": 0, "format": "structure"},
+    )
+
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return manifest
 
@@ -1698,7 +1714,7 @@ def verify_golden(path: Path, golden_path: Path = GOLDEN_MANSIN_PATH) -> list[st
 
 
 def cross_check_with_cli(fixtures_dir: Path, cli: Path) -> list[str]:
-    """Run `schem-cli` and `schem.py` on identical inputs; compare canonical JSON bytes."""
+    """Run `schem-cli` (default `flate2` and `--pure-inflate`) and `schem.py`; compare JSON bytes."""
     lines: list[str] = []
     manifest_path = fixtures_dir / "manifest.json"
     if not manifest_path.is_file():
@@ -1707,25 +1723,29 @@ def cross_check_with_cli(fixtures_dir: Path, cli: Path) -> list[str]:
     for entry in manifest["fixtures"]:
         fpath = fixtures_dir / entry["path"]
         for extra in ([], ["--no-fluids"], ["--no-layers"]):
-            proc = subprocess.run(
-                [str(cli), "report", str(fpath), "--json", *extra],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if proc.returncode != 0:
-                raise SchemError(f"schem-cli failed on {fpath.name} {extra}: {proc.stderr.strip()}")
+            outputs: dict[str, str] = {}
+            for backend, flag in (("flate2", []), ("pure-inflate", ["--pure-inflate"])):
+                proc = subprocess.run(
+                    [str(cli), "report", str(fpath), "--json", *extra, *flag],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if proc.returncode != 0:
+                    raise SchemError(
+                        f"schem-cli ({backend}) failed on {fpath.name} {extra}: {proc.stderr.strip()}"
+                    )
+                outputs[backend] = proc.stdout.rstrip("\n")
             _, py_json = analyze_bytes(
                 fpath.read_bytes(),
                 include_fluids="--no-fluids" not in extra,
                 include_layers="--no-layers" not in extra,
             )
-            rs_json = proc.stdout.rstrip("\n")
-            if rs_json != py_json:
-                raise SchemError(
-                    f"cross-check mismatch on {fpath.name} {extra}:\n  rust:   {rs_json[:400]}\n  python: {py_json[:400]}"
-                )
-        lines.append(f"match: {entry['path']} (default / --no-fluids / --no-layers)")
+            outputs["python"] = py_json
+            if len(set(outputs.values())) != 1:
+                summary = "\n".join(f"  {k}: {v[:400]}" for k, v in outputs.items())
+                raise SchemError(f"cross-check mismatch on {fpath.name} {extra}:\n{summary}")
+        lines.append(f"match: {entry['path']} (flate2 == pure-inflate == python; default / --no-fluids / --no-layers)")
     return lines
 
 

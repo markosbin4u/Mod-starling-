@@ -1,0 +1,1136 @@
+//! Per-player planner sessions, live game-registry mapping, bounded layer progress and
+//! throttled personal HUD rendering. No world writes, no per-tick disk I/O, no volume scans.
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use mod_api::{
+    BlockKey, BlockState as GameState, BlockStates, Host, Identifier, ItemIdLookup, ItemKey,
+    ItemStack, PlayerRef, ServerHost, Sidebar, SidebarLine, Text,
+};
+use schem_core::materials::{items_for_state, planted_by};
+use schem_core::placement::{LayerMode, Placement};
+use schem_core::plan::{
+    self, GatherSummary, ItemMapping, MappedState, MaterialSort, PlacementPlan, SavedPlacement,
+};
+use schem_core::report::item_for_state;
+use schem_core::schematic::BlockState as SchemState;
+
+use crate::text::{
+    AQUA, GOLD, GRAY, GREEN, RED, WHITE, YELLOW, colored, layer_label, s, tr0, tr1, tr2, tr5,
+    tr6, truncate_chars,
+};
+
+/// One layer entry scans at most this many non-air schematic cells against loaded chunks.
+pub const MAX_LAYER_PROBE: usize = 8_192;
+/// Minimum ticks between HUD refreshes per player (0.5 s at 20 TPS).
+pub const HUD_MIN_INTERVAL: u64 = 10;
+/// Action-bar lines fade in vanilla; re-send an unchanged action bar at most every 2 s.
+pub const ACTIONBAR_KEEPALIVE: u64 = 40;
+/// Sidebar re-send heartbeat when nothing changed (5 s).
+pub const SIDEBAR_KEEPALIVE: u64 = 100;
+/// Debounce for persisting `schem_planner.state.tsv` after origin / rotation / layer edits.
+pub const SAVE_DEBOUNCE_TICKS: u64 = 40;
+pub const STATE_FILE: &str = "schem_planner.state.tsv";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Prefs {
+    pub enabled: bool,
+    pub include_fluids: bool,
+    pub restore_on_join: bool,
+    pub hud_mode: u32,
+    pub hud_lines: usize,
+    pub layer_scope: u32,
+    pub range_span: i32,
+    pub skip_empty_layers: bool,
+    pub material_sort: MaterialSort,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            include_fluids: true,
+            restore_on_join: true,
+            hud_mode: 1,
+            hud_lines: 6,
+            layer_scope: 0,
+            range_span: 5,
+            skip_empty_layers: true,
+            material_sort: MaterialSort::ToGather,
+        }
+    }
+}
+
+impl Prefs {
+    pub fn default_layer(self, y: i32) -> LayerMode {
+        plan::layer_from_kind(self.layer_scope, y, self.range_span)
+    }
+}
+
+/// Cached live item metadata: process-local key, real `max_stack_size`, localized `hover_name`.
+#[derive(Clone, Debug)]
+pub struct ItemMeta {
+    pub key: Option<ItemKey>,
+    pub stack_size: u64,
+    pub display: String,
+}
+
+#[derive(Default)]
+pub struct ItemTable {
+    by_id: BTreeMap<String, ItemMeta>,
+}
+
+fn short_item_id(id: &str) -> String {
+    id.strip_prefix("minecraft:").unwrap_or(id).replace('_', " ")
+}
+
+impl ItemTable {
+    pub fn resolve(&mut self, host: &dyn Host, id: &str) -> &ItemMeta {
+        if !self.by_id.contains_key(id) {
+            let key = Identifier::parse(id)
+                .ok()
+                .and_then(|ident| ItemIdLookup::item_key_of(host, &ident));
+            let stack_size = key
+                .and_then(|k| host.max_stack_size(k))
+                .filter(|&n| n > 0)
+                .map_or(64, u64::from);
+            let display = key
+                .and_then(|k| host.hover_name(&ItemStack::of(k)).ok())
+                .map(|t| host.text_string(&t))
+                .filter(|name| !name.trim().is_empty())
+                .unwrap_or_else(|| short_item_id(id));
+            self.by_id.insert(
+                id.to_string(),
+                ItemMeta {
+                    key,
+                    stack_size,
+                    display,
+                },
+            );
+        }
+        // Guaranteed present: inserted above when absent.
+        &self.by_id[id]
+    }
+
+    pub fn stack_of(&self, id: &str) -> u64 {
+        self.by_id.get(id).map_or(64, |m| m.stack_size)
+    }
+
+    pub fn name_of(&self, id: &str) -> String {
+        self.by_id
+            .get(id)
+            .map(|m| m.display.clone())
+            .unwrap_or_else(|| short_item_id(id))
+    }
+}
+
+fn item_exists(host: &dyn Host, id: &str) -> bool {
+    Identifier::parse(id)
+        .ok()
+        .and_then(|ident| ItemIdLookup::item_key_of(host, &ident))
+        .is_some()
+}
+
+/// Live block -> item resolution. Called at most once per distinct palette entry per plan build.
+/// Prefers the game's own `Block.asItem` (including modded blocks and standing/wall variants),
+/// while keeping crop/stem `planted_by` and fluid buckets aligned with Stage 1 material rules.
+pub fn live_item_id(host: &dyn Host, state: &SchemState) -> Option<String> {
+    match state.name.as_str() {
+        "minecraft:water" | "minecraft:bubble_column" => return Some("minecraft:water_bucket".into()),
+        "minecraft:lava" => return Some("minecraft:lava_bucket".into()),
+        _ => {}
+    }
+    if let Some(seed) = planted_by(&state.name)
+        && item_exists(host, seed)
+    {
+        return Some(seed.to_string());
+    }
+    let game_state = host
+        .block_state_id(&state.to_string_full())
+        .or_else(|| host.block_state_id(&state.name));
+    let live_block_item = game_state
+        .and_then(|st| host.block_item(st.block()))
+        .and_then(|ik| ItemIdLookup::item_id_of(host, ik))
+        .filter(|id| *id != "minecraft:air" && item_exists(host, id))
+        .map(str::to_string);
+    if let Some(id) = live_block_item {
+        return Some(id);
+    }
+    let fallback = item_for_state(state).map(|(id, _)| id);
+    if let Some(id) = fallback
+        && (game_state.is_some() || item_exists(host, &id))
+    {
+        if item_exists(host, &id) {
+            return Some(id);
+        }
+        // Potted plants have no `potted_*` item; the pot itself is what the player brings.
+        if state.name.starts_with("minecraft:potted_") && item_exists(host, "minecraft:flower_pot") {
+            return Some("minecraft:flower_pot".into());
+        }
+    }
+    None
+}
+
+pub struct LiveMapping<'a> {
+    host: &'a dyn Host,
+    items: &'a RefCell<ItemTable>,
+}
+
+impl ItemMapping for LiveMapping<'_> {
+    fn map(&self, state: &SchemState) -> MappedState {
+        let per = u64::from(items_for_state(state));
+        if per == 0 || state.is_air() || state.is_void() {
+            return MappedState::Skip;
+        }
+        let fluid = plan::is_fluid_state(state);
+        match live_item_id(self.host, state) {
+            Some(id) => {
+                let known = self.items.borrow_mut().resolve(self.host, &id).key.is_some();
+                if known {
+                    MappedState::Item { id, per, fluid }
+                } else {
+                    MappedState::Unresolved { per, fluid }
+                }
+            }
+            None => MappedState::Unresolved { per, fluid },
+        }
+    }
+}
+
+/// Resolved game state for one transformed palette entry (exact handle + block-only fallback).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TargetState {
+    pub exact: Option<GameState>,
+    pub block: Option<BlockKey>,
+}
+
+impl TargetState {
+    pub fn resolve(host: &dyn Host, state: &SchemState) -> Self {
+        let full = host.block_state_id(&state.to_string_full());
+        let loose = full.or_else(|| host.block_state_id(&state.name));
+        let block = loose
+            .map(GameState::block)
+            .or_else(|| host.block_key(&state.name));
+        Self {
+            exact: loose,
+            block,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CellStatus {
+    Placed,
+    Missing,
+    Wrong,
+    Unknown,
+}
+
+/// Classify one cell: exact `BlockState` handle match first; if the schematic's property set
+/// no longer parses on this game version, fall back to the resolved block. Replaceable states
+/// (grass, snow layer, water, air) count as still missing rather than wrong.
+pub fn classify_cell(
+    host: &dyn Host,
+    target: TargetState,
+    want_air: bool,
+    got: Option<GameState>,
+) -> CellStatus {
+    classify_with(&host.block_states(), target, want_air, got)
+}
+
+/// Same classification from either `host.block_states()` or `LevelHost::block_states()`,
+/// so `block_changed` needs no `Host` borrow and no world read.
+pub fn classify_with(
+    states: &BlockStates<'_>,
+    target: TargetState,
+    want_air: bool,
+    got: Option<GameState>,
+) -> CellStatus {
+    let Some(actual) = got else {
+        return CellStatus::Unknown;
+    };
+    let actual_air = states.is_air(actual).unwrap_or(false);
+    if want_air {
+        return if actual_air {
+            CellStatus::Placed
+        } else {
+            CellStatus::Wrong
+        };
+    }
+    if target.exact == Some(actual)
+        || (target.exact.is_none() && target.block.is_some() && target.block == Some(actual.block()))
+    {
+        return CellStatus::Placed;
+    }
+    if actual_air || states.replaceable(actual).unwrap_or(false) {
+        CellStatus::Missing
+    } else {
+        CellStatus::Wrong
+    }
+}
+
+/// Live tally for one world `Y` layer. Scanned once on entry with a hard probe cap, then kept
+/// current in O(1) from `BlockChangedEvent.old` / `.new` without reading the world again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LayerProgress {
+    pub y: i32,
+    pub revision: u64,
+    pub total: u64,
+    pub placed: u64,
+    pub missing: u64,
+    pub wrong: u64,
+    pub unknown: u64,
+    pub complete: bool,
+}
+
+impl LayerProgress {
+    pub fn bump(&mut self, status: CellStatus, delta: i64) {
+        let slot = match status {
+            CellStatus::Placed => &mut self.placed,
+            CellStatus::Missing => &mut self.missing,
+            CellStatus::Wrong => &mut self.wrong,
+            CellStatus::Unknown => &mut self.unknown,
+        };
+        *slot = slot.saturating_add_signed(delta);
+    }
+}
+
+/// How many non-air cells of `placement` sit at world `y` (schematic-only, no world reads).
+pub fn count_layer_cells(placement: &Placement, y: i32) -> u64 {
+    let mut total = 0u64;
+    placement.for_each_block(
+        |w| w[1] == y,
+        |_, _| total = total.saturating_add(1),
+    );
+    total
+}
+
+pub fn scan_layer(
+    host: &dyn Host,
+    level: mod_api::LevelRef,
+    placement: &Placement,
+    targets: &[Vec<TargetState>],
+    y: i32,
+) -> LayerProgress {
+    let total = count_layer_cells(placement, y);
+    let mut out = LayerProgress {
+        y,
+        revision: placement.revision,
+        total,
+        placed: 0,
+        missing: 0,
+        wrong: 0,
+        unknown: 0,
+        complete: true,
+    };
+    let mut visited = 0usize;
+    let mut capped = false;
+    placement.for_each_block(
+        |w| w[1] == y && !capped,
+        |w, state| {
+            if visited >= MAX_LAYER_PROBE {
+                capped = true;
+                out.complete = false;
+                return;
+            }
+            visited += 1;
+            let target = placement
+                .wanted_ref(w)
+                .and_then(|r| targets.get(r.0).and_then(|p| p.get(r.1 as usize)))
+                .copied()
+                .unwrap_or_else(|| TargetState::resolve(host, state));
+            let got = level.block_state(host, w);
+            out.bump(classify_cell(host, target, false, got), 1);
+        },
+    );
+    out
+}
+
+/// Pure per-player state. Wrapped in a `Mutex` by `Mod`; never holds host borrows across calls.
+pub struct Session {
+    pub placement: Placement,
+    pub format_name: String,
+    pub litematic_version: i64,
+    pub dimension: String,
+    pub layer_mode: LayerMode,
+    pub plan: PlacementPlan,
+    pub targets: Vec<Vec<TargetState>>,
+    pub items: ItemTable,
+    pub carried: BTreeMap<String, u64>,
+    pub inv_dirty: bool,
+    pub progress: Option<LayerProgress>,
+    pub hud_mode_override: Option<u32>,
+    pub sort_override: Option<MaterialSort>,
+    pub move_step: i32,
+    pub sidebar_shown: bool,
+    pub last_hud_tick: u64,
+    pub last_action_tick: u64,
+    pub last_sidebar_sig: u64,
+    pub cached_action: Option<Text>,
+    pub cached_sidebar: Option<Sidebar>,
+}
+
+impl Session {
+    pub fn build(
+        host: &dyn Host,
+        mut placement: Placement,
+        format_name: String,
+        litematic_version: i64,
+        dimension: String,
+        layer_mode: LayerMode,
+        include_fluids: bool,
+    ) -> Result<Self, String> {
+        placement
+            .set_origin(placement.origin)
+            .map_err(|e| e.to_string())?;
+        let items = RefCell::new(ItemTable::default());
+        let mapping = LiveMapping {
+            host,
+            items: &items,
+        };
+        let plan = PlacementPlan::build(&placement, &mapping, include_fluids);
+        let targets = resolve_targets(host, &placement);
+        Ok(Self {
+            placement,
+            format_name,
+            litematic_version,
+            dimension,
+            layer_mode,
+            plan,
+            targets,
+            items: items.into_inner(),
+            carried: BTreeMap::new(),
+            inv_dirty: true,
+            progress: None,
+            hud_mode_override: None,
+            sort_override: None,
+            move_step: 1,
+            sidebar_shown: false,
+            last_hud_tick: 0,
+            last_action_tick: 0,
+            last_sidebar_sig: u64::MAX,
+            cached_action: None,
+            cached_sidebar: None,
+        })
+    }
+
+    /// Rebuild plan + state handles after any transform / fluid-setting change, keyed by `revision`.
+    pub fn rebuild(&mut self, host: &dyn Host, include_fluids: bool) {
+        let items = RefCell::new(std::mem::take(&mut self.items));
+        let mapping = LiveMapping {
+            host,
+            items: &items,
+        };
+        self.plan = PlacementPlan::build(&self.placement, &mapping, include_fluids);
+        self.targets = resolve_targets(host, &self.placement);
+        self.items = items.into_inner();
+        self.progress = None;
+        self.inv_dirty = true;
+        self.invalidate_hud();
+    }
+
+    pub fn invalidate_hud(&mut self) {
+        self.last_sidebar_sig = u64::MAX;
+        self.cached_action = None;
+        self.cached_sidebar = None;
+        self.last_hud_tick = 0;
+    }
+
+    pub fn effective_sort(&self, prefs: Prefs) -> MaterialSort {
+        self.sort_override.unwrap_or(prefs.material_sort)
+    }
+
+    pub fn effective_hud(&self, prefs: Prefs) -> u32 {
+        self.hud_mode_override.unwrap_or(prefs.hud_mode).min(3)
+    }
+
+    pub fn scope(&self) -> schem_core::plan::Scope {
+        self.plan.scope(self.layer_mode)
+    }
+
+    pub fn summary(&self, sort: MaterialSort) -> GatherSummary {
+        let scope = self.scope();
+        plan::gather(
+            &scope.items,
+            &self.carried,
+            &|id| self.items.stack_of(id),
+            sort,
+        )
+    }
+
+    /// World `Y` tracked by the live HUD: explicit for `Single`, else the player's feet Y clamped
+    /// to the placement's non-empty span (or `None` when `All` spans many layers).
+    pub fn tracked_y(&self, player_y: i32) -> Option<i32> {
+        match self.layer_mode {
+            LayerMode::Single(y) => Some(y),
+            LayerMode::Range(a, b) if a.min(b) == a.max(b) => Some(a),
+            LayerMode::All | LayerMode::Above(_) | LayerMode::Below(_) | LayerMode::Range(_, _) => {
+                let (lo, hi) = self.plan.non_empty_y()?;
+                let clamped = player_y.clamp(lo, hi);
+                if self.layer_mode.contains(clamped) {
+                    self.plan.nearest_non_empty(clamped)
+                } else {
+                    None
+                }
+            }
+        }
+    }
+
+    /// O(1) progress update from an already-committed block change; never reads the level.
+    pub fn on_block_changed(
+        &mut self,
+        states: &BlockStates<'_>,
+        dimension: &str,
+        pos: [i32; 3],
+        old: GameState,
+        new: GameState,
+    ) {
+        if dimension != self.dimension.as_str() || !self.placement.in_bounds(pos) {
+            return;
+        }
+        self.inv_dirty = true;
+        let Some(progress) = self.progress.as_mut() else {
+            return;
+        };
+        if progress.revision != self.placement.revision || !progress.complete {
+            return;
+        }
+        let target = match self.placement.wanted_ref(pos) {
+            Some(r) => {
+                let state = self.placement.palette_state(r);
+                // Air and structure-void cells aren't part of the non-air layer `total`.
+                if state.is_air() || state.is_void() {
+                    return;
+                }
+                self.targets
+                    .get(r.0)
+                    .and_then(|p| p.get(r.1 as usize))
+                    .copied()
+                    .unwrap_or_default()
+            }
+            None => return,
+        };
+        let before = classify_with(states, target, false, Some(old));
+        let after = classify_with(states, target, false, Some(new));
+        if before != after {
+            progress.bump(before, -1);
+            progress.bump(after, 1);
+        }
+    }
+
+    pub fn refresh_carried(&mut self, host: &dyn Host, player: PlayerRef) {
+        let wanted = &self.plan.all().items;
+        let counts = player.with_inventory(host, |inv| {
+            let mut found: BTreeMap<String, u64> = BTreeMap::new();
+            for (slot, stack) in inv.iter() {
+                // Main inventory + hotbar (0..36) and offhand (40); armor (36..40) cannot place blocks.
+                if slot >= 36 && slot != 40 {
+                    continue;
+                }
+                let Some(id) = ItemIdLookup::item_id_of(host, stack.item()) else {
+                    continue;
+                };
+                if wanted.contains_key(id) {
+                    let entry = found.entry(id.to_string()).or_insert(0);
+                    *entry = entry.saturating_add(u64::from(stack.count()));
+                }
+            }
+            found
+        });
+        if let Some(counts) = counts {
+            if counts != self.carried {
+                self.carried = counts;
+                self.invalidate_hud();
+            }
+        }
+        self.inv_dirty = false;
+    }
+
+    pub fn to_saved(&self, uuid: u128) -> Option<SavedPlacement> {
+        Some(SavedPlacement {
+            uuid,
+            dimension: self.dimension.clone(),
+            file_name: self.placement.file_name.clone(),
+            origin: self.placement.origin,
+            rotation: self.placement.rotation,
+            mirror: self.placement.mirror,
+            layer_mode: self.layer_mode,
+        })
+    }
+}
+
+fn resolve_targets(host: &dyn Host, placement: &Placement) -> Vec<Vec<TargetState>> {
+    placement
+        .palettes()
+        .iter()
+        .map(|pal| pal.iter().map(|s| TargetState::resolve(host, s)).collect())
+        .collect()
+}
+
+#[derive(Default)]
+pub struct Store {
+    pub sessions: BTreeMap<u128, Session>,
+    pub saved: BTreeMap<u128, SavedPlacement>,
+    pub saved_loaded: bool,
+    pub state_dirty: bool,
+    pub last_edit_tick: u64,
+    pub tick: u64,
+    pub warned_unsupported_version: bool,
+}
+
+impl Store {
+    pub fn lock<'a>(mutex: &'a std::sync::Mutex<Self>) -> std::sync::MutexGuard<'a, Self> {
+        mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub fn mark_saved(&mut self, uuid: u128, tick: u64) {
+        let row = self.sessions.get(&uuid).and_then(|s| s.to_saved(uuid));
+        match row {
+            Some(row) => {
+                self.saved.insert(uuid, row);
+            }
+            None => {
+                self.saved.remove(&uuid);
+            }
+        }
+        self.state_dirty = true;
+        self.last_edit_tick = tick;
+    }
+
+    pub fn ensure_saved_loaded(&mut self, host: &dyn Host) {
+        if self.saved_loaded {
+            return;
+        }
+        self.saved_loaded = true;
+        let path = state_file(host);
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            return;
+        };
+        if !meta.file_type().is_file() || meta.len() > plan::MAX_STATE_BYTES as u64 {
+            return;
+        }
+        if let Ok(text) = fs::read_to_string(&path)
+            && let Ok(rows) = plan::decode_state(&text)
+        {
+            self.saved = rows.into_iter().map(|r| (r.uuid, r)).collect();
+        }
+    }
+
+    /// Atomic write (`.tmp` + rename), called at most on debounce, load/unload and shutdown.
+    pub fn flush_saved(&mut self, host: &dyn Host) -> Result<(), String> {
+        if !self.state_dirty {
+            return Ok(());
+        }
+        let dir = schematics_dir(host);
+        fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+        let rows: Vec<SavedPlacement> = self.saved.values().cloned().collect();
+        let encoded = plan::encode_state(&rows)?;
+        let path = state_file(host);
+        let tmp = dir.join("schem_planner.state.tsv.tmp");
+        fs::write(&tmp, encoded.as_bytes()).map_err(|e| format!("write {}: {e}", tmp.display()))?;
+        fs::rename(&tmp, &path).map_err(|e| format!("replace {}: {e}", path.display()))?;
+        self.state_dirty = false;
+        Ok(())
+    }
+}
+
+pub fn schematics_dir(host: &dyn Host) -> PathBuf {
+    host.config_dir().join("schematics")
+}
+
+pub fn exports_dir(host: &dyn Host) -> PathBuf {
+    schematics_dir(host).join("exports")
+}
+
+pub fn state_file(host: &dyn Host) -> PathBuf {
+    schematics_dir(host).join(STATE_FILE)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileEntry {
+    pub name: String,
+    pub size: u64,
+}
+
+/// Non-recursive, symlink-free listing of `config/schematics`, capped for chat pagination.
+pub fn list_files(dir: &Path) -> Vec<FileEntry> {
+    const MAX_LISTED: usize = 2_000;
+    let Ok(read) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in read.flatten() {
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        if !ft.is_file() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if plan::check_file_query(&name).is_err() {
+            continue;
+        }
+        let lower = name.to_ascii_lowercase();
+        if !schem_core::formats::EXTENSIONS
+            .iter()
+            .any(|ext| lower.ends_with(ext))
+        {
+            continue;
+        }
+        let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+        out.push(FileEntry { name, size });
+    }
+    out.sort_by(|a, b| {
+        a.name
+            .to_ascii_lowercase()
+            .cmp(&b.name.to_ascii_lowercase())
+            .then(a.name.cmp(&b.name))
+    });
+    out.truncate(MAX_LISTED);
+    out
+}
+
+/// Reads one validated file name inside `dir`, refusing symlinks and oversized inputs before
+/// allocating the buffer. Compressed bytes go to `schem_core::formats::load_pure`.
+pub fn read_schematic_file(dir: &Path, name: &str) -> Result<Vec<u8>, String> {
+    plan::check_file_query(name)?;
+    if name.contains(['/', '\\']) {
+        return Err("file name must not contain path separators".into());
+    }
+    let path = dir.join(name);
+    let meta = fs::symlink_metadata(&path).map_err(|_| "not found".to_string())?;
+    if !meta.file_type().is_file() {
+        return Err("not a regular file".into());
+    }
+    let max = plan::DEFAULT_MAX_FILE_BYTES as u64;
+    if meta.len() > max {
+        return Err(format!("larger than {} MiB", max >> 20));
+    }
+    fs::read(&path).map_err(|e| format!("read failed: {e}"))
+}
+
+fn signature(text: &str) -> u64 {
+    // FNV-1a over the rendered English fallback / scalar summary; enough to skip no-op sends.
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for b in text.as_bytes() {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
+fn progress_pct(p: &LayerProgress) -> u64 {
+    if p.total == 0 {
+        100
+    } else {
+        p.placed.saturating_mul(100) / p.total
+    }
+}
+
+#[allow(clippy::too_many_lines)]
+pub fn update_hud(
+    host: &mut dyn ServerHost,
+    player: PlayerRef,
+    uuid: u128,
+    session: &mut Session,
+    prefs: Prefs,
+    now: u64,
+    force: bool,
+) {
+    let mode = session.effective_hud(prefs);
+    if mode == 0 || !prefs.enabled {
+        if session.sidebar_shown {
+            let _ = player.set_sidebar(host, None);
+            session.sidebar_shown = false;
+        }
+        return;
+    }
+    if !force && now.saturating_sub(session.last_hud_tick) < HUD_MIN_INTERVAL {
+        return;
+    }
+
+    let read_host: &dyn Host = host;
+    let player_dim = read_host
+        .player_dimension(player)
+        .map(|id| id.as_str().to_string());
+    let same_dim = player_dim.as_deref() == Some(session.dimension.as_str());
+    let player_pos = player
+        .entity()
+        .position(read_host)
+        .map(|[x, y, z]| [x.floor() as i32, y.floor() as i32, z.floor() as i32]);
+
+    if session.inv_dirty || force {
+        session.refresh_carried(read_host, player);
+    }
+
+    let tracked = player_pos.and_then(|p| session.tracked_y(p[1]));
+    if same_dim
+        && let Some(y) = tracked
+    {
+        let stale = session
+            .progress
+            .as_ref()
+            .is_none_or(|p| p.y != y || p.revision != session.placement.revision);
+        if stale
+            && let Some(level) = read_host.player_level(player)
+        {
+            session.progress = Some(scan_layer(
+                read_host,
+                level,
+                &session.placement,
+                &session.targets,
+                y,
+            ));
+            session.invalidate_hud();
+        }
+    } else if !same_dim {
+        session.progress = None;
+    }
+
+    let sort = session.effective_sort(prefs);
+    let summary = session.summary(sort);
+    let name = truncate_chars(&session.placement.file_name, 18);
+    let top = summary.rows.first();
+    let mut action_plain = String::new();
+    let action = if let Some(p) = session.progress.as_ref().filter(|p| p.complete) {
+        let (item_name, have, left) = top.map_or_else(
+            || ("-".to_string(), 0, 0),
+            |r| (truncate_chars(&session.items.name_of(&r.item), 14), r.carried.min(r.total), r.to_gather),
+        );
+        action_plain = format!("{} {}/{} {} {}/{}", p.y, p.placed, p.total, item_name, have, left);
+        colored(
+            tr6(
+                "actionbar",
+                "Y=%s %s/%s | %s %s/%s",
+                s(p.y),
+                s(p.placed),
+                s(p.total),
+                s(&item_name),
+                s(have),
+                s(left),
+            ),
+            if p.placed >= p.total { GREEN } else { YELLOW },
+        )
+    } else {
+        let left = summary.to_gather_units;
+        let (item_name, have, need) = top.map_or_else(
+            || ("-".to_string(), 0, 0),
+            |r| (truncate_chars(&session.items.name_of(&r.item), 14), r.carried.min(r.total), r.total),
+        );
+        action_plain = format!("{} {} {}/{}", name, item_name, have, need);
+        tr6(
+            "actionbar",
+            "Y=%s %s/%s | %s %s/%s",
+            layer_label(session.layer_mode),
+            s(summary.useful_carried_units),
+            s(summary.total_units),
+            s(item_name),
+            s(left),
+            s(summary.remaining_shulker_boxes),
+        )
+    };
+    session.cached_action = Some(action);
+
+    let want_sidebar = mode == 1 || mode == 3;
+    let want_action = mode == 2 || mode == 3;
+
+    let mut sig = signature(&action_plain);
+    if want_sidebar {
+        sig ^= signature(&format!(
+            "{}:{}:{}:{}:{}",
+            session.placement.revision,
+            summary.useful_carried_units,
+            summary.to_gather_units,
+            summary.remaining_shulker_boxes,
+            same_dim
+        ));
+        for r in summary.rows.iter().take(prefs.hud_lines) {
+            sig = sig
+                .wrapping_mul(31)
+                .wrapping_add(signature(&format!("{}:{}:{}", r.item, r.carried, r.to_gather)));
+        }
+    }
+
+    let mut lines: Vec<SidebarLine> = Vec::new();
+    let mut title = tr1("sidebar.title", "Schem: %s", s(name));
+    if want_sidebar {
+        if !same_dim {
+            lines.push(SidebarLine {
+                text: colored(tr0("sidebar.other_dim", "Placement dimension"), GRAY),
+                value: Some(s(short_dim(&session.dimension))),
+            });
+        }
+        match (same_dim, session.progress.as_ref()) {
+            (true, Some(p)) if p.complete => {
+                lines.push(SidebarLine {
+                    text: tr0("sidebar.layer", "Layer"),
+                    value: Some(s(format!("Y={}", p.y))),
+                });
+                let pct = progress_pct(p);
+                let color = if pct == 100 { GREEN } else if p.wrong > 0 { RED } else { AQUA };
+                lines.push(SidebarLine {
+                    text: tr0("sidebar.placed", "Placed"),
+                    value: Some(colored(
+                        s(format!("{}/{} {pct}%", p.placed, p.total)),
+                        color,
+                    )),
+                });
+            }
+            (true, Some(p)) => {
+                lines.push(SidebarLine {
+                    text: tr0("sidebar.layer", "Layer"),
+                    value: Some(s(format!("Y={}", p.y))),
+                });
+                lines.push(SidebarLine {
+                    text: colored(tr0("sidebar.partial", "Large layer: live delta"), YELLOW),
+                    value: Some(s(format!("+{}", p.placed))),
+                });
+            }
+            (true, None) => {
+                lines.push(SidebarLine {
+                    text: tr0("sidebar.scope", "Scope"),
+                    value: Some(layer_label(session.layer_mode)),
+                });
+            }
+            (false, _) => {}
+        }
+        lines.push(SidebarLine {
+            text: tr0("sidebar.carried", "Carried / need"),
+            value: Some(s(format!(
+                "{}/{}",
+                summary.useful_carried_units, summary.total_units
+            ))),
+        });
+        lines.push(SidebarLine {
+            text: tr0("sidebar.shulkers", "Shulkers left"),
+            value: Some(colored(s(summary.remaining_shulker_boxes), GOLD)),
+        });
+
+        let budget = prefs.hud_lines.clamp(1, 9);
+        let mut shown = 0usize;
+        for r in &summary.rows {
+            if lines.len() >= 15 {
+                break;
+            }
+            if shown >= budget {
+                let more = summary.rows.len().saturating_sub(shown);
+                if more > 0 && lines.len() < 15 {
+                    lines.push(SidebarLine {
+                        text: colored(
+                            tr1("sidebar.more", "+%s more (/schem materials)", s(more)),
+                            GRAY,
+                        ),
+                        value: None,
+                    });
+                }
+                break;
+            }
+            let label = truncate_chars(&session.items.name_of(&r.item), 22);
+            let (color, value) = if r.to_gather == 0 {
+                (GREEN, format!("{} ✓", plan::compact_stacks(r.total, r.need.stack_size)))
+            } else {
+                let have = r.carried.min(r.total);
+                let color = if have > 0 { YELLOW } else { WHITE };
+                (
+                    color,
+                    format!(
+                        "{}/{}",
+                        plan::compact_stacks(have, r.need.stack_size),
+                        plan::compact_stacks(r.to_gather, r.need.stack_size)
+                    ),
+                )
+            };
+            lines.push(SidebarLine {
+                text: s(label),
+                value: Some(colored(s(value), color)),
+            });
+            shown += 1;
+        }
+        if summary.rows.is_empty() && lines.len() < 15 {
+            lines.push(SidebarLine {
+                text: colored(tr0("sidebar.done", "Layer complete"), GREEN),
+                value: None,
+            });
+        }
+        lines.truncate(15);
+        title = colored(title, GOLD);
+    }
+
+    // Reads complete: now borrow `host` mutably for message delivery.
+    let elapsed = now.saturating_sub(session.last_hud_tick);
+    let sidebar_changed = sig != session.last_sidebar_sig;
+    if want_sidebar
+        && let Some(sidebar) = (force || sidebar_changed || !session.sidebar_shown || elapsed >= SIDEBAR_KEEPALIVE)
+            .then(|| Sidebar {
+                title: title.clone(),
+                lines: lines.clone(),
+            })
+    {
+        if player.set_sidebar(host, Some(sidebar.clone())).is_ok() {
+            session.sidebar_shown = true;
+            session.last_sidebar_sig = sig;
+            session.cached_sidebar = Some(sidebar);
+        }
+    } else if !want_sidebar && session.sidebar_shown {
+        let _ = player.set_sidebar(host, None);
+        session.sidebar_shown = false;
+        session.cached_sidebar = None;
+    }
+
+    if want_action
+        && (force || sidebar_changed || now.saturating_sub(session.last_action_tick) >= ACTIONBAR_KEEPALIVE)
+        && let Some(line) = session.cached_action.clone()
+    {
+        if player.action_bar(host, line).is_ok() {
+            session.last_action_tick = now;
+        }
+    }
+    session.last_hud_tick = now;
+}
+
+pub fn short_dim(dimension: &str) -> String {
+    dimension.strip_prefix("minecraft:").unwrap_or(dimension).to_string()
+}
+
+pub fn verify_line(session: &Session) -> Text {
+    match session.progress.as_ref() {
+        Some(p) if p.complete => {
+            let pct = progress_pct(p);
+            tr5(
+                "msg.verify_progress",
+                "Layer Y=%s: %s/%s placed (%s%%), %s left.",
+                s(p.y),
+                s(p.placed),
+                s(p.total),
+                s(pct),
+                s(p.total.saturating_sub(p.placed)),
+            )
+        }
+        Some(p) => tr2(
+            "msg.verify_capped",
+            "Layer Y=%s has more than %s non-air cells; live count continues incrementally from block changes.",
+            s(p.y),
+            s(MAX_LAYER_PROBE),
+        ),
+        None => tr1(
+            "msg.verify_no_layer",
+            "Switch to Single layer (/schem layer here) and stand in %s to check placed blocks.",
+            s(&session.dimension),
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use schem_core::schematic::{BlockState, Metadata, Region, Schematic};
+    use schem_core::transform::{Mirror, Rotation};
+
+    fn sample_placement() -> Placement {
+        let region = Region::from_fn("main", [0, 0, 0], [2, 2, 1], |[x, y, _]| {
+            if y == 0 {
+                BlockState::new("minecraft:stone", &[])
+            } else if x == 0 {
+                BlockState::new("minecraft:air", &[])
+            } else {
+                BlockState::new("minecraft:oak_slab", &[("type", "bottom")])
+            }
+        });
+        let schem = Schematic {
+            version: 7,
+            data_version: 4671,
+            metadata: Metadata::default(),
+            regions: vec![region],
+        };
+        Placement::placed("demo.litematic".into(), schem, [10, 64, -4], Rotation::Clockwise90, Mirror::LeftRight)
+            .expect("fits world")
+    }
+
+    #[test]
+    fn layer_cell_count_follows_world_transform() {
+        let p = sample_placement();
+        let (lo, hi) = p.bounds();
+        let mut sum = 0;
+        for y in lo[1]..=hi[1] {
+            sum += count_layer_cells(&p, y);
+        }
+        assert_eq!(sum, 3, "two stone + one slab; air cell excluded");
+        assert_eq!(count_layer_cells(&p, hi[1] + 1), 0);
+    }
+
+    #[test]
+    fn progress_delta_saturates_at_zero() {
+        let mut p = LayerProgress {
+            y: 64,
+            revision: 1,
+            total: 2,
+            placed: 0,
+            missing: 2,
+            wrong: 0,
+            unknown: 0,
+            complete: true,
+        };
+        p.bump(CellStatus::Placed, -1);
+        assert_eq!(p.placed, 0);
+        p.bump(CellStatus::Missing, -1);
+        p.bump(CellStatus::Placed, 1);
+        assert_eq!((p.placed, p.missing), (1, 1));
+        assert_eq!(progress_pct(&p), 50);
+    }
+
+    #[test]
+    fn offline_session_plan_and_saved_row_roundtrip() {
+        // Exercise Store + PlacementPlan + SavedPlacement without a game host via OfflineMapping.
+        let p = sample_placement();
+        let plan = PlacementPlan::build(&p, &plan::OfflineMapping, true);
+        assert_eq!(plan.all().blocks, 3);
+        assert_eq!(plan.all().items.get("minecraft:stone"), Some(&2));
+        let summary = plan::gather(
+            &plan.all().items,
+            &BTreeMap::from([("minecraft:stone".to_string(), 1u64)]),
+            &|_| 64,
+            MaterialSort::ToGather,
+        );
+        assert_eq!(summary.useful_carried_units, 1);
+        assert_eq!(summary.to_gather_units, 2);
+        let saved = SavedPlacement {
+            uuid: 7,
+            dimension: "minecraft:overworld".into(),
+            file_name: p.file_name.clone(),
+            origin: p.origin,
+            rotation: p.rotation,
+            mirror: p.mirror,
+            layer_mode: LayerMode::Single(64),
+        };
+        let encoded = plan::encode_state(&[saved.clone()]).unwrap();
+        assert_eq!(plan::decode_state(&encoded).unwrap(), vec![saved]);
+    }
+
+    #[test]
+    fn short_names_and_paths_are_safe() {
+        assert_eq!(short_item_id("minecraft:oak_slab"), "oak slab");
+        assert_eq!(short_item_id("mymod:brick"), "mymod:brick");
+        assert_eq!(short_dim("minecraft:the_nether"), "the_nether");
+        assert!(read_schematic_file(Path::new("/nonexistent"), "../escape.litematic").is_err());
+        assert!(read_schematic_file(Path::new("/nonexistent"), "a/b.litematic").is_err());
+        let dir = std::env::temp_dir().join(format!("schem-planner-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("b.schem"), b"abc").unwrap();
+        fs::write(dir.join("A.litematic"), b"hello").unwrap();
+        fs::write(dir.join("notes.txt"), b"ignored").unwrap();
+        let listed = list_files(&dir);
+        assert_eq!(
+            listed,
+            vec![
+                FileEntry { name: "A.litematic".into(), size: 5 },
+                FileEntry { name: "b.schem".into(), size: 3 },
+            ]
+        );
+        assert_eq!(read_schematic_file(&dir, "A.litematic").unwrap(), b"hello");
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

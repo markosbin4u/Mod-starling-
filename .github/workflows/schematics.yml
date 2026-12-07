@@ -8,7 +8,10 @@ on:
       - "tools/schem.py"
       - "tools/test_schem.py"
       - "tools/ci_annotate.py"
+      - "tools/sync_schem_core.py"
+      - "tools/test_tooling.py"
       - "tools/data/**"
+      - "mods/schem_planner/src/schem_core/**"
       - "docs/SCHEMATICS.md"
       - ".github/workflows/schematics.yml"
   pull_request:
@@ -17,7 +20,10 @@ on:
       - "tools/schem.py"
       - "tools/test_schem.py"
       - "tools/ci_annotate.py"
+      - "tools/sync_schem_core.py"
+      - "tools/test_tooling.py"
       - "tools/data/**"
+      - "mods/schem_planner/src/schem_core/**"
       - "docs/SCHEMATICS.md"
       - ".github/workflows/schematics.yml"
   workflow_dispatch:
@@ -107,6 +113,33 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           python3 "$GITHUB_WORKSPACE/tools/ci_annotate.py" "$LOG" "$rc"
 
+      - name: Pure inflate backend (no flate2) & standalone vendored .smod crate
+        working-directory: rust
+        run: |
+          LOG="$RUNNER_TEMP/pure-inflate.log"
+          VENDORED="$RUNNER_TEMP/vendored-schem-core"
+          if {
+            cargo test --locked -p schem-core --no-default-features --all-targets &&
+            cargo clippy --locked -p schem-core --no-default-features --all-targets -- -D warnings &&
+            python3 "$GITHUB_WORKSPACE/tools/sync_schem_core.py" --check &&
+            rm -rf "$VENDORED" &&
+            cp -R "$GITHUB_WORKSPACE/mods/schem_planner/src/schem_core" "$VENDORED" &&
+            CARGO_TARGET_DIR="$RUNNER_TEMP/vendored-target" cargo test --offline --manifest-path "$VENDORED/Cargo.toml" --all-targets &&
+            CARGO_TARGET_DIR="$RUNNER_TEMP/vendored-target" cargo clippy --offline --manifest-path "$VENDORED/Cargo.toml" --all-targets -- -D warnings
+          } >"$LOG" 2>&1; then rc=0; else rc=$?; fi
+          cat "$LOG"
+          {
+            echo "### Pure inflate (--no-default-features) + offline vendored crate (exit $rc)"
+            echo '```text'
+            if [ "$rc" -eq 0 ]; then
+              grep -E '^(test result:|sync_schem_core:|    Finished)' "$LOG"
+            else
+              grep -E -A 10 '^(error|warning:|---- |thread |failures:)' "$LOG" | head -n 180
+            fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          python3 "$GITHUB_WORKSPACE/tools/ci_annotate.py" "$LOG" "$rc"
+
       - name: Build schem-cli & check lockfile freshness
         working-directory: rust
         run: |
@@ -147,8 +180,10 @@ jobs:
           if [ -f "$SCHEM_SAMPLE" ]; then
             python3 tools/schem.py verify-golden "$SCHEM_SAMPLE"
             "$SCHEM_CLI" report "$SCHEM_SAMPLE" --json --out-json "$RUNNER_TEMP/rust.json" >/dev/null
+            "$SCHEM_CLI" report "$SCHEM_SAMPLE" --json --pure-inflate --out-json "$RUNNER_TEMP/rust-pure.json" >/dev/null
             python3 tools/schem.py report "$SCHEM_SAMPLE" --json --out-json "$RUNNER_TEMP/python.json" >/dev/null
             cmp "$RUNNER_TEMP/rust.json" "$RUNNER_TEMP/python.json"
+            cmp "$RUNNER_TEMP/rust-pure.json" "$RUNNER_TEMP/rust.json"
           else
             echo "No private sample mounted; skipping private-file golden run."
           fi
@@ -165,8 +200,10 @@ jobs:
               *.litematic|*.schem|*.nbt|*.schematic)
                 base="$(basename "$f")"
                 "$SCHEM_CLI" report "$f" --out-md "$OUT/$base.md" --out-json "$OUT/$base.rust.json" >/dev/null
+                "$SCHEM_CLI" report "$f" --pure-inflate --out-json "$OUT/$base.pure.json" >/dev/null
                 python3 tools/schem.py report "$f" --out-tsv "$OUT/$base.tsv" --out-json "$OUT/$base.python.json" >/dev/null
                 cmp "$OUT/$base.rust.json" "$OUT/$base.python.json"
+                cmp "$OUT/$base.pure.json" "$OUT/$base.rust.json"
                 "$SCHEM_CLI" roundtrip "$f" "$OUT/converted/$base.litematic"
                 ;;
             esac
