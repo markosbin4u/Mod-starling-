@@ -1,0 +1,154 @@
+{
+  "schema": "schem.golden.v1",
+  "sample": "mansin-medieval-ub7ndx24.litematic",
+  "provenance": {
+    "author": "ImBlueMoonMc",
+    "source": "User-supplied test sample (Google Drive); not redistributed in Git",
+    "redistribution": "Only aggregate counts and the file digest are recorded here.",
+    "packing_note": "Litematica v7 / SubVersion 1: 288-entry palette -> 9-bit LSB-first entries straddling u64 boundaries (9,022 longs for 64,155 cells)."
+  },
+  "bytes": 23387,
+  "sha256": "9b8e04ccc0702cc086b9e9b3d846e512c18e6a2beef7bbe90868fcbb3e038819",
+  "report": {
+    "name": "Unnamed",
+    "author": "ImBlueMoonMc",
+    "format": "litematic",
+    "format_version": 7,
+    "data_version": 4671,
+    "size": [
+      47,
+      39,
+      35
+    ],
+    "bounds_min": [
+      0,
+      0,
+      0
+    ],
+    "bounds_max": [
+      46,
+      38,
+      34
+    ],
+    "blocks": 10475,
+    "volume": 64155,
+    "air_cells": 53680,
+    "structure_void_cells": 0,
+    "distinct_items": 87,
+    "distinct_states": 287,
+    "region_count": 1,
+    "block_entities": 274,
+    "entities": 0,
+    "time_created_ms": 1778026091196,
+    "time_modified_ms": 1778026091196
+  },
+  "regions": [
+    {
+      "position": [
+        46,
+        38,
+        34
+      ],
+      "raw_size": [
+        -47,
+        -39,
+        -35
+      ],
+      "palette_size": 288,
+      "longs": 9022
+    }
+  ],
+  "top_states": {
+    "minecraft:spruce_planks": 2530,
+    "minecraft:spruce_slab[type=bottom,waterlogged=false]": 517,
+    "minecraft:spruce_slab[type=top,waterlogged=false]": 216,
+    "minecraft:chiseled_tuff_bricks": 411,
+    "minecraft:moss_block": 396,
+    "minecraft:tuff_bricks": 362,
+    "minecraft:tuff": 323,
+    "minecraft:pale_oak_planks": 334,
+    "minecraft:stripped_spruce_log[axis=y]": 290,
+    "minecraft:stripped_spruce_log[axis=x]": 280,
+    "minecraft:stripped_spruce_log[axis=z]": 219,
+    "minecraft:stripped_pale_oak_log[axis=y]": 340
+  },
+  "top_materials": {
+    "minecraft:spruce_planks": {
+      "count": 2530,
+      "stacks": 39,
+      "remainder": 34,
+      "shulker_boxes": 2,
+      "double_chests": 1
+    },
+    "minecraft:spruce_slab": {
+      "count": 815,
+      "stacks": 12,
+      "remainder": 47,
+      "shulker_boxes": 1,
+      "double_chests": 1
+    },
+    "minecraft:stripped_spruce_log": {
+      "count": 789,
+      "stacks": 12,
+      "remainder": 21,
+      "shulker_boxes": 1,
+      "double_chests": 1
+    },
+    "minecraft:azalea_leaves": {
+      "count": 526,
+      "stacks": 8,
+      "remainder": 14,
+      "shulker_boxes": 1,
+      "double_chests": 1
+    },
+    "minecraft:spruce_stairs": {
+      "count": 423,
+      "stacks": 6,
+      "remainder": 39,
+      "shulker_boxes": 1,
+      "double_chests": 1
+    },
+    "minecraft:chiseled_tuff_bricks": {
+      "count": 411,
+      "stacks": 6,
+      "remainder": 27,
+      "shulker_boxes": 1,
+      "double_chests": 1
+    },
+    "minecraft:moss_block": {
+      "count": 396,
+      "stacks": 6,
+      "remainder": 12,
+      "shulker_boxes": 1,
+      "double_chests": 1
+    },
+    "minecraft:tuff_bricks": {
+      "count": 362,
+      "stacks": 5,
+      "remainder": 42,
+      "shulker_boxes": 1,
+      "double_chests": 1
+    },
+    "minecraft:stripped_pale_oak_log": {
+      "count": 340,
+      "stacks": 5,
+      "remainder": 20,
+      "shulker_boxes": 1,
+      "double_chests": 1
+    },
+    "minecraft:pale_oak_planks": {
+      "count": 334,
+      "stacks": 5,
+      "remainder": 14,
+      "shulker_boxes": 1,
+      "double_chests": 1
+    },
+    "minecraft:tuff": {
+      "count": 323,
+      "stacks": 5,
+      "remainder": 3,
+      "shulker_boxes": 1,
+      "double_chests": 1
+    }
+  }
+}

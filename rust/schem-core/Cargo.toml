@@ -1,0 +1,16 @@
+[package]
+name = "schem-core"
+description = "Game-independent .litematic / Sponge / structure NBT parser, transforms, materials & verifier for Starling Mods"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[lib]
+name = "schem_core"
+path = "src/lib.rs"
+
+[dependencies]
+# Game-independent: std + pure-Rust DEFLATE/gzip/zlib only (no C toolchain).
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }

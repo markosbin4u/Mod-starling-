@@ -13,5 +13,9 @@ __pycache__/
 **/target/
 **/.sunrise/
 
+# Reference downloads staged from connected apps & local third-party schematics
+/google_drive/
+/fixtures/local/
+
 # Temporary archives
 *.part

@@ -6,13 +6,14 @@
   Open-source **`.smod` mods** and a zero-dependency build workshop for **Starling Preview** — Minecraft: Java Edition **26.3** on Android.
 
   [![Mods CI](https://github.com/markosbin4u/Mod-starling-/actions/workflows/mods.yml/badge.svg)](https://github.com/markosbin4u/Mod-starling-/actions/workflows/mods.yml)
+  [![Schematics CI](https://github.com/markosbin4u/Mod-starling-/actions/workflows/schematics.yml/badge.svg)](https://github.com/markosbin4u/Mod-starling-/actions/workflows/schematics.yml)
   [![Target: Starling Preview 8 · MC 26.3](https://img.shields.io/badge/Starling-Preview_8_%C2%B7_MC_26.3-2ea043?style=flat-square)](starling.json)
   [![Published mods](https://img.shields.io/badge/mods-1_published-238636?style=flat-square)](MODS.md)
   [![Platform: Android ARM64](https://img.shields.io/badge/platform-Android_ARM64-3aa657?style=flat-square)](#install-on-android)
   [![Tooling: Python 3.11+ stdlib](https://img.shields.io/badge/tooling-Python_3.11%2B_stdlib-3776ab?style=flat-square)](#build-the-next-mod)
   [![License: MIT](https://img.shields.io/badge/license-MIT-d4a72c?style=flat-square)](LICENSE)
 
-  **[Mods](#mods)** · **[Catalog](MODS.md)** · **[Install](#install-on-android)** · **[Roadmap](docs/ROADMAP.md)** · **[Build a mod](#build-the-next-mod)** · **[Contribute](CONTRIBUTING.md)** · **[Changelog](CHANGELOG.md)**
+  **[Mods](#mods)** · **[Schematic toolkit](#schematic-toolkit-stage-1)** · **[Install](#install-on-android)** · **[Roadmap](docs/ROADMAP.md)** · **[Build a mod](#build-the-next-mod)** · **[Contribute](CONTRIBUTING.md)** · **[Changelog](CHANGELOG.md)**
 
 </div>
 
@@ -71,6 +72,21 @@ A small, well-tested portfolio beats a pile of half-finished tweaks. Planned nex
 
 Scope, design guardrails, and Sunrise registry readiness live in **[docs/ROADMAP.md](docs/ROADMAP.md)**. Have an idea? Open a **[mod idea](https://github.com/markosbin4u/Mod-starling-/issues/new?template=mod_idea.yml)**.
 
+## Schematic toolkit (Stage 1)
+
+A Litematica-inspired, **non-cheat build-planning core** (no auto-printer) shared by two implementations whose canonical **`schem.report.v1`** JSON is compared **byte-for-byte in CI**:
+
+- **[`rust/schem-core`](rust/schem-core/README.md) + [`schem-cli`](rust/README.md)** — game-independent Rust engine (`std` + pure-Rust `flate2`, `#![forbid(unsafe_code)]`): `.litematic` v1–v7 (straddling bit arrays &amp; negative region sizes), Sponge `.schem` v1–v3 varints, structure `.nbt`, MCEdit `.schematic` 1.12 flattening, property-aware rotation/mirror placements, materials &amp; verifier primitives.
+- **[`tools/schem.py`](tools/schem.py)** — **stdlib-only Python 3.11+** CLI: blocks → **stacks → shulker boxes (27×64) → double chests (54×64)**, special state multipliers (double slabs, snow layers, candles, crops→seeds, fluids→buckets), per-`Y` layer counts, Markdown / JSON / TSV reports, and verified `.litematic` v7 conversion.
+
+```bash
+python3 tools/schem.py report build.litematic --out-md build.md --out-json build.json --out-tsv build.tsv
+python3 tools/schem.py roundtrip build.schem /tmp/build.litematic
+python3 tools/test_schem.py
+```
+
+Validated against a real 47×39×35 v7 build (**10,475** non-air blocks, 288-state straddling 9-bit palette, exact `TotalBlocks` match) plus cross-language fixtures, and fixed an upstream MCEdit table-indentation bug found by running unit tests outside the mixin build. Format notes, verification matrix, and Stage 2–4 plan: **[docs/SCHEMATICS.md](docs/SCHEMATICS.md)**.
+
 ## Build the next mod
 
 Everything below runs with **Python 3.11+** alone — no `pip install` required:
@@ -113,16 +129,21 @@ For native mods on a PC with **Rust 1.95+** and `cargo sunrise-mod`, also run `c
 │       ├── Cargo.toml, src/    # Rust hooks + pure-logic unit tests (native mods)
 │       ├── assets/, data/      # en_us / ar_sa locales, models, recipes, loot, tags
 │       └── icon.png            # Reproducible 128×128 PNG icon
+├── rust/                       # Stage 1 schematic workspace: schem-core (library) + schem-cli (binary)
 ├── tools/
 │   ├── smod.py                 # Unified stdlib CLI: new · list · check · build · icon · pin · catalog
+│   ├── schem.py                # Stdlib schematic CLI: report · inspect · layers · roundtrip · golden · cross-check
 │   ├── test_tooling.py         # Isolated end-to-end, negative-path, and repo-docs tests
+│   ├── test_schem.py           # NBT/bitarray/material/fixture/golden & Rust byte-parity tests
+│   ├── ci_annotate.py          # Publishes CI test counts & compiler diagnostics as annotations
+│   ├── data/                   # Synced MCEdit legacy_blocks.tsv + mansin-medieval aggregate golden
 │   ├── make_icon.py            # Compatibility wrapper -> smod.py icon
 │   └── render_banner.py        # Optional maintainer brand renderer (Pillow; banner + social card)
 ├── build_smod.py               # Compatibility wrapper -> smod.py build
 ├── dist/                       # Published <id>.smod packages + mods.json index
 ├── MODS.md                     # Generated human-readable catalog with checksums
 ├── CHANGELOG.md                # Release & workshop history
-└── .github/                    # Mods CI, English issue forms, and PR checklist
+└── .github/                    # Mods CI, Schematics CI, English issue forms, and PR checklist
 ```
 
 ## Contributing &amp; support
@@ -134,5 +155,6 @@ For native mods on a PC with **Rust 1.95+** and `cargo sunrise-mod`, also run `c
 ## Acknowledgements &amp; license
 
 - Built against the public **[Starling](https://github.com/starling-client/starling)** / **[Sunrise](https://github.com/sunrise-org/sunrise)** mod API and packaging rules (`preview-2026.12.05`).
+- Schematic core adapted from the MIT-licensed **[Horizonmatica](https://github.com/horizon-rust/horizonmatica)** / Horizon Litematica port (**keksi2k** &amp; contributors); design credit to **[Litematica](https://github.com/maruohon/litematica)** by **masa (maruohon)** &amp; **[Sakura-Ryoko](https://github.com/Sakura-Ryoko)** and printer design to **[aleksilassila](https://github.com/aleksilassila/litematica-printer)**. No LGPL Fabric code or assets are copied; see [`rust/schem-core/NOTICE`](rust/schem-core/NOTICE). Test build by **ImBlueMoonMc** (not redistributed).
 - Released under the **[MIT License](LICENSE)**. By contributing, you agree your changes are licensed under MIT.
 - Unofficial community project. Not affiliated with or endorsed by Mojang Studios, Microsoft, or the Starling/Sunrise authors; no game assets from Minecraft are redistributed here.
