@@ -1,4 +1,17 @@
+# Python
 __pycache__/
-*.pyc
-/target/
+*.py[cod]
+.venv/
+*.egg-info/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+
+# Rust / Sunrise per-mod build outputs (never commit SDK caches)
+**/target/
 **/.sunrise/
+
+# Temporary archives
+*.part

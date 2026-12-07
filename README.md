@@ -1,119 +1,139 @@
-# Infinite Villager Trades — مود المقايضة اللامحدودة مع القرويين
+<div align="center">
+  <img src="docs/assets/banner.png" alt="Starling Mods — Minecraft Java 26.3 on Android" width="100%">
 
-مود **Native** خفيف لـ **Starling Preview** (محرك Sunrise / ماين كرافت Java 26.3 على أندرويد) يجعل التداول مع القرويين والتاجر المتجول **بلا حدود وبدون انتظار إعادة التعبئة**.
+  # ورشة مودات ستارلينغ · Starling Mods Workshop
 
-> **الملف الجاهز للتثبيت:** [`dist/infinite_trades.smod`](dist/infinite_trades.smod) (حوالي 5.5 كيلوبايت فقط).
+  مودات **Starling Preview** (محرك Sunrise / ماين كرافت Java **26.3**) للهاتف — بواجهة عربية وإنجليزية، وأدوات جاهزة لبناء المودات القادمة.
+
+  [![Mods CI](https://github.com/markosbin4u/Mod-starling-/actions/workflows/mods.yml/badge.svg)](https://github.com/markosbin4u/Mod-starling-/actions/workflows/mods.yml)
+  [![Target: Starling Preview 8](https://img.shields.io/badge/Starling-Preview%208%20%C2%B7%2026.3-32dc73?style=flat-square&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiI+PHJlY3QgeD0iMiIgeT0iMiIgd2lkdGg9IjEyIiBoZWlnaHQ9IjEyIiByeD0iMyIgZmlsbD0iIzMyZGM3MyIvPjwvc3ZnPg==)](starling.json)
+  [![Mods](https://img.shields.io/badge/Mods-1%20published-2ea043?style=flat-square)](MODS.md)
+  [![Tooling: Python 3.11+ stdlib](https://img.shields.io/badge/Tooling-Python%203.11%2B%20stdlib-3776ab?style=flat-square)](tools/smod.py)
+  [![License: MIT](https://img.shields.io/badge/License-MIT-f5cc60?style=flat-square)](LICENSE)
+
+  **[📚 فهرس المودات](MODS.md)** · **[➕ إضافة مود جديد](docs/ADD_MOD.md)** · **[🔧 ملاحظات المحرك](docs/ENGINE_NOTES.md)** · **[💡 اقتراح مود](https://github.com/markosbin4u/Mod-starling-/issues/new?template=mod_idea.yml)** · **[English ↓](#english)**
+
+</div>
 
 ---
 
-## ✨ المميزات
+## 📦 المودات المتاحة
 
-1. **مقايضة لا نهائية (بدون علامة X الحمراء):** يُعاد ضبط عداد الاستخدام `uses` إلى الصفر بعد كل عملية مقايضة — حتى أثناء أخذ حزمة كاملة دفعة واحدة (Shift-click / الضغط المطوّل) — فلا تنفد التداولات أبداً.
-2. **منع غلاء الأسعار مع كثرة الطلب:** يُصفّر `demand` بعد كل مقايضة حتى لا يرفع القروي السعر عند تكرار نفس الصفقة، **مع الإبقاء على خصومات بطل القرية وعلاج القروي الزومبي** (`special_price_diff`) دون مساس.
-3. **تعبئة فورية عند الضغط على القروي:** بمجرد الضغط باليد اليمنى على قروي، تُفتح جميع صفقاته المقفلة قبل ظهور نافذة التداول — يشمل ذلك القرويين الذين نفدت صفقاتهم **قبل** تثبيت المود.
-4. **دعم التاجر المتجول:** يعمل اختيارياً على Wandering Trader أيضاً.
-5. **واجهة إعدادات بالعربية والإنجليزية:** كل ميزة يمكن تشغيلها أو إيقافها مباشرة من داخل اللعبة بدون تعديل ملفات.
+كل مود له صفحة خاصة، ترجمة عربية وإنجليزية، وحزمة `.smod` جاهزة للتنزيل. يُولَّد هذا الجدول تلقائياً من ملفات المودات:
+
+<!-- MODS:START -->
+> آخر تحديث تلقائي بواسطة `python3 tools/smod.py catalog` · الهدف: **Starling Preview 8** (`26.3`) · العدد: **1**
+
+| الأيقونة | المود | النوع | الإصدار | الحالة | تحميل `.smod` |
+| :---: | --- | :---: | :---: | :---: | :---: |
+| <img src="mods/infinite_trades/icon.png" width="40" height="40" alt="infinite_trades"> | **[Infinite Villager Trades](mods/infinite_trades/README.md)**<br><sub>`infinite_trades` · مقايضة لا نهائية مع القرويين والتاجر المتجول بدون نفاد الصفقات أو غلاء الطلب، مع فتح الصفقات المقفلة فور الضغط على القروي.</sub><br><sub>Unlimited villager and wandering trader trades: never out of stock, no demand price hikes (discounts kept), and locked offers restock on click.</sub> | `Native` ⚙️ | `0.1.0` | ✅ مُجرّب | [⬇️ `infinite_trades.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/arena/7fbc5fa3-mod-starling/dist/infinite_trades.smod) |
+<!-- MODS:END -->
+
+> [!IMPORTANT]
+> هذه المودات تستهدف **Starling Preview** المبني على محرك **Sunrise** (صيغة `.smod`)، وليست للنسخة المستقرة **Starling 0.9.0** المبنية على Horizon (`.hmod`). نسخة الهدف الحالية موثقة في [`starling.json`](starling.json).
 
 ---
 
-## 📱 التثبيت على الهاتف (Starling Preview)
+## 📱 التثبيت السريع على الهاتف
 
-المتطلبات: **Starling Preview** (تم التطوير والفحص على `Preview 8` — `preview-2026.12.05`) على هاتف **أندرويد 64-bit (ARM64)**.
+1. حمّل ملف **`.smod`** للمود من الجدول بالأعلى على هاتفك.
+2. افتح الملف من **التنزيلات** أو **مدير الملفات** واختر **Open with → Starling Preview**.
+3. ادخل إلى **Options > Mods** وفعّل المود (وإن كان مود محتوى يضيف بلوكات/عناصر يمكنك اختياره أيضاً في **Create New World > More > Mods & Data Packs**).
+4. حسب نوع المود:
 
-1. حمّل ملف **[`dist/infinite_trades.smod`](dist/infinite_trades.smod)** على هاتفك.
-2. افتح الملف من **التنزيلات** أو **مدير الملفات** واختر **فتح باستخدام Starling Preview** (Open with).
-   - سيظهر إشعار: `Native mod "infinite_trades" added: compile it in Options > Mods`.
-   - *طريقة بديلة:* انسخ الملف يدوياً إلى مجلد اللعبة `StarlingPreview/sunrise-native-mods/` (بامتداد `.smod` أو `.hnmod`).
-3. افتح عالماً ثم اذهب إلى **Options > Mods** وتأكد أن **Infinite Villager Trades** مفعّل.
-4. اضغط زر **Compile** في أعلى صفحة المودات وانتظر اكتمال البناء:
-   - في أول مرة قد يستغرق إيقاظ خادم البناء حوالي دقيقة ثم بناء المكتبة `libinfinite_trades.so` الخاصة بنسختك.
-   - إذا كان الخادم مشغولاً يمكنك اختيار **Use GitHub (slower)**.
-5. **أعد تشغيل اللعبة** بعد انتهاء الـ Compile حتى تُحمّل المكتبة الجديدة.
-6. اضغط على أي قروي وابدأ المقايضة بلا حدود! 🎉
-
-### ⚙️ الإعدادات داخل اللعبة
-من **Options > Mods > Infinite Villager Trades > Config** (تظهر بالعربية عند اختيار لغة اللعبة العربية):
-
-| المفتاح | الافتراضي | الوظيفة |
+| النوع | الخطوة الإضافية على الهاتف | المتطلبات |
 | --- | --- | --- |
-| `infinite_uses` — مقايضة لا نهائية | ✅ مفعّل | منع نفاد الصفقات بإعادة العداد للصفر بعد كل مقايضة |
-| `no_demand_markup` — منع غلاء الأسعار | ✅ مفعّل | إلغاء زيادة السعر الناتجة عن تكرار الطلب مع حفظ الخصومات |
-| `unlock_on_interact` — تعبئة فورية عند الضغط | ✅ مفعّل | فتح الصفقات المقفلة مسبقاً فور الضغط على القروي |
-| `wandering_trader` — تضمين التاجر المتجول | ✅ مفعّل | تطبيق نفس المميزات على التاجر المتجول |
+| **Content** 📦 | لا شيء — ادخل عالمك مباشرة | أي هاتف تدعمه Starling Preview |
+| **Native** ⚙️ | اضغط **Compile** في أعلى صفحة المودات وانتظر، ثم **أعد تشغيل اللعبة** | أندرويد **ARM64 (64-bit)** + إنترنت؛ أعد الـ Compile بعد كل تحديث للتطبيق |
 
-> **ملاحظة بعد تحديث Starling:** كل تحديث جديد للـ APK يتطلب الضغط على **Compile** مرة أخرى من **Options > Mods** ثم إعادة التشغيل.
+> إن كان خادم البناء مشغولاً أثناء **Compile**، جرّب بعد قليل أو استخدم **Use GitHub (slower)**. عند أي مشكلة، صدّر التشخيص من **Options > Diagnostics > Export** وافتح [بلاغ مشكلة](https://github.com/markosbin4u/Mod-starling-/issues/new?template=bug_report.yml).
 
 ---
 
-## 🛠️ البناء من المصدر والتعديل
+## 🧰 مودك القادم يبدأ بأمر واحد
 
-### 1. تعبئة `.smod` بدون Rust (بايثون فقط — Python 3.11+)
-يفحص السكربت `build_smod.py` صحة الحزمة، والـ manifest، والأيقونة، وقواعد مسارات ZIP، وتطابق جميع مفاتيح الترجمة بين العربية والإنجليزية، ثم يبني الحزمة النهائية:
-
-```bash
-python3 build_smod.py
-# الناتج: dist/infinite_trades.smod
-```
-
-لإعادة توليد الأيقونة `icon.png` (128×128 بكسل-آرت):
+لا يحتاج الفحص والتعبئة وتوليد الأيقونات والفهرس سوى **Python 3.11+** بدون أي مكتبات خارجية:
 
 ```bash
-python3 tools/make_icon.py
+# 1) أنشئ مود Native (سلوك/أوامر/إعدادات) أو Content (بلوكات/وصفات بدون Compile)
+python3 tools/smod.py new my_mod --name "My Mod" --type native --theme emerald \
+  --summary-ar "وصف عربي قصير للمود." --summary-en "Short English summary."
+
+# 2) افحص كل المودات، وابنِ حزم dist/<id>.smod بشكل حتمي، وحدّث الفهرس تلقائياً
+python3 tools/smod.py check --all
+python3 tools/smod.py build --all
+python3 tools/smod.py catalog
+
+# 3) شغّل اختبارات الأدوات والقوالب (نفسها التي يشغّلها CI)
+python3 tools/test_tooling.py
 ```
 
-### 2. الفحص والبناء الرسمي على الكمبيوتر (Rust 1.95+)
-مع أداة [`cargo sunrise-mod`](https://github.com/starling-client/starling/blob/preview-2026.12.05/docs/modding/src/start/install-tool.md):
+- **6 ألوان أيقونات جاهزة:** `emerald` · `ruby` · `sapphire` · `amethyst` · `gold` · `copper` (أو شبكة بكسل 16×16 مخصصة في `mod.json`).
+- **فحص مدمج:** الـ manifest، تثبيت نسخة Starling، مراجع النماذج والوصفات والغنائم والتاغات داخل مساحة اسم المود، تطابق `en_us` مع `ar_sa`، حدود الأيقونة، وقواعد ZIP وCompile v2.
+- **CI تلقائي:** يفحص كل Push وPR، ويتأكد أن الحزم والفهرس محدّثان، ويرفع ملفات `.smod` كـ Artifacts.
 
-```bash
-cd infinite_trades
-cargo sunrise-mod check      # فحص الـ manifest والمراجع والـ API
-cargo test                   # تشغيل اختبارات المنطق (5 اختبارات)
-cargo sunrise-mod build      # بناء وفحص الكود ثم تعبئة target/sunrise-mod/infinite_trades.smod
-```
+📖 الدليل الكامل خطوة بخطوة: **[docs/ADD_MOD.md](docs/ADD_MOD.md)** · خلاصة قواعد Starling/Sunrise: **[docs/ENGINE_NOTES.md](docs/ENGINE_NOTES.md)**.
 
-عند الانتقال لنسخة أحدث من Sunrise/Starling على الكمبيوتر:
-```bash
-cargo sunrise-mod pin <commit-sha>
-```
+---
 
-### هيكل المشروع
+## 🗂️ هيكل المستودع
+
 ```text
-├── build_smod.py                      # فحص وتعبئة الحزمة بدون اعتماديات خارجية
-├── dist/infinite_trades.smod          # الحزمة الجاهزة للتثبيت على الهاتف
-├── tools/make_icon.py                 # مولّد أيقونة المود (PNG ببايثون فقط)
-└── infinite_trades/
-    ├── sunrise-mod.toml               # هوية المود وتثبيت نسخة Preview 8
-    ├── Cargo.toml                     # الاعتماد الوحيد: sunrise-mod-api (بدون مكتبات خارجية)
-    ├── icon.png                       # الأيقونة (128×128)
-    ├── src/lib.rs                     # الخطافات + الإعدادات + اختبارات الوحدة
-    └── assets/infinite_trades/lang/
-        ├── ar_sa.json                 # ترجمة واجهة الإعدادات بالعربية
-        └── en_us.json                 # ترجمة واجهة الإعدادات بالإنجليزية
+├── starling.json                 # نسخة Starling المستهدفة، الـ commit، الفرع، المؤلفون، الرخصة
+├── mods/                         # كل مود في مجلد مستقل mods/<id>/
+│   └── infinite_trades/
+│       ├── sunrise-mod.toml      # هوية المود وإصداره وتثبيت البناء (لـ Native)
+│       ├── mod.json              # وصف الفهرس AR/EN، الحالة، الاختبار، مواصفات الأيقونة (لا يدخل الحزمة)
+│       ├── README.md             # صفحة المود (تُرفق داخل .smod أيضاً)
+│       ├── Cargo.toml & src/     # كود Rust + اختبارات الوحدة (لـ Native)
+│       ├── assets/ & data/       # الترجمتان en_us/ar_sa وأي محتوى
+│       └── icon.png              # أيقونة مولّدة قابلة لإعادة الإنتاج
+├── tools/
+│   ├── smod.py                   # CLI الموحّدة: new · list · icon · check · build · pin · catalog
+│   ├── test_tooling.py           # اختبارات معزولة للقوالب والفاحص والبناء والفهرس
+│   ├── make_icon.py              # غلاف توافق للأمر القديم
+│   └── render_banner.py          # سكربت اختياري لبانر المستودع (Pillow للمشرف فقط)
+├── build_smod.py                 # غلاف توافق للأمر القديم
+├── dist/                         # حزم <id>.smod الجاهزة + mods.json (فهرس آلي ببصمات SHA-256)
+├── MODS.md                       # الفهرس التفصيلي المولّد لكل المودات
+├── docs/                         # البانر، دليل إضافة مود، وملاحظات المحرك
+└── .github/                      # Mods CI + قوالب Issues (فكرة مود / بلاغ خطأ) + قالب PR
 ```
 
 ---
 
-## 🔧 كيف يعمل تقنياً؟
+## 🤝 المساهمة واقتراح مود
 
-يستخدم المود واجهة `mod_api::Hooks` الرسمية لـ Sunrise بدون أي `mixins`، ما يجعله يعمل عبر **Compile v2** السريع في Starling Preview (مكتبة مستقلة `libinfinite_trades.so`):
+- لديك فكرة مود للهاتف؟ افتح **[💡 فكرة مود جديد](https://github.com/markosbin4u/Mod-starling-/issues/new?template=mod_idea.yml)**.
+- وجدت مشكلة في مود أو أثناء Compile؟ افتح **[🐞 بلاغ مشكلة](https://github.com/markosbin4u/Mod-starling-/issues/new?template=bug_report.yml)** مع نسخة Starling وموديل هاتفك.
+- تضيف موداً؟ اتبع **[docs/ADD_MOD.md](docs/ADD_MOD.md)** وقائمة الفحص في **[قالب الـ PR](.github/PULL_REQUEST_TEMPLATE.md)**، مع احترام رخص أي مود مرجعي ونسب العمل لأصحابه.
 
-- **`trade_with_villager`** (`ServerHost`): خطاف غير قابل للإلغاء يُستدعى بعد كل عملية أخذ من نتيجة المقايضة، وتُطبَّق تعديلاته على العرض الحي قبل التكرار التالي لنفس النقرة. يضبط `offer.uses = 0` و`offer.demand = 0` (ويصلح `max_uses` إن كان أقل من 1).
-- **`entity_interact`** (`HostSide::Server`، اليد الرئيسية `Hand::Main` فقط): قبل أن تفتح اللعبة نافذة التداول، يقرأ عروض التاجر عبر `host.merchant(...)` ويعيد ضبط أي عرض مقفل أو مرتفع الطلب عبر `merchant.set_offer(...)`، ثم يعيد `None` ليكمل التفاعل الطبيعي وفتح النافذة.
-- **أداء الهاتف:** لا يستخدم المود أي خطاف `tick` أو `frame`؛ لا يعمل إلا لحظة الضغط على القروي أو إتمام المقايضة، ويحترم مفتاح إيقاف المود `host.on("infinite_trades")` فوراً.
+الرخصة: **[MIT](LICENSE)** لكود المودات والأدوات في هذا المستودع.  
+مشروع مستقل غير رسمي: غير تابع لـ Mojang أو Microsoft ولا لفريق Starling/Sunrise، ولا يحتوي على ملفات اللعبة.
 
 ---
 
-## English Summary
+<a id="english"></a>
+## English
 
-**Infinite Villager Trades** is a lightweight Sunrise native mod (`.smod`) for **Starling Preview 8** (Minecraft Java 26.3 on Android):
+**Starling Mods Workshop** is a bilingual (Arabic / English) collection of **Starling Preview** mods (Sunrise engine, **Minecraft: Java Edition 26.3** on Android) plus stdlib-only tooling to build, validate, package, and index future `.smod` mods.
 
-- Villager and wandering trader offers never run out of stock (`uses` resets to `0` after every take, including multi-take clicks).
-- Repeated trading never inflates prices (`demand = 0`), while Hero of the Village / curing discounts (`special_price_diff`) are preserved.
-- Right-clicking a merchant instantly restocks offers that were locked before the mod was installed.
-- Four live toggles under **Options > Mods > Infinite Villager Trades > Config**, localized in English and Arabic.
+### Published mods
+See **[MODS.md](MODS.md)** or the table above:
+- **Infinite Villager Trades** (`infinite_trades` v0.1.0, Native) — unlimited villager & wandering trader trades, no demand price hikes (Hero of the Village / curing discounts kept), and previously locked offers restock on click. Tested on **Starling Preview 8** (`preview-2026.12.05`) on Android ARM64 via Compile v2.
 
-**Install:** open `dist/infinite_trades.smod` with Starling Preview → enable it in **Options > Mods** → tap **Compile** → restart the game (requires ARM64 Android).
+### Install on Android
+Download a `.smod` from the table → open it with **Starling Preview** → enable it in **Options > Mods**. For **Native** mods, tap **Compile**, wait for the per-mod library build, and **restart the game** (recompile after each Starling APK update; ARM64 required). **Content** mods need no Compile. These packages target **Starling Preview**, not stable 0.9.0 (Horizon `.hmod`).
 
-**Pack without Rust:** `python3 build_smod.py` (Python 3.11+). **Verify on PC:** `cd infinite_trades && cargo sunrise-mod check && cargo test && cargo sunrise-mod build`.
+### Add the next mod (Python 3.11+, zero pip dependencies)
+```bash
+python3 tools/smod.py new my_mod --name "My Mod" --type native   # or --type content
+python3 tools/test_tooling.py
+python3 tools/smod.py check --all
+python3 tools/smod.py build --all
+python3 tools/smod.py catalog
+```
 
-License: [MIT](LICENSE).
+For native mods on a PC with Rust 1.95+ and `cargo sunrise-mod`, also run `cd mods/<id> && cargo test && cargo sunrise-mod check && cargo sunrise-mod build`. Full guide: **[docs/ADD_MOD.md](docs/ADD_MOD.md)** · engine & Compile v2 notes: **[docs/ENGINE_NOTES.md](docs/ENGINE_NOTES.md)** · machine-readable index: **[`dist/mods.json`](dist/mods.json)**.
+
+License: **[MIT](LICENSE)**. Unofficial community project; not affiliated with Mojang, Microsoft, or the Starling/Sunrise authors.

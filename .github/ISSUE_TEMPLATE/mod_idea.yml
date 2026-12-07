@@ -1,0 +1,40 @@
+name: فكرة مود جديد | Mod idea
+description: اقترح موداً جديداً لـ Starling Preview | Suggest a new Starling Preview mod
+title: "[Mod idea]: "
+labels: ["mod-idea"]
+body:
+  - type: input
+    id: name
+    attributes:
+      label: اسم المود | Mod name
+      placeholder: "مثال: Veinminer / تعدين العروق"
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: ماذا يفعل داخل اللعبة؟ | What should it do?
+      description: اشرح كيف يستخدمه اللاعب على شاشة اللمس وما الذي يتغير في العالم.
+      placeholder: "عند تعدين خام الحديد بالفأس..."
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: النوع المقترح | Suggested kind
+      options:
+        - "غير متأكد — اختر الأنسب | Not sure — pick the best fit"
+        - "Content (بلوكات/عناصر/وصفات بدون Compile) | Blocks, items, recipes (no Compile)"
+        - "Native (سلوك/أوامر/خطافات Rust يتطلب Compile) | Gameplay hooks / commands (needs Compile)"
+  - type: input
+    id: reference
+    attributes:
+      label: مود مرجعي أو رابط (اختياري) | Reference mod or link (optional)
+      description: إن كان مستوحى من مود Java آخر، اذكر اسمه ورخصته ورابطه.
+  - type: checkboxes
+    id: target
+    attributes:
+      label: النسخة المستهدفة | Target version
+      options:
+        - label: أستخدم Starling Preview (محرك Sunrise / `.smod`) | I play on Starling Preview (`.smod`)
+          required: true

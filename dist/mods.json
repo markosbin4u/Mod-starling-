@@ -1,0 +1,42 @@
+{
+  "target": {
+    "channel": "Starling Preview",
+    "release_name": "Starling Preview 8",
+    "release_tag": "preview-2026.12.05",
+    "game": "26.3",
+    "commit": "7a34d592d5da792abe8a003eaab564f2711a83fb",
+    "abi": "arm64-v8a",
+    "package_format": ".smod (Sunrise API 0.2)",
+    "upstream": "https://github.com/starling-client/starling"
+  },
+  "count": 1,
+  "mods": [
+    {
+      "id": "infinite_trades",
+      "name": "Infinite Villager Trades",
+      "version": "0.1.0",
+      "kind": "native",
+      "side": "both",
+      "license": "MIT",
+      "authors": [
+        "Starling Mod Creator"
+      ],
+      "summary_ar": "مقايضة لا نهائية مع القرويين والتاجر المتجول بدون نفاد الصفقات أو غلاء الطلب، مع فتح الصفقات المقفلة فور الضغط على القروي.",
+      "summary_en": "Unlimited villager and wandering trader trades: never out of stock, no demand price hikes (discounts kept), and locked offers restock on click.",
+      "tags": [
+        "villagers",
+        "trading",
+        "qol",
+        "server-logic"
+      ],
+      "status": "tested",
+      "tested_on": "Starling Preview 8 — Android ARM64 (compiled via Compile v2, verified in-game)",
+      "source": "mods/infinite_trades",
+      "readme": "mods/infinite_trades/README.md",
+      "package": "dist/infinite_trades.smod",
+      "size": 7749,
+      "sha256": "2c3b09cc382d444bc6bc8abdd5623867e88fbc8d24b91f17ea893b678e49ac76",
+      "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/arena/7fbc5fa3-mod-starling/dist/infinite_trades.smod"
+    }
+  ]
+}

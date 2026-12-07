@@ -1,0 +1,50 @@
+{
+  "summary_ar": "مقايضة لا نهائية مع القرويين والتاجر المتجول بدون نفاد الصفقات أو غلاء الطلب، مع فتح الصفقات المقفلة فور الضغط على القروي.",
+  "summary_en": "Unlimited villager and wandering trader trades: never out of stock, no demand price hikes (discounts kept), and locked offers restock on click.",
+  "tags": ["villagers", "trading", "qol", "server-logic"],
+  "status": "tested",
+  "tested_on": "Starling Preview 8 — Android ARM64 (compiled via Compile v2, verified in-game)",
+  "features_ar": [
+    "مقايضة بلا حدود: يُعاد ضبط عداد الاستخدام بعد كل صفقة حتى أثناء أخذ حزمة كاملة دفعة واحدة.",
+    "منع غلاء الأسعار الناتج عن تكرار الطلب مع الحفاظ على خصومات بطل القرية وعلاج الزومبي.",
+    "تعبئة فورية للصفقات المقفلة مسبقاً بمجرد الضغط باليد اليمنى على القروي.",
+    "دعم التاجر المتجول وأربعة مفاتيح تحكم مباشرة بواجهة عربية وإنجليزية."
+  ],
+  "features_en": [
+    "Never out of stock: use counter resets after every take, including multi-take clicks.",
+    "No demand price hikes on repeated trades, while Hero of the Village and curing discounts stay intact.",
+    "Right-clicking a merchant restocks offers locked before installing the mod.",
+    "Optional Wandering Trader support and four live toggles localized in English and Arabic."
+  ],
+  "icon": {
+    "kind": "sprite",
+    "scale": 8,
+    "palette": {
+      ".": [0, 0, 0, 0],
+      "d": [19, 33, 25, 255],
+      "b": [42, 66, 51, 255],
+      "B": [31, 50, 38, 255],
+      "G": [150, 255, 190, 255],
+      "g": [50, 220, 115, 255],
+      "s": [18, 145, 66, 255]
+    },
+    "rows": [
+      "....dddddddd....",
+      "..dddddddddddd..",
+      ".ddbbbbbbbbBBdd.",
+      "dbbbbbbbbbbbbbBd",
+      "dbGGGGbbbbGGGGbd",
+      "dGgbbgGbbGgbbgGd",
+      "dGgbbbGGggbbbgGd",
+      "dGgbbbgGGgbbbgGd",
+      "dgsbbsgbbsgbbgsd",
+      "dBssssbbbbssssBd",
+      "dBBBBBBBBBBBBBBd",
+      "dBBBBBBBBBBBBBBd",
+      "dBBBBBBBBBBBBBBd",
+      ".ddBBBBBBBBBBdd.",
+      "..dddddddddddd..",
+      "....dddddddd...."
+    ]
+  }
+}

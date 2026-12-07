@@ -1,0 +1,51 @@
+name: Mods CI
+
+on:
+  push:
+    branches: ["main", "arena/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-and-pack:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run tooling test suite
+        run: python3 tools/test_tooling.py
+
+      - name: Validate every mod
+        run: python3 tools/smod.py check --all
+
+      - name: Pack every mod deterministically
+        run: python3 tools/smod.py build --all
+
+      - name: Refresh catalog
+        run: python3 tools/smod.py catalog
+
+      - name: Ensure committed packages and catalog are up to date
+        run: |
+          if ! git diff --exit-code -- README.md MODS.md dist/; then
+            echo "::error::Run 'python3 tools/smod.py build --all && python3 tools/smod.py catalog' and commit the result."
+            exit 1
+          fi
+
+      - name: Upload .smod packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: starling-smod-packages
+          path: |
+            dist/*.smod
+            dist/mods.json
+          if-no-files-found: error
+          retention-days: 30

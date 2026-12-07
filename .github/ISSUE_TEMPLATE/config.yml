@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: دليل إضافة مود جديد | Adding a mod guide
+    url: https://github.com/markosbin4u/Mod-starling-/blob/main/docs/ADD_MOD.md
+    about: خطوات إنشاء مود Content أو Native وتعبئته وتحديث الفهرس.
+  - name: Starling Preview الرسمي | Upstream Starling
+    url: https://github.com/starling-client/starling
+    about: مشاكل اللانشر نفسها أو اللعبة بدون مودات تُبلغ في مستودع Starling الرسمي.
