@@ -1061,13 +1061,13 @@ mod tests {
         let water = BlockState::new("minecraft:water", &[("level", "0")]);
         let air = BlockState::air();
         let r = Region::from_fn("main", [-1, -2, 0], [3, 3, 2], |[x, y, z]| match (x, y, z) {
-            (_, 1, _) => air,
+            (_, 1, _) => air.clone(),
             (0, 0, 0) => stone.clone(),
             (1, 0, 1) => pearls.clone(),
             (0, 2, 0) => slab.clone(), // 2 oak slabs
             (1, 2, 1) => water.clone(),
             (2, 2, 0) => stone.clone(),
-            _ => air,
+            _ => air.clone(),
         });
         let s = Schematic {
             version: 7,
@@ -1227,7 +1227,7 @@ mod tests {
         // r0: stone at rel (0,0,0), void at (1,0,0); r1: air at (0,0,0), dirt at (1,0,0), stone at (2,0,0).
         let r0 = Region::from_fn("a", [0, 0, 0], [2, 1, 1], |[x, _, _]| if x == 0 { stone.clone() } else { void_s.clone() });
         let r1 = Region::from_fn("b", [0, 0, 0], [3, 1, 1], |[x, _, _]| match x {
-            0 => air,
+            0 => air.clone(),
             1 => dirt.clone(),
             _ => stone.clone(),
         });
