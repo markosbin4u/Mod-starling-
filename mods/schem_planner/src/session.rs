@@ -1382,7 +1382,7 @@ mod tests {
         let alpha = Prefs { holo_alpha: base.holo_alpha + 5, ..base };
         assert_ne!(alpha.holo_render_sig(), sig);
         let colors = Prefs {
-            holo_colors: HoloColors { missing: 0x1234_56, ..base.holo_colors },
+            holo_colors: HoloColors { missing: 0x0012_3456, ..base.holo_colors },
             ..base
         };
         assert_ne!(colors.holo_render_sig(), sig);

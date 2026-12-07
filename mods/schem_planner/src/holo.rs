@@ -284,7 +284,6 @@ pub struct CachedSection {
     pub built_tick: u64,
     pub batches: Vec<SectionBatch>,
     pub quads: Vec<WorldQuad>,
-    pub models: usize,
 }
 
 impl CachedSection {
@@ -294,7 +293,6 @@ impl CachedSection {
             built_tick,
             batches: Vec::new(),
             quads: Vec::new(),
-            models: 0,
         }
     }
 }
@@ -1129,7 +1127,6 @@ fn build_section(
     let colors = prefs.holo_colors;
     let mut by_slot: BTreeMap<u32, Vec<ModelInstance>> = BTreeMap::new();
     let mut quads = Vec::new();
-    let mut models = 0usize;
     let mut reads = 0usize;
     let mut details = 0usize;
 
@@ -1184,7 +1181,6 @@ fn build_section(
                         .with_hidden_faces(crate::holo_core::hidden_mask(covered, prefs.holo_cull_inner));
                     inst.light = ghost_light(level, host, pos, info.emission, loaded);
                     by_slot.entry(slot_id).or_default().push(inst);
-                    models += 1;
                 }
                 if overlay_pct > 0 {
                     let argb = with_alpha(colors.rgb_for(vis), overlay_pct);
@@ -1267,7 +1263,6 @@ fn build_section(
         built_tick: now,
         batches,
         quads,
-        models,
     })
 }
 
@@ -1499,6 +1494,7 @@ mod tests {
     #[test]
     fn sync_transitions_reload_geometry_only_when_geometry_changes() {
         let mut st = ClientHolo::default();
+        st.sync = Some(sample_sync());
         st.loaded_geom = Some(sample_sync());
         st.slots.push(SlotInfo::default());
         put_empty_section(&mut st, [1, 4, -1]);
@@ -1557,7 +1553,7 @@ mod tests {
         assert!(st.dirty.contains(&[2, 4, -1]));
 
         st.dirty.clear();
-        st.mark_chunk("minecraft:overworld", [1, 9]);
+        st.mark_chunk("minecraft:overworld", [1, -1]);
         assert_eq!(st.dirty.len(), 1);
         assert!(st.dirty.contains(&[1, 4, -1]));
 
@@ -1666,7 +1662,14 @@ mod tests {
         assert!(wants_air_cell(&p, [11, 64, 10]), "explicit region air counts");
         assert!(!wants_air_cell(&p, [12, 64, 10]), "structure_void leaves anything allowed");
         assert!(!wants_air_cell(&p, [13, 64, 10]), "outside every region");
-        assert!(index.slot_of(p.wanted_ref([11, 64, 10]).unwrap()).is_none());
+        // Air is interned in `region_slots` for palette lookups but never bucketed into `sections`.
+        assert!(index.slot_of(p.wanted_ref([11, 64, 10]).unwrap()).is_some());
+        assert!(
+            !index
+                .sections
+                .values()
+                .any(|cells| cells.iter().any(|c| c.pos == [11, 64, 10]))
+        );
     }
 
     #[test]

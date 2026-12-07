@@ -171,11 +171,11 @@ pub struct HoloColors {
 impl Default for HoloColors {
     fn default() -> Self {
         Self {
-            missing: 0x33B3_E6,
-            wrong_block: 0xFF33_33,
-            wrong_state: 0xFF90_10,
-            extra: 0xFF4C_E6,
-            placed: 0x11FF_11,
+            missing: 0x0033_B3E6,
+            wrong_block: 0x00FF_3333,
+            wrong_state: 0x00FF_9010,
+            extra: 0x00FF_4CE6,
+            placed: 0x0011_FF11,
         }
     }
 }
@@ -861,10 +861,11 @@ mod tests {
         assert_eq!(collect([5, 70, -5]), vec![[0, 4, -1]]);
         assert_eq!(collect([16, 70, -5]), vec![[0, 4, -1], [1, 4, -1]]);
         assert_eq!(
-            collect([15, 64, 0]).len(),
+            collect([15, 70, 0]).len(),
             4,
-            "block on +x/+z edge touches four sections"
+            "block on +x/+z edge inside its Y section touches four sections"
         );
+        assert_eq!(collect([15, 64, 0]).len(), 8, "x=15, y=64 and z=0 are all seam coords");
         let corner = collect([-16, 79, -1]);
         assert_eq!(corner.len(), 8);
         assert!(corner.contains(&[-2, 4, -1]));
