@@ -612,7 +612,7 @@ pub fn parse_layer_token(text: &str) -> Result<LayerMode, String> {
         "range" => {
             let a = num(parts.next())?;
             let b = num(parts.next())?;
-            LayerMode::Range(a, b)
+            LayerMode::Range(a.min(b), a.max(b))
         }
         _ => return Err(format!("unknown layer mode {text:?}")),
     };
