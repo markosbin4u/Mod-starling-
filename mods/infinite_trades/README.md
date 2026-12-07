@@ -7,7 +7,7 @@
 
   `infinite_trades` · `v0.1.0` · ⚙️ **Native** (`mod_api::Hooks`) · `side = "both"` · ✅ **Tested on Android ARM64**
 
-  **[⬇️ Download `.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/arena/7fbc5fa3-mod-starling/dist/infinite_trades.smod)** · [Repo package](../../dist/infinite_trades.smod) · [Catalog entry](../../MODS.md) · [MIT](../../LICENSE)
+  **[⬇️ Download `.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/infinite_trades.smod)** · [Repo package](../../dist/infinite_trades.smod) · [Catalog entry](../../MODS.md) · [MIT](../../LICENSE)
 
 </div>
 

@@ -39,9 +39,9 @@
       "source": "mods/infinite_trades",
       "readme": "mods/infinite_trades/README.md",
       "package": "dist/infinite_trades.smod",
-      "size": 8103,
-      "sha256": "f830a7ca9355207ae052ea209e5c0b7d038ce04ada0babf9f1cd8354e272e251",
-      "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/arena/7fbc5fa3-mod-starling/dist/infinite_trades.smod"
+      "size": 8087,
+      "sha256": "de96fd80c83b399bfa911b7b620aad78b383bc7469a40e355066fbd661cf76b0",
+      "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/infinite_trades.smod"
     }
   ]
 }

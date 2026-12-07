@@ -318,13 +318,22 @@ class RepoDocsTests(unittest.TestCase):
             text=True,
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        config = smod.load_config(ROOT)
         catalog = json.loads((ROOT / "dist" / "mods.json").read_text(encoding="utf-8"))
         self.assertEqual(catalog["count"], len(smod.discover_mods(ROOT)))
+        public_branch = config.get("download_branch", "main")
         for entry in catalog["mods"]:
             package = ROOT / entry["package"]
             self.assertEqual(package.stat().st_size, entry["size"])
             self.assertEqual(hashlib.sha256(package.read_bytes()).hexdigest(), entry["sha256"])
             self.assertTrue(entry["features"], f"{entry['id']} highlights missing")
+            self.assertEqual(entry["download"], smod.download_url(config, entry["package"]))
+            self.assertIn(f"/{public_branch}/dist/{entry['id']}.smod", entry["download"])
+        if public_branch == "main":
+            for doc in self.public_docs():
+                text = doc.read_text(encoding="utf-8")
+                self.assertNotIn("githubusercontent.com/markosbin4u/Mod-starling-/arena/", text, str(doc))
+                self.assertNotIn("mods.yml/badge.svg?branch=arena/", text, str(doc))
 
 
 if __name__ == "__main__":

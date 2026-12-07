@@ -6,7 +6,7 @@ Every package below targets **Starling Preview 8** (`preview-2026.12.05`) · Min
 
 | Mod | ID | Type | Version | Status | Package |
 | --- | --- | :---: | :---: | :---: | :---: |
-| [Infinite Villager Trades](mods/infinite_trades/README.md) | `infinite_trades` | ⚙️ `Native` | `0.1.0` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/arena/7fbc5fa3-mod-starling/dist/infinite_trades.smod) |
+| [Infinite Villager Trades](mods/infinite_trades/README.md) | `infinite_trades` | ⚙️ `Native` | `0.1.0` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/infinite_trades.smod) |
 
 ---
 
@@ -27,7 +27,7 @@ Unlimited villager and wandering trader trades: never out of stock, no demand pr
 | --- | --- |
 | **Status** | ✅ Tested · Starling Preview 8 — Android ARM64 (compiled via Compile v2, verified in-game) |
 | **Tags** | `villagers`, `trading`, `qol`, `server-logic` |
-| **Package** | [`dist/infinite_trades.smod`](dist/infinite_trades.smod) (8,103 bytes) |
-| **Direct download** | [⬇️ `infinite_trades.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/arena/7fbc5fa3-mod-starling/dist/infinite_trades.smod) |
-| **SHA-256** | `f830a7ca9355207ae052ea209e5c0b7d038ce04ada0babf9f1cd8354e272e251` |
+| **Package** | [`dist/infinite_trades.smod`](dist/infinite_trades.smod) (8,087 bytes) |
+| **Direct download** | [⬇️ `infinite_trades.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/infinite_trades.smod) |
+| **SHA-256** | `de96fd80c83b399bfa911b7b620aad78b383bc7469a40e355066fbd661cf76b0` |
 | **Guide & source** | [`mods/infinite_trades/README.md`](mods/infinite_trades/README.md) · [`mods/infinite_trades/`](mods/infinite_trades/) |

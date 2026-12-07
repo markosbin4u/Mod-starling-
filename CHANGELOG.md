@@ -4,10 +4,14 @@ Notable releases and workshop changes are recorded here, loosely following [Keep
 
 ## [Unreleased]
 
+## [0.1.0+workshop.2] - 2026-12-07
+
 ### Changed
 - Switched all public repository documentation, catalogs, mod pages, issue forms, and PR guidance to English while keeping `en_us` + `ar_sa` in-game localization.
 - Refreshed the README banner and added a 1200×630 social preview card (`docs/assets/social-preview.png`).
 - `MODS.md` now renders per-mod highlights from `features_en` in `mod.json` alongside a summary table and package verification details.
+- Pointed `download_branch`, catalog raw URLs, the `infinite_trades` download button, and the default-branch CI badge at `main`; added test guards against feature-branch download URLs.
+- Aligned `infinite_trades` manifest authors and `LICENSE` copyright with `markosbin4u`.
 
 ## [0.1.0+workshop.1] - 2026-12-07
 

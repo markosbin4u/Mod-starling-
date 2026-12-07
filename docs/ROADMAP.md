@@ -50,7 +50,7 @@ Exact hook signatures and event semantics are checked against the pinned Sunrise
 - [x] `smod.py`: `new`, `list`, `check`, `build`, `icon`, `pin`, `catalog` (+ `--check`)
 - [x] Deterministic `dist/*.smod`, `dist/mods.json`, `MODS.md`, README catalog block
 - [x] Automated tooling tests, English issue forms, PR checklist, Mods CI
-- [ ] Merge workshop baseline to `main` and switch `download_branch` / badge to `main`
+- [x] Merge workshop baseline to `main` and switch `download_branch` / badge to `main`
 - [ ] Publish &amp; phone-verify mod #2 and #3, each with screenshots / short clip
 - [ ] Ship one no-compile content mod with original pixel art
 - [ ] **Sunrise registry readiness (optional):** add `page.toml` + screenshots per package, commit matching `Cargo.lock` for native mods, add the shared registry release workflow caller (`<id>/v<version>` tags), then register the public repository once at `playsunrise.net/mods` / `sunrise-org/sunrise-mods`

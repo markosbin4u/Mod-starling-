@@ -113,8 +113,6 @@ cargo sunrise-mod build
    ```
 3. Re-run tests, `check --all --strict-pin`, `build --all`, and `catalog`, then recompile native mods on the phone.
 
-### Moving downloads to `main` after merging
+### Public branch & stable download URLs
 
-1. Set `"download_branch": "main"` in [`starling.json`](../starling.json).
-2. Update any branch-qualified raw URL in per-mod READMEs (e.g. `mods/infinite_trades/README.md`) and drop `?branch=...` from the CI badge in `README.md`.
-3. Run `python3 tools/smod.py build --all && python3 tools/smod.py catalog` and commit.
+`main` is the public default branch and `"download_branch": "main"` in [`starling.json`](../starling.json) keeps every generated raw URL stable across feature branches (`.../main/dist/<id>.smod`). Keep `download_branch` on `main` in normal development; if you ever test pre-release links from another branch, switch it back to `main` and drop any `?branch=...` badge override before merging (the docs test suite rejects hardcoded feature-branch download URLs).

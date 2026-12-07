@@ -2,7 +2,7 @@
   "repository": "markosbin4u/Mod-starling-",
   "default_branch": "main",
   "work_branch": "arena/7fbc5fa3-mod-starling",
-  "download_branch": "arena/7fbc5fa3-mod-starling",
+  "download_branch": "main",
   "default_authors": ["markosbin4u"],
   "license": "MIT",
   "target": {

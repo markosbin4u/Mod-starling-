@@ -5,7 +5,7 @@
 
   Open-source **`.smod` mods** and a zero-dependency build workshop for **Starling Preview** — Minecraft: Java Edition **26.3** on Android.
 
-  [![Mods CI](https://github.com/markosbin4u/Mod-starling-/actions/workflows/mods.yml/badge.svg?branch=arena/7fbc5fa3-mod-starling)](https://github.com/markosbin4u/Mod-starling-/actions/workflows/mods.yml)
+  [![Mods CI](https://github.com/markosbin4u/Mod-starling-/actions/workflows/mods.yml/badge.svg)](https://github.com/markosbin4u/Mod-starling-/actions/workflows/mods.yml)
   [![Target: Starling Preview 8 · MC 26.3](https://img.shields.io/badge/Starling-Preview_8_%C2%B7_MC_26.3-2ea043?style=flat-square)](starling.json)
   [![Published mods](https://img.shields.io/badge/mods-1_published-238636?style=flat-square)](MODS.md)
   [![Platform: Android ARM64](https://img.shields.io/badge/platform-Android_ARM64-3aa657?style=flat-square)](#install-on-android)
@@ -38,7 +38,7 @@ Each mod lives in its own `mods/<id>/` folder with its source, icon, locales, me
 
 | | Mod | Type | Version | Status | Download |
 | :---: | --- | :---: | :---: | :---: | :---: |
-| <img src="mods/infinite_trades/icon.png" width="40" height="40" alt="Infinite Villager Trades icon"> | **[Infinite Villager Trades](mods/infinite_trades/README.md)**<br><sub>`infinite_trades` — Unlimited villager and wandering trader trades: never out of stock, no demand price hikes (discounts kept), and locked offers restock on click.</sub> | ⚙️ `Native` | `0.1.0` | ✅ Tested | [⬇️ `infinite_trades.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/arena/7fbc5fa3-mod-starling/dist/infinite_trades.smod) |
+| <img src="mods/infinite_trades/icon.png" width="40" height="40" alt="Infinite Villager Trades icon"> | **[Infinite Villager Trades](mods/infinite_trades/README.md)**<br><sub>`infinite_trades` — Unlimited villager and wandering trader trades: never out of stock, no demand price hikes (discounts kept), and locked offers restock on click.</sub> | ⚙️ `Native` | `0.1.0` | ✅ Tested | [⬇️ `infinite_trades.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/infinite_trades.smod) |
 <!-- MODS:END -->
 
 > [!IMPORTANT]
