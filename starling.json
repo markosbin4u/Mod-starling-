@@ -1,0 +1,21 @@
+{
+  "repository": "markosbin4u/Mod-starling-",
+  "default_branch": "main",
+  "work_branch": "arena/7fbc5fa3-mod-starling",
+  "download_branch": "main",
+  "default_authors": ["markosbin4u"],
+  "license": "MIT",
+  "target": {
+    "channel": "Starling Preview",
+    "release_name": "Starling Preview 8",
+    "release_tag": "preview-2026.12.05",
+    "game": "26.3",
+    "commit": "7a34d592d5da792abe8a003eaab564f2711a83fb",
+    "abi": "arm64-v8a",
+    "package_format": ".smod (Sunrise API 0.2)",
+    "upstream": "https://github.com/starling-client/starling"
+  },
+  "notes": {
+    "stable_warning": "Stable Starling 0.9.0 uses Horizon .hmod packages; mods here target the Sunrise-based Starling Preview."
+  }
+}

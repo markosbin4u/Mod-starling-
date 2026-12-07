@@ -1,0 +1,15 @@
+id = "infinite_trades"
+name = "Infinite Villager Trades"
+version = "0.1.0"
+description = "Unlimited villager and wandering trader trades: offers never run out of stock, locked villagers restock when you click them, and repeated trades do not raise demand prices."
+authors = ["markosbin4u"]
+license = "MIT"
+homepage = "https://github.com/markosbin4u/Mod-starling-"
+issues = "https://github.com/markosbin4u/Mod-starling-/issues"
+side = "both"
+
+# Pinned to Starling Preview 8 (preview-2026.12.05). On the phone, Starling's
+# Compile v2 builds this package against the exact APK build you have installed.
+[native]
+game = "26.3"
+sunrise = "7a34d592d5da792abe8a003eaab564f2711a83fb"

@@ -1,0 +1,47 @@
+name: 💡 Mod idea
+description: Propose a new Starling Preview mod or content pack
+title: "[Mod idea]: "
+labels: ["mod-idea"]
+body:
+  - type: input
+    id: name
+    attributes:
+      label: Mod name
+      placeholder: "e.g. Veinminer & Timber"
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: How should it play?
+      description: Describe what the player does on touch controls, what changes in the world, and any settings you expect.
+      placeholder: "When breaking an iron ore block with a pickaxe..."
+    validations:
+      required: true
+  - type: textarea
+    id: balance
+    attributes:
+      label: Balance & cost
+      description: How should it respect vanilla costs (durability, seeds, XP, caps) so it stays a fair world-side mechanic rather than a client cheat?
+    validations:
+      required: false
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Suggested kind
+      options:
+        - "Not sure — pick the best fit"
+        - "Content — blocks, items, foods, recipes (no Compile step)"
+        - "Native — gameplay hooks, commands, live settings (Compile v2 on ARM64)"
+  - type: input
+    id: reference
+    attributes:
+      label: Reference mod or link (optional)
+      description: If inspired by an existing Java mod, include its name, URL, and license.
+  - type: checkboxes
+    id: target
+    attributes:
+      label: Target channel
+      options:
+        - label: I play on Starling Preview (Sunrise `.smod`), not stable 0.9.0 Horizon
+          required: true

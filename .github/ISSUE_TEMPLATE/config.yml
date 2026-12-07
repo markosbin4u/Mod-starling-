@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 📖 Adding a mod — developer guide
+    url: https://github.com/markosbin4u/Mod-starling-/blob/main/docs/ADD_MOD.md
+    about: Scaffold, validate, package, test on-device, and index a native or content mod.
+  - name: 🗺️ Roadmap & planned mods
+    url: https://github.com/markosbin4u/Mod-starling-/blob/main/docs/ROADMAP.md
+    about: Check what is already planned before opening a duplicate mod idea.
+  - name: 🚀 Upstream Starling client issues
+    url: https://github.com/starling-client/starling/issues
+    about: Launcher or base-game bugs that happen without these mods belong upstream.

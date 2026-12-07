@@ -1,0 +1,11 @@
+{
+  "infinite_trades.settings.category": "Infinite Trades",
+  "infinite_trades.settings.infinite_uses": "Infinite Trades (Never Out of Stock)",
+  "infinite_trades.settings.infinite_uses.tooltip": "Resets the use counter after every trade so offers never lock, even when taking a whole stack in one click.",
+  "infinite_trades.settings.no_demand_markup": "No Demand Price Hikes",
+  "infinite_trades.settings.no_demand_markup.tooltip": "Stops repeated trading from raising prices. Hero of the Village and zombie-curing discounts still work.",
+  "infinite_trades.settings.unlock_on_interact": "Instant Restock on Click",
+  "infinite_trades.settings.unlock_on_interact.tooltip": "Refills all trades when you click a merchant, unlocking trades that ran out before this mod was installed.",
+  "infinite_trades.settings.wandering_trader": "Include Wandering Trader",
+  "infinite_trades.settings.wandering_trader.tooltip": "Apply infinite trades and instant restock to the Wandering Trader as well as villagers."
+}
