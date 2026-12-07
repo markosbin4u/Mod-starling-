@@ -28,10 +28,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -52,10 +52,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -85,6 +85,20 @@ jobs:
             fi
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          python3 - "$LOG" "$rc" <<'PY'
+import pathlib, re, sys
+log = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+rc = int(sys.argv[2])
+esc = lambda t: t.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+if rc == 0:
+    keep = [l for l in log.splitlines() if l.startswith(("running ", "test result:", "match:", "Ran ", "OK"))]
+    body = " | ".join(keep) or "step passed"
+    print("::notice::" + esc(body[:3500]))
+else:
+    m = re.search(r"(?m)^(?:error(?:\[[^\]]+\])?:|---- .* stdout ----|Traceback |AssertionError|FAILED |failures:)", log)
+    snippet = log[m.start():m.start()+4500] if m else log[-4500:]
+    print("::error::" + esc(snippet))
+PY
           exit "$rc"
 
       - name: Clippy
@@ -103,6 +117,20 @@ jobs:
             fi
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          python3 - "$LOG" "$rc" <<'PY'
+import pathlib, re, sys
+log = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+rc = int(sys.argv[2])
+esc = lambda t: t.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+if rc == 0:
+    keep = [l for l in log.splitlines() if l.startswith(("running ", "test result:", "match:", "Ran ", "OK"))]
+    body = " | ".join(keep) or "step passed"
+    print("::notice::" + esc(body[:3500]))
+else:
+    m = re.search(r"(?m)^(?:error(?:\[[^\]]+\])?:|---- .* stdout ----|Traceback |AssertionError|FAILED |failures:)", log)
+    snippet = log[m.start():m.start()+4500] if m else log[-4500:]
+    print("::error::" + esc(snippet))
+PY
           exit "$rc"
 
       - name: Build schem-cli
@@ -132,6 +160,20 @@ jobs:
             fi
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          python3 - "$LOG" "$rc" <<'PY'
+import pathlib, re, sys
+log = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+rc = int(sys.argv[2])
+esc = lambda t: t.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+if rc == 0:
+    keep = [l for l in log.splitlines() if l.startswith(("running ", "test result:", "match:", "Ran ", "OK"))]
+    body = " | ".join(keep) or "step passed"
+    print("::notice::" + esc(body[:3500]))
+else:
+    m = re.search(r"(?m)^(?:error(?:\[[^\]]+\])?:|---- .* stdout ----|Traceback |AssertionError|FAILED |failures:)", log)
+    snippet = log[m.start():m.start()+4500] if m else log[-4500:]
+    print("::error::" + esc(snippet))
+PY
           exit "$rc"
 
       - name: Verify real sample with both engines when provided
@@ -168,7 +210,7 @@ jobs:
           done
 
       - name: Upload schem-cli & example reports
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: schem-stage1-reports-and-cli
           path: |
