@@ -286,6 +286,7 @@ pub struct CachedSection {
     pub quads: Vec<WorldQuad>,
 }
 
+#[cfg(test)]
 impl CachedSection {
     pub fn empty(key: SectionKey, built_tick: u64) -> Self {
         Self {
@@ -591,10 +592,10 @@ impl ClientHolo {
         if self.active_level.as_deref() != Some(dim.as_str()) {
             self.level_load(&dim);
         }
-        if let Some(pos) = player.entity().position(host) {
-            if pos.iter().all(|v| v.is_finite()) {
-                self.last_focus = pos;
-            }
+        if let Some(pos) = player.entity().position(host)
+            && pos.iter().all(|v| v.is_finite())
+        {
+            self.last_focus = pos;
         }
 
         let read_host: &dyn Host = host;
@@ -1128,15 +1129,12 @@ fn build_section(
     let mut by_slot: BTreeMap<u32, Vec<ModelInstance>> = BTreeMap::new();
     let mut quads = Vec::new();
     let mut reads = 0usize;
-    let mut details = 0usize;
 
+    // `active.len() <= detail_limit` was verified above; `take_detail` tracks tick headroom.
     for (&pos, &slot_id) in &active {
-        if details >= detail_limit
-            || !take_section_read(budget, &mut reads, read_limit, first_in_tick)
-        {
+        if !take_section_read(budget, &mut reads, read_limit, first_in_tick) {
             return None;
         }
-        details += 1;
         if !budget.take_detail() && !first_in_tick {
             return None;
         }
@@ -1493,10 +1491,12 @@ mod tests {
 
     #[test]
     fn sync_transitions_reload_geometry_only_when_geometry_changes() {
-        let mut st = ClientHolo::default();
-        st.sync = Some(sample_sync());
-        st.loaded_geom = Some(sample_sync());
-        st.slots.push(SlotInfo::default());
+        let mut st = ClientHolo {
+            sync: Some(sample_sync()),
+            loaded_geom: Some(sample_sync()),
+            slots: vec![SlotInfo::default()],
+            ..ClientHolo::default()
+        };
         put_empty_section(&mut st, [1, 4, -1]);
 
         let mut layer = sample_sync();
@@ -1662,8 +1662,8 @@ mod tests {
         assert!(wants_air_cell(&p, [11, 64, 10]), "explicit region air counts");
         assert!(!wants_air_cell(&p, [12, 64, 10]), "structure_void leaves anything allowed");
         assert!(!wants_air_cell(&p, [13, 64, 10]), "outside every region");
-        // Air is interned in `region_slots` for palette lookups but never bucketed into `sections`.
-        assert!(index.slot_of(p.wanted_ref([11, 64, 10]).unwrap()).is_some());
+        // Air and structure_void are never interned into the render palette or section buckets.
+        assert!(index.palette.iter().all(|st| !st.is_air() && !st.is_void()));
         assert!(
             !index
                 .sections

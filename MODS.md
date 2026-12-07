@@ -55,7 +55,7 @@ Touch-first EN/AR schematic build planner with a Litematica-style translucent bl
 | --- | --- |
 | **Status** | 🧪 Experimental |
 | **Tags** | `utility`, `building`, `schematics`, `touch`, `bilingual` |
-| **Package** | [`dist/schem_planner.smod`](dist/schem_planner.smod) (183,914 bytes) |
+| **Package** | [`dist/schem_planner.smod`](dist/schem_planner.smod) (183,920 bytes) |
 | **Direct download** | [⬇️ `schem_planner.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
-| **SHA-256** | `267dbde542476773c9da135c453238718b31859ef5fd79aed4252057562d8dec` |
+| **SHA-256** | `5f3bd2a69203b7f3948a2a4efa1d898c294305834097d99ad3adfcebe81f2ba5` |
 | **Guide & source** | [`mods/schem_planner/README.md`](mods/schem_planner/README.md) · [`mods/schem_planner/`](mods/schem_planner/) |

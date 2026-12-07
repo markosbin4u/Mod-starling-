@@ -3,6 +3,7 @@
 //! unit-testable on any host before Starling's renderer ever sees a batch.
 
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 
 use schem_core::placement::{LayerMode, Placement};
 use schem_core::plan;
@@ -401,7 +402,6 @@ pub struct IndexedCell {
 pub struct SectionPlan {
     pub palette: Vec<SchemState>,
     /// `(region, palette_index)` -> interned `palette` slot, mirroring `Session::targets`.
-    pub region_slots: Vec<Vec<u32>>,
     pub sections: BTreeMap<[i32; 3], Vec<IndexedCell>>,
     /// Inclusive world boxes of each region, used to bound `Extra` block probes per section.
     pub regions: Vec<([i32; 3], [i32; 3])>,
@@ -417,19 +417,6 @@ impl SectionPlan {
     pub fn build_with_cap(placement: &Placement, cap: usize) -> Self {
         let mut palette = Vec::new();
         let mut intern: BTreeMap<SchemState, u32> = BTreeMap::new();
-        let mut region_slots = Vec::with_capacity(placement.palettes().len());
-        for pal in placement.palettes() {
-            let mut slots = Vec::with_capacity(pal.len());
-            for state in pal {
-                let next = u32::try_from(palette.len()).unwrap_or(u32::MAX);
-                let slot = *intern.entry(state.clone()).or_insert_with(|| {
-                    palette.push(state.clone());
-                    next
-                });
-                slots.push(slot);
-            }
-            region_slots.push(slots);
-        }
 
         let mut regions = Vec::with_capacity(placement.schematic.regions.len());
         let mut grouped: BTreeMap<[i32; 3], BTreeMap<[i32; 3], u32>> = BTreeMap::new();
@@ -456,14 +443,19 @@ impl SectionPlan {
                             }
                             continue;
                         }
-                        let slot = region_slots[ri][pi];
-                        if cells.contains_key(&w) {
-                            cells.insert(w, slot);
-                        } else if total_cells < cap {
-                            cells.insert(w, slot);
-                            total_cells += 1;
-                        } else {
-                            truncated = true;
+                        match cells.entry(w) {
+                            Entry::Occupied(mut e) => {
+                                let slot = intern_slot(&mut palette, &mut intern, state);
+                                e.insert(slot);
+                            }
+                            Entry::Vacant(e) if total_cells < cap => {
+                                let slot = intern_slot(&mut palette, &mut intern, state);
+                                e.insert(slot);
+                                total_cells += 1;
+                            }
+                            Entry::Vacant(_) => {
+                                truncated = true;
+                            }
                         }
                     }
                 }
@@ -483,7 +475,6 @@ impl SectionPlan {
         }
         Self {
             palette,
-            region_slots,
             sections,
             regions,
             indexed,
@@ -491,12 +482,20 @@ impl SectionPlan {
         }
     }
 
-    pub fn slot_of(&self, r: (usize, u32)) -> Option<u32> {
-        self.region_slots
-            .get(r.0)
-            .and_then(|slots| usize::try_from(r.1).ok().and_then(|i| slots.get(i)))
-            .copied()
+}
+
+fn intern_slot(
+    palette: &mut Vec<SchemState>,
+    intern: &mut BTreeMap<SchemState, u32>,
+    state: &SchemState,
+) -> u32 {
+    if let Some(&slot) = intern.get(state) {
+        return slot;
     }
+    let slot = u32::try_from(palette.len()).unwrap_or(u32::MAX);
+    palette.push(state.clone());
+    intern.insert(state.clone(), slot);
+    slot
 }
 
 fn region_world_box(placement: &Placement, min: [i32; 3], size: [i32; 3]) -> ([i32; 3], [i32; 3]) {
@@ -992,12 +991,12 @@ mod tests {
         // Every non-air `wanted_ref` in the box agrees with the section index.
         for x in 16..=18 {
             if let Some(r) = p.wanted_ref([x, 64, -16]).filter(|&r| !p.palette_state(r).is_air()) {
-                let slot = plan.slot_of(r).unwrap();
-                assert_eq!(at(x), Some(plan.palette[slot as usize].name.as_str()));
+                assert_eq!(at(x), Some(p.palette_state(r).name.as_str()));
             }
         }
         assert_eq!(plan.regions.len(), 2);
         assert_eq!(plan.regions[0], ([16, 64, -16], [18, 64, -16]));
+        assert!(plan.palette.iter().all(|st| !st.is_air() && !st.is_void()));
     }
 
     #[test]
