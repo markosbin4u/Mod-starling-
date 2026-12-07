@@ -417,7 +417,7 @@ pub struct Breakdown {
 }
 
 pub const fn ceil_div(n: u64, d: u64) -> u64 {
-    n / d + (n % d != 0) as u64
+    n.div_ceil(d)
 }
 
 pub fn breakdown(count: u64, stack_size: u64) -> Breakdown {

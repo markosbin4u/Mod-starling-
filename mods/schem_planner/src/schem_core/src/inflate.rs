@@ -470,7 +470,7 @@ fn unzlib_with(data: &[u8], max_out: usize, fast_cap: u32) -> Result<Vec<u8>, St
     if cmf & 0x0f != 8 || cmf >> 4 > 7 {
         return Err("zlib: unsupported compression method or window".into());
     }
-    if (u16::from(cmf) * 256 + u16::from(flg)) % 31 != 0 {
+    if !(u16::from(cmf) * 256 + u16::from(flg)).is_multiple_of(31) {
         return Err("zlib: header check failed".into());
     }
     if flg & 0x20 != 0 {
@@ -613,7 +613,7 @@ mod tests {
 
     fn unhex(s: &str) -> Vec<u8> {
         let s: String = s.chars().filter(|c| !c.is_whitespace()).collect();
-        assert_eq!(s.len() % 2, 0);
+        assert!(s.len().is_multiple_of(2));
         (0..s.len())
             .step_by(2)
             .map(|i| u8::from_str_radix(&s[i..i + 2], 16).expect("hex pair"))
@@ -940,7 +940,7 @@ mod tests {
         }
         let mut mixed = Vec::new();
         for i in 0..2_000usize {
-            if i % 3 == 0 {
+            if i.is_multiple_of(3) {
                 mixed.extend_from_slice(&rand_bytes[i * 17..i * 17 + 64]);
             } else {
                 mixed.extend_from_slice(&[b'x'; 258]);
