@@ -53,7 +53,7 @@ Touch-first, non-cheat schematic build planner (EN/AR): import .litematic, .sche
 | --- | --- |
 | **Status** | 🧪 Experimental |
 | **Tags** | `utility`, `building`, `schematics`, `touch`, `bilingual` |
-| **Package** | [`dist/schem_planner.smod`](dist/schem_planner.smod) (135,956 bytes) |
+| **Package** | [`dist/schem_planner.smod`](dist/schem_planner.smod) (136,108 bytes) |
 | **Direct download** | [⬇️ `schem_planner.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
-| **SHA-256** | `076b3395f34fd0291f0e9f66058ad67c7eb73fc104805c84d318d743ff3e59ca` |
+| **SHA-256** | `01b0e192a5aa3ad4f1a8089061e4c670b9ccfcdde8840aafc13ab5b779535b4c` |
 | **Guide & source** | [`mods/schem_planner/README.md`](mods/schem_planner/README.md) · [`mods/schem_planner/`](mods/schem_planner/) |

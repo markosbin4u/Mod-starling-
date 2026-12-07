@@ -848,6 +848,8 @@ class NativeSdkCheckTests(unittest.TestCase):
         self.assertIn("player\n        .dimension(read_host)", session_src)
         self.assertIn("HostBlockStates", session_src, "&dyn Host::block_states() needs HostBlockStates in scope")
         self.assertIn("FnOnce(&mut Session, &dyn Host)", commands)
+        self.assertIn("i64::from(y)\n            .saturating_add(dy)", commands)
+        self.assertNotIn("(i64::from(y) + dy)", commands, "i64 addition can overflow before clamp")
         self.assertIn("let capped = Cell::new(false);", session_src, "dual for_each_block closures share Cell<bool>")
         self.assertNotIn("let mut capped = false;", session_src)
         self.assertNotIn("update_hud(host, player, uuid,", commands)

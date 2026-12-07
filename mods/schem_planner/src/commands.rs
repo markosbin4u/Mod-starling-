@@ -940,8 +940,12 @@ fn set_origin_and_layers(session: &mut Session, host: &dyn Host, prefs: Prefs, n
 }
 
 pub fn shift_mode_clamped(mode: LayerMode, dy: i64) -> LayerMode {
+    // `i64::from(y) + dy` can itself overflow i64 for extreme `dy`; saturate in i64 first, then
+    // clamp monotonically to i32 (monotonic clamping preserves `a <= b` for `Range`).
     let add = |y: i32| -> i32 {
-        (i64::from(y) + dy).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+        i64::from(y)
+            .saturating_add(dy)
+            .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
     };
     match mode {
         LayerMode::All => LayerMode::All,
@@ -1626,6 +1630,26 @@ mod tests {
         assert_eq!(
             shift_mode_clamped(LayerMode::Single(i32::MAX), i64::MAX),
             LayerMode::Single(i32::MAX)
+        );
+        assert_eq!(
+            shift_mode_clamped(LayerMode::Single(i32::MIN), i64::MIN),
+            LayerMode::Single(i32::MIN)
+        );
+        assert_eq!(
+            shift_mode_clamped(LayerMode::Above(i32::MAX), i64::MAX),
+            LayerMode::Above(i32::MAX)
+        );
+        assert_eq!(
+            shift_mode_clamped(LayerMode::Below(i32::MIN), i64::MIN),
+            LayerMode::Below(i32::MIN)
+        );
+        assert_eq!(
+            shift_mode_clamped(LayerMode::Range(-5, 5), i64::MAX),
+            LayerMode::Range(i32::MAX, i32::MAX)
+        );
+        assert_eq!(
+            shift_mode_clamped(LayerMode::Range(i32::MIN, i32::MAX), i64::MIN),
+            LayerMode::Range(i32::MIN, i32::MIN)
         );
         assert_eq!(
             shift_mode_clamped(LayerMode::All, -999),
