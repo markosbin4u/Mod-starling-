@@ -644,7 +644,12 @@ pub fn check_file_query(q: &str) -> Result<(), String> {
 pub fn export_stem(name: &str) -> String {
     let base = name
         .rsplit_once('.')
-        .filter(|(head, ext)| !head.is_empty() && crate::formats::EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
+        .filter(|(head, ext)| {
+            !head.is_empty()
+                && crate::formats::EXTENSIONS
+                    .iter()
+                    .any(|known| known.trim_start_matches('.').eq_ignore_ascii_case(ext))
+        })
         .map_or(name, |(head, _)| head);
     let mut out = String::new();
     let mut sep = false;
@@ -1258,7 +1263,11 @@ mod tests {
         assert_eq!(plan.all(), &truth);
         let got_y: BTreeMap<i32, u64> = plan.layers().map(|l| (l.y, l.totals.blocks)).collect();
         assert_eq!(got_y, by_y);
-        assert_eq!(truth.blocks, 3, "later non-air region wins overlap; far region counted once");
+        // (0,0,0) keeps r0's stone (later air does not erase), (1,0,0) is r1's dirt,
+        // (2,0,0) is r1's stone, and the far region contributes one dirt block.
+        assert_eq!(truth.blocks, 4, "later non-air wins overlap; earlier block survives air; far counted once");
+        assert_eq!(truth.items.get("minecraft:stone"), Some(&2));
+        assert_eq!(truth.items.get("minecraft:dirt"), Some(&2));
     }
 
     #[test]
@@ -1268,6 +1277,8 @@ mod tests {
         }
         assert!(check_file_query("mansin medieval (v2).litematic").is_ok());
         assert_eq!(export_stem("mansin medieval (v2).litematic"), "mansin_medieval_v2");
+        assert_eq!(export_stem("Castle.SCHEM"), "Castle");
+        assert_eq!(export_stem("notes.v2.txt"), "notes_v2_txt");
         assert_eq!(export_stem(".../.."), "plan");
         assert_eq!(export_stem(&"a".repeat(90)), "a".repeat(48));
         assert_eq!(quote_arg("my \"big\" \\ house.litematic"), "\"my \\\"big\\\" \\\\ house.litematic\"");

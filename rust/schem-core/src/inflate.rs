@@ -230,7 +230,9 @@ impl Huffman {
         }
         if self.fast_bits > 0 {
             let (idx, have) = bits.peek_fast();
-            let entry = self.fast[idx];
+            // `peek_fast` returns FAST_BITS look-ahead bits, while short dynamic trees
+            // allocate only `1 << fast_bits` slots (replicated every `1 << code_len`).
+            let entry = self.fast[idx & (self.fast.len() - 1)];
             if entry != 0 {
                 let len = u32::from(entry >> 12);
                 if len <= have {
