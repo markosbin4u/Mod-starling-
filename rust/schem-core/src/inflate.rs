@@ -805,9 +805,11 @@ mod tests {
         fdict[1] += (31 - rem as u8) % 31;
         assert!(unzlib(&fdict, 1 << 20).unwrap_err().contains("dictionaries"));
         assert!(inflate_raw(&[0x07], 64).unwrap_err().contains("reserved block type"));
-        let mut bits = Bits::new(&[0xff; 4]);
+        let mut bits = Bits::new(&[0xff; 2]);
         assert_eq!(bits.read(8).unwrap(), 0xff);
-        assert!(bits.read(16).is_err());
+        assert!(bits.read(9).is_err());
+        assert_eq!(bits.read(8).unwrap(), 0xff);
+        assert!(bits.read(1).is_err());
     }
 
     #[test]

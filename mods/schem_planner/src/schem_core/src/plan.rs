@@ -1288,11 +1288,13 @@ mod tests {
             LayerMode::Single(-64),
             LayerMode::Above(70),
             LayerMode::Below(i32::MIN),
-            LayerMode::Range(9, 3),
+            LayerMode::Range(3, 9),
         ] {
             let t = layer_token(m);
             assert_eq!(parse_layer_token(&t).unwrap(), m);
         }
+        assert_eq!(layer_token(LayerMode::Range(9, 3)), "range:3:9");
+        assert_eq!(parse_layer_token("range:9:3").unwrap(), LayerMode::Range(3, 9));
         assert!(parse_layer_token("single:70:extra").is_err());
         assert!(parse_layer_token("range:1").is_err());
         assert_eq!(layer_from_kind(1, 64, 4), LayerMode::Single(64));
