@@ -129,7 +129,8 @@ fn every_legacy_table_row_parses() {
         let mut fields = line.split('\t');
         let id: u32 = fields.next().unwrap().parse().expect("numeric packed id");
         let name = fields.next().unwrap();
-        assert!(name.starts_with("minecraft:"), "namespaced name in {line:?}");
+        // `%%FILTER_ME%%` is the legacy skull sentinel resolved from `SkullType` / `Rot`.
+        assert!(name.starts_with("minecraft:") || name == "%%FILTER_ME%%", "namespaced name in {line:?}");
         assert!(id <= (4095 << 4) | 15);
         rows += 1;
     }
