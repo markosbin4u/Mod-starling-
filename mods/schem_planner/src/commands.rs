@@ -1,6 +1,6 @@
 //! `/schem` command tree: permission-0, personal per player, touch-first clickable output.
 //! Every usage only reads files, registries, inventory and loaded blocks — never world writes,
-//! never `/setblock` or `/give`, never an auto-printer.
+//! never `/setblock` or `/give`, no automated block placement in public builds.
 
 use std::fs;
 use std::sync::Arc;

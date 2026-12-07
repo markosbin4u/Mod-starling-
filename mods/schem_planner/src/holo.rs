@@ -166,7 +166,12 @@ impl HoloHub {
         if self.send(host, player, &msg) {
             let mut store = Store::lock(&shared.store);
             if let Some(session) = store.sessions.get_mut(&player.uuid()) {
-                session.last_holo_sig = Some(holo_sig(&msg));
+                // `None` marks "client has no active hologram" so a disabled mod does not
+                // re-send `cleared` every 4 ticks; re-enabling sees `None != active_sig`.
+                session.last_holo_sig = None;
+                session.holo_full = false;
+                session.holo_dirty.clear();
+                session.holo_chunks.clear();
                 session.last_holo_flush_tick = now;
             }
         }
@@ -1399,21 +1404,22 @@ pub fn placed_style_label(style: PlacedStyle) -> Text {
 
 /// One-line legend matching Litematica's five verifier colors.
 pub fn legend_line() -> Text {
+    let c = crate::holo_core::HoloColors::default();
+    let chips = [
+        (tr0("msg.holo_leg_missing", "[Missing]"), c.missing),
+        (tr0("msg.holo_leg_wrong_block", "[Wrong block]"), c.wrong_block),
+        (tr0("msg.holo_leg_wrong_state", "[Wrong state]"), c.wrong_state),
+        (tr0("msg.holo_leg_extra", "[Extra]"), c.extra),
+        (tr0("msg.holo_leg_placed", "[Placed]"), c.placed),
+    ];
     let mut out = tr0("msg.holo_legend", "Colors:");
-    let item = |mut t: Text, hex: u32| {
+    for (mut t, hex) in chips {
         t.style.color = Some(format!("#{:06X}", hex & 0x00FF_FFFF));
         out = out.append(s(" ")).append(t);
-    };
-    let c = crate::holo_core::HoloColors::default();
-    item(tr0("msg.holo_leg_missing", "[Missing]"), c.missing);
-    item(tr0("msg.holo_leg_wrong_block", "[Wrong block]"), c.wrong_block);
-    item(tr0("msg.holo_leg_wrong_state", "[Wrong state]"), c.wrong_state);
-    item(tr0("msg.holo_leg_extra", "[Extra]"), c.extra);
-    item(tr0("msg.holo_leg_placed", "[Placed]"), c.placed);
+    }
     out
 }
 
-/// Compact status summary appended to `/schem` (`info_lines`).
 pub fn info_summary(session: &Session, prefs: Prefs) -> Text {
     let mut text = format!(
         "mode={} placed={} box={} alpha={}% r={}",

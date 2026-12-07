@@ -640,7 +640,7 @@ impl Session {
             Mirror::LeftRight => 1,
             Mirror::FrontBack => 2,
         };
-        let msg = HoloSync {
+        HoloSync {
             active: true,
             file_name: p.file_name.clone(),
             dimension: self.dimension.clone(),
@@ -665,8 +665,7 @@ impl Session {
             full: self.holo_full,
             dirty: self.holo_dirty.clone(),
             chunks: self.holo_chunks.clone(),
-        };
-        msg
+        }
     }
 
     pub fn scope(&self) -> schem_core::plan::Scope {
