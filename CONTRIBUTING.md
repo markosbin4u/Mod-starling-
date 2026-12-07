@@ -1,26 +1,39 @@
-# المساهمة | Contributing
+# Contributing
 
-أهلاً بك في ورشة مودات **Starling Preview**! المساهمات بالعربية أو الإنجليزية مرحّب بها.
+Thanks for helping improve **Starling Mods**! Issues, ideas, translations, docs fixes, and new mods are welcome.
 
-- **اقتراح مود:** افتح **[Mod idea / فكرة مود](../../issues/new?template=mod_idea.yml)** واشرح كيف سيستخدمه اللاعب باللمس.
-- **بلاغ خطأ:** افتح **[Bug report / بلاغ مشكلة](../../issues/new?template=bug_report.yml)** مع نسخة Starling Preview، موديل الهاتف، وإصدار المود.
-- **إضافة أو تحديث مود:** اتبع دليل **[`docs/ADD_MOD.md`](docs/ADD_MOD.md)** ومرجع **[`docs/ENGINE_NOTES.md`](docs/ENGINE_NOTES.md)**.
+## Ways to contribute
 
-## قبل فتح Pull Request
+- 🐛 **Report a bug:** use the **[Bug report](https://github.com/markosbin4u/Mod-starling-/issues/new?template=bug_report.yml)** form with your Starling build, phone / Android / ABI, mod version, single-player vs. server context, and diagnostics text (never include account tokens).
+- 💡 **Suggest a mod:** use **[Mod idea](https://github.com/markosbin4u/Mod-starling-/issues/new?template=mod_idea.yml)** and describe the touch-control workflow and balance cost.
+- 🛠️ **Add or update a mod / tool:** follow **[docs/ADD_MOD.md](docs/ADD_MOD.md)** and **[docs/ENGINE_NOTES.md](docs/ENGINE_NOTES.md)**.
 
-يتطلب الفحص **Python 3.11+** فقط (بدون أي حزم خارجية):
+## Ground rules
+
+- Target **Starling Preview / Sunrise** (`.smod`, pinned in [`starling.json`](starling.json)), not stable Horizon `.hmod`.
+- No client cheats, anti-cheat bypasses, or deceptive descriptions; state gameplay balance changes plainly.
+- Original code and art only, or properly attributed material under a compatible license. Never commit Minecraft game assets or prebuilt `.so` / `.jar` / `.class` / `target/` / `.sunrise/` files.
+- Keep public docs in clear English; keep in-game `en_us.json` and `ar_sa.json` key sets identical when `require_bilingual` is enabled.
+
+## Before opening a pull request
+
+Requires **Python 3.11+** only:
 
 ```bash
 python3 tools/test_tooling.py
-python3 tools/smod.py check --all
+python3 tools/smod.py check --all --strict-pin
 python3 tools/smod.py build --all
-python3 tools/smod.py catalog --check   # أو شغّل catalog بدون --check ثم أضف الملفات
+python3 tools/smod.py catalog
+python3 tools/smod.py catalog --check
 ```
 
-- عند تعديل مود منشور، ارفع `version` في `mods/<id>/sunrise-mod.toml` وفق SemVer.
-- أبقِ الترجمتين `en_us.json` و`ar_sa.json` متطابقتين في المفاتيح.
-- لا ترفع `.so` أو `.jar` أو `target/` أو `.sunrise/` إلى Git.
-- للمودات البرمجية (Native): شغّل `cargo test && cargo sunrise-mod check` على الكمبيوتر إن توفّر Rust 1.95+، وجرّب **Compile** ثم اللعب على الهاتف قبل تغيير `status` إلى `"tested"`.
-- احترم رخص أي مود مرجعي وانسب العمل لأصحابه.
+Additionally:
 
-بإرسال مساهمتك فأنت توافق على نشرها تحت رخصة **[MIT](LICENSE)**.
+- Bump `version` in `mods/<id>/sunrise-mod.toml` (SemVer) for player-facing mod changes and record them in [`CHANGELOG.md`](CHANGELOG.md).
+- For **native** mods, run `cd mods/<id> && cargo test && cargo sunrise-mod check && cargo sunrise-mod build` when Rust 1.95+ and `cargo sunrise-mod` are available.
+- Only mark a mod `"tested"` in `mod.json` after on-device verification (Compile v2 + gameplay for native; gameplay for content), and record the build/device in `tested_on`.
+- Make sure `git status` is clean after `build` + `catalog` — CI rejects stale packages or generated catalog files.
+
+## License
+
+By submitting a contribution, you agree to license it under the repository's **[MIT License](LICENSE)**.

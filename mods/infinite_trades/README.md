@@ -1,58 +1,79 @@
-# Infinite Villager Trades (`infinite_trades`)
+<div align="center">
+  <img src="icon.png" width="96" height="96" alt="Infinite Villager Trades icon">
 
-مود **Native** خفيف لـ **Starling Preview** يجعل المقايضة مع القرويين والتاجر المتجول **بلا حدود وبدون انتظار إعادة التعبئة**، مع الحفاظ على خصومات بطل القرية وعلاج القروي الزومبي.
+  # Infinite Villager Trades
 
-> **⬇️ التحميل:** [`dist/infinite_trades.smod`](../../dist/infinite_trades.smod) · **النوع:** Native (Compile v2) · **الهدف:** Starling Preview 8 (`26.3`) · **الحالة:** ✅ مُجرّب على أندرويد ARM64.
+  Unlimited villager &amp; wandering trader trading for **Starling Preview** — without removing vanilla discounts, XP, or base prices.
+
+  `infinite_trades` · `v0.1.0` · ⚙️ **Native** (`mod_api::Hooks`) · `side = "both"` · ✅ **Tested on Android ARM64**
+
+  **[⬇️ Download `.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/arena/7fbc5fa3-mod-starling/dist/infinite_trades.smod)** · [Repo package](../../dist/infinite_trades.smod) · [Catalog entry](../../MODS.md) · [MIT](../../LICENSE)
+
+</div>
 
 ---
 
-## ✨ المميزات | Features
+## Features
 
-- **مقايضة لا نهائية / Never out of stock:** يُصفَّر عداد الاستخدام `uses` بعد كل صفقة، بما في ذلك كل تكرار داخل نقرة أخذ الحزمة الكاملة (Shift-click / throw-all).
-- **لا غلاء مع تكرار الطلب / No demand markup:** يُصفَّر `demand` فلا يرتفع السعر عند تكرار الصفقة، بينما تبقى خصومات `special_price_diff` (بطل القرية وعلاج الزومبي) كما هي.
-- **فتح الصفقات المقفلة مسبقاً / Restock on click:** الضغط باليد اليمنى على القروي يعيد تعبئة عروضه المقفلة قبل فتح نافذة التداول — يشمل العروض التي نفدت قبل تثبيت المود.
-- **التاجر المتجول / Wandering Trader:** مدعوم اختيارياً.
-- **بدون عبء لكل إطار أو Tick:** لا يستخدم أي خطاف `tick` أو `frame`؛ يعمل فقط عند التفاعل مع التاجر أو إتمام المقايضة، ويحترم إيقاف المود من قائمة المودات فوراً عبر `host.on("infinite_trades")`.
+- **Never out of stock:** resets `offer.uses = 0` after every completed take — including each iteration of a multi-take click (Shift-click / take-all) — and repairs `max_uses < 1`.
+- **No demand price hikes:** resets `offer.demand = 0` so repeating a trade never inflates its cost, while **Hero of the Village** and **zombie-curing** discounts (`special_price_diff`), `price_multiplier`, `xp`, and `reward_exp` stay untouched.
+- **Instant restock on interact:** right-clicking a merchant with your main hand restocks offers that were already locked before you installed the mod, then lets the normal trading screen open.
+- **Wandering Trader support:** applies the same rules to wandering traders (toggleable).
+- **Live config in English &amp; Arabic:** four toggles under **Options > Mods > Infinite Villager Trades > Config** (`en_us` + `ar_sa`), read live without recompiling.
+- **Phone-friendly by design:** no `tick` or `frame` hooks, no mixins, `#![forbid(unsafe_code)]`, and every hook checks `host.on("infinite_trades")` so disabling the mod takes effect immediately.
 
-## 📱 التثبيت على الهاتف | Install on Android
+> **Balance note:** this is a world-side trading QoL/tweak mod for your own worlds and LAN sessions. It intentionally removes villager restock waits and demand markup; it is not a client cheat or PvP utility.
 
-1. حمّل **`infinite_trades.smod`** وافتحه من التنزيلات أو مدير الملفات باختيار **Open with → Starling Preview**.
-2. افتح عالماً واذهب إلى **Options > Mods** وتأكد أن **Infinite Villager Trades** مفعّل.
-3. اضغط **Compile** في أعلى صفحة المودات وانتظر اكتمال البناء (يتطلب إنترنت وهاتف **ARM64**؛ إن كان الخادم مشغولاً جرّب **Use GitHub (slower)**).
-4. **أعد تشغيل اللعبة** لتحميل `libinfinite_trades.so`.
-5. بعد أي تحديث لتطبيق Starling Preview، اضغط **Compile** مرة أخرى ثم أعد التشغيل.
+## Install on Android
 
-> هذا المود لنسخ **Starling Preview** المبنية على Sunrise (`.smod`)، وليس للنسخة المستقرة `0.9.0` المبنية على Horizon (`.hmod`).
+**Requirements:** Starling **Preview** (Sunrise `.smod` builds — developed and verified on **Preview 8**, `preview-2026.12.05`, Minecraft Java **26.3**), Android **ARM64 (64-bit)**, and an internet connection for the first compile.
 
-## ⚙️ الإعدادات | Settings
+1. Download **`infinite_trades.smod`** from the link above.
+2. Open it from **Downloads** or your file manager and choose **Open with → Starling Preview**. Starling imports it as a native mod (`sunrise-native-mods/`).
+3. Enter a world and open **Options > Mods**. Make sure **Infinite Villager Trades** is enabled.
+4. Tap **Compile** at the top of the Mods screen and wait for `libinfinite_trades.so` to build (if the build server is busy, retry shortly or use **Use GitHub (slower)**).
+5. **Restart the game**, then right-click any villager and trade freely.
 
-من **Options > Mods > Infinite Villager Trades > Config** (تترجم تلقائياً للعربية `ar_sa` أو الإنجليزية `en_us`):
+**After updating Starling Preview:** open **Options > Mods → Compile** again, then restart — each APK build compiles against its own exact Sunrise revision.
 
-| المفتاح | الافتراضي | الوظيفة |
+## Settings
+
+All four settings default to **enabled** and can be changed live in **Options > Mods > Infinite Villager Trades > Config**:
+
+| Setting key | Default | What it controls |
 | --- | :---: | --- |
-| `infinite_uses` | ✅ | منع نفاد الصفقات بإعادة `uses = 0` بعد كل مقايضة (وإصلاح `max_uses < 1`) |
-| `no_demand_markup` | ✅ | تصفير `demand` لمنع غلاء التكرار مع حفظ الخصومات |
-| `unlock_on_interact` | ✅ | إعادة تعبئة كل العروض المقفلة عند الضغط باليد الرئيسية على التاجر |
-| `wandering_trader` | ✅ | تطبيق القواعد نفسها على التاجر المتجول |
+| `infinite_uses` | `true` | Reset `uses` to `0` after each take and keep `max_uses >= 1` |
+| `no_demand_markup` | `true` | Zero `demand` after trading while preserving `special_price_diff` discounts |
+| `unlock_on_interact` | `true` | Restock locked offers when interacting with a merchant (main hand) |
+| `wandering_trader` | `true` | Apply the same rules to the Wandering Trader |
 
-## 🛠️ الفحص والبناء من جذر المستودع | Check & build
+## How it works
+
+The mod uses only plain `mod_api::Hooks`, so Starling's **Compile v2** builds it as a standalone per-mod `dylib`:
+
+- **`register`:** stores four `SettingKey`s in `OnceLock`s and groups them under one localized category with tooltips.
+- **`trade_with_villager(&mut dyn ServerHost, ...)`:** runs after each take from a merchant offer and tunes the live offer snapshot before the next iteration of the same click. Pure decision logic lives in `Stock`, `Rules`, and `tune_after_trade`, covered by unit tests.
+- **`entity_interact` (`HostSide::Server`, `Hand::Main`):** reads offers through `host.merchant(...)`, writes only offers whose stock/demand changed via `merchant.set_offer(...)`, and returns `None` so vanilla interaction continues normally.
+
+Deliberately **not** setting `max_uses = i32::MAX`: vanilla `update_demand()` derives price changes from `max_uses`, which would collapse prices to `1`. Resetting `uses`/`demand` keeps vanilla base pricing intact.
+
+## Build, check & test
+
+From the **repository root** (Python 3.11+, standard library only):
 
 ```bash
-# بدون Rust: فحص الحزمة والترجمتين والأيقونة والمراجع ثم تعبئة dist/infinite_trades.smod
 python3 tools/smod.py check infinite_trades
-python3 tools/smod.py build infinite_trades
+python3 tools/smod.py build infinite_trades   # writes dist/infinite_trades.smod deterministically
+python3 tools/smod.py icon infinite_trades    # regenerates icon.png from mod.json
+```
 
-# اختبار المنطق والفحص الرسمي على كمبيوتر يحتوي Rust 1.95+ و cargo-sunrise-mod
+On a PC with **Rust 1.95+** and [`cargo sunrise-mod`](https://github.com/starling-client/starling/blob/preview-2026.12.05/docs/modding/src/start/install-tool.md):
+
+```bash
 cd mods/infinite_trades
 cargo test
 cargo sunrise-mod check
 cargo sunrise-mod build
 ```
 
-## 🔧 الخطافات المستخدمة | Hooks used
-
-- `register`: تسجيل مفاتيح الإعدادات الأربعة (`OnceLock<SettingKey>`) ضمن فئة واحدة مع تلميحات مترجمة.
-- `trade_with_villager` (`&mut dyn ServerHost`): يعدّل لقطة العرض بعد كل عملية أخذ (`event.offer.uses` / `demand`)، وتلتزم اللعبة التعديل قبل التكرار التالي لنفس النقرة.
-- `entity_interact` (`HostSide::Server`، `Hand::Main`): يقرأ العروض عبر `host.merchant(...)` ويكتب العروض المقفلة فقط عبر `merchant.set_offer(...)` ثم يعيد `None` ليكمل التفاعل الطبيعي وفتح النافذة.
-
-الرخصة: [MIT](../../LICENSE).
+Package size and SHA-256 for the current build are recorded in [`dist/mods.json`](../../dist/mods.json).

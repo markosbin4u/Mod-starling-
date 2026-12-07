@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Optional maintainer script: render docs/assets/banner.png (1200x360).
+"""Optional maintainer script: render repo brand images.
 
-Only this cosmetic banner script needs Pillow (`pip install Pillow`); every
-mod-facing command in `tools/smod.py` uses Python's standard library alone.
-Arabic text stays in README.md so the banner needs no complex text shaping.
+Outputs:
+  docs/assets/banner.png          1200x360  — top of README.md
+  docs/assets/social-preview.png  1200x630  — GitHub Settings > Social preview
+
+Only this cosmetic script uses Pillow (`pip install Pillow`); all mod tooling in
+`tools/smod.py` is Python standard library only.
 """
 
 from pathlib import Path
@@ -12,12 +15,18 @@ import math
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "docs" / "assets" / "banner.png"
-W, H = 1200, 360
+ASSETS = ROOT / "docs" / "assets"
 
 FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 FONT_REG = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 FONT_MONO = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"
+
+MINT = (230, 250, 237)
+SOFT = (152, 207, 173)
+MUTED = (112, 163, 131)
+EMERALD = (78, 228, 130)
+AMETHYST = (190, 156, 248)
+GOLD = (246, 208, 100)
 
 
 def font(path: str, size: int) -> ImageFont.FreeTypeFont:
@@ -28,6 +37,34 @@ def lerp(a: tuple[int, int, int], b: tuple[int, int, int], t: float) -> tuple[in
     return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
 
 
+def backdrop(w: int, h: int) -> Image.Image:
+    top_c, bot_c = (10, 19, 14), (17, 32, 24)
+    img = Image.new("RGB", (w, h))
+    px = img.load()
+    for y in range(h):
+        for x in range(w):
+            t = 0.65 * (y / h) + 0.35 * (x / w)
+            base = lerp(top_c, bot_c, t)
+            d1 = math.hypot(x - 118, y - h * 0.48) / (h * 0.85)
+            d2 = math.hypot(x - (w - 120), y - h * 0.22) / (h * 1.05)
+            glow = max(0.0, 1.0 - d1) ** 2 * 0.55 + max(0.0, 1.0 - d2) ** 2 * 0.28
+            px[x, y] = (
+                min(255, int(base[0] + 18 * glow)),
+                min(255, int(base[1] + 95 * glow)),
+                min(255, int(base[2] + 46 * glow)),
+            )
+    return img
+
+
+def add_grid(img: Image.Image, x0: int) -> None:
+    draw = ImageDraw.Draw(img)
+    w, h = img.size
+    for gx in range(x0, w, 24):
+        draw.line([(gx, 0), (gx, h)], fill=(20, 37, 28), width=1)
+    for gy in range(0, h, 24):
+        draw.line([(x0, gy), (w, gy)], fill=(20, 37, 28), width=1)
+
+
 def iso_cube(draw: ImageDraw.ImageDraw, cx: float, cy: float, s: float, top, left, right) -> None:
     h = s * math.sqrt(3) / 2
     draw.polygon([(cx, cy - s), (cx + h, cy - s / 2), (cx, cy), (cx - h, cy - s / 2)], fill=top)
@@ -35,97 +72,138 @@ def iso_cube(draw: ImageDraw.ImageDraw, cx: float, cy: float, s: float, top, lef
     draw.polygon([(cx + h, cy - s / 2), (cx, cy), (cx, cy + s), (cx + h, cy + s / 2)], fill=right)
 
 
-def pill(draw: ImageDraw.ImageDraw, x: int, y: int, text: str, fnt, fg, border, fill) -> int:
+def paste_emblem(img: Image.Image, cx: int, cy: int, size: int) -> None:
+    icon_path = ROOT / "mods" / "infinite_trades" / "icon.png"
+    if not icon_path.is_file():
+        return
+    icon = Image.open(icon_path).convert("RGBA").resize((size, size), Image.Resampling.NEAREST)
+    pad = int(size * 0.07)
+    halo = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    hd = ImageDraw.Draw(halo)
+    x0, y0 = cx - size // 2 - pad, cy - size // 2 - pad
+    hd.rounded_rectangle([x0, y0, x0 + size + pad * 2, y0 + size + pad * 2], radius=size // 4, fill=(50, 220, 115, 68))
+    halo = halo.filter(ImageFilter.GaussianBlur(max(8, size // 10)))
+    out = Image.alpha_composite(img.convert("RGBA"), halo)
+    out.alpha_composite(icon, (cx - size // 2, cy - size // 2))
+    img.paste(out.convert("RGB"))
+
+
+def pill(draw: ImageDraw.ImageDraw, x: int, y: int, text: str, fnt, fg) -> int:
     pad_x, pad_y = 13, 7
     box = draw.textbbox((0, 0), text, font=fnt)
     tw, th = box[2] - box[0], box[3] - box[1]
     w, h = tw + pad_x * 2, th + pad_y * 2
-    draw.rounded_rectangle([x, y, x + w, y + h], radius=h // 2, fill=fill, outline=border, width=1)
+    border = tuple(int(c * 0.55) for c in fg)
+    draw.rounded_rectangle([x, y, x + w, y + h], radius=h // 2, fill=(18, 35, 26), outline=border, width=1)
     draw.text((x + pad_x, y + pad_y - box[1]), text, font=fnt, fill=fg)
     return x + w
 
 
-def main() -> None:
-    top_c, bot_c = (11, 20, 15), (18, 33, 25)
-    img = Image.new("RGB", (W, H))
-    px = img.load()
-    for y in range(H):
-        for x in range(W):
-            t = 0.65 * (y / H) + 0.35 * (x / W)
-            base = lerp(top_c, bot_c, t)
-            # Soft emerald light behind the emblem and cubes.
-            d1 = math.hypot(x - 130, y - 175) / 240.0
-            d2 = math.hypot(x - 1060, y - 90) / 320.0
-            glow = max(0.0, 1.0 - d1) ** 2 * 0.55 + max(0.0, 1.0 - d2) ** 2 * 0.25
-            px[x, y] = (
-                min(255, int(base[0] + 18 * glow)),
-                min(255, int(base[1] + 95 * glow)),
-                min(255, int(base[2] + 46 * glow)),
-            )
+def title(draw: ImageDraw.ImageDraw, x: int, y: int, size: int) -> None:
+    f = font(FONT_BOLD, size)
+    draw.text((x, y), "STARLING", font=f, fill=MINT)
+    off = draw.textlength("STARLING ", font=f)
+    draw.text((x + off, y), "MODS", font=f, fill=EMERALD)
 
+
+def render_banner() -> Path:
+    w, h = 1200, 360
+    img = backdrop(w, h)
+    add_grid(img, 620)
+    paste_emblem(img, 128, 180, 176)
     draw = ImageDraw.Draw(img)
-    # Subtle 24px crafting-grid texture on the right half.
-    for gx in range(600, W, 24):
-        draw.line([(gx, 0), (gx, H)], fill=(21, 38, 29), width=1)
-    for gy in range(0, H, 24):
-        draw.line([(600, gy), (W, gy)], fill=(21, 38, 29), width=1)
 
-    # Pixel-art infinity emblem from mods/infinite_trades/icon.png, upscaled 1.35x with a soft halo.
-    icon_path = ROOT / "mods" / "infinite_trades" / "icon.png"
-    if icon_path.is_file():
-        icon = Image.open(icon_path).convert("RGBA")
-        big = icon.resize((176, 176), Image.Resampling.NEAREST)
-        halo = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        hd = ImageDraw.Draw(halo)
-        hd.rounded_rectangle([36, 86, 224, 274], radius=38, fill=(50, 220, 115, 70))
-        halo = halo.filter(ImageFilter.GaussianBlur(18))
-        img = Image.alpha_composite(img.convert("RGBA"), halo)
-        img.alpha_composite(big, (42, 92))
-        draw = ImageDraw.Draw(img)
+    iso_cube(draw, 1045, 118, 56, (126, 247, 168), (31, 156, 78), (21, 112, 56))
+    iso_cube(draw, 1120, 206, 40, (218, 186, 255), (128, 76, 196), (92, 52, 150))
+    iso_cube(draw, 978, 236, 34, (252, 226, 128), (190, 140, 38), (142, 102, 24))
 
-    # Isometric gem cubes on the right: a growing mod collection.
-    iso_cube(draw, 1035, 122, 56, (126, 247, 168), (31, 156, 78), (21, 112, 56))
-    iso_cube(draw, 1112, 205, 40, (214, 178, 252), (128, 76, 196), (92, 52, 150))
-    iso_cube(draw, 975, 232, 34, (250, 222, 120), (190, 140, 38), (142, 102, 24))
-
-    mint = (228, 250, 236)
-    soft = (150, 206, 172)
-    emerald = (78, 228, 130)
-    x = 252
-    draw.text((x, 64), "STARLING", font=font(FONT_BOLD, 62), fill=mint)
-    w_star = draw.textlength("STARLING ", font=font(FONT_BOLD, 62))
-    draw.text((x + w_star, 64), "MODS", font=font(FONT_BOLD, 62), fill=emerald)
-
+    x = 246
+    title(draw, x, 56, 62)
+    draw.text((x + 2, 134), "Open-source .smod mods for Starling Preview", font=font(FONT_BOLD, 23), fill=MINT)
     draw.text(
-        (x + 2, 140),
-        "Minecraft: Java Edition 26.3  ·  Android  ·  Starling Preview / Sunrise",
-        font=font(FONT_REG, 21),
-        fill=soft,
-    )
-    draw.text(
-        (x + 2, 176),
-        "Bilingual mod workshop: Infinite Villager Trades & upcoming .smod mods",
+        (x + 2, 170),
+        "Minecraft: Java Edition 26.3 on Android  ·  Native hooks & content packs",
         font=font(FONT_REG, 19),
-        fill=(116, 165, 134),
+        fill=SOFT,
     )
 
-    px_x = x + 2
-    f_pill = font(FONT_MONO, 15)
-    for label, accent in (
-        (".smod packages", emerald),
-        ("Native + Content", (178, 145, 245)),
-        ("AR / EN", (245, 205, 96)),
-        ("MIT License", soft),
+    px = x + 2
+    f_pill = font(FONT_MONO, 14)
+    for label, color in (
+        ("Preview 8 / API 0.2", EMERALD),
+        ("Zero-dep CLI", AMETHYST),
+        ("CI-verified", GOLD),
+        ("MIT", SOFT),
     ):
-        fill = (19, 36, 27)
-        border = tuple(int(c * 0.55) for c in accent)
-        px_x = pill(draw, px_x, 232, label, f_pill, accent, border, fill) + 10
+        px = pill(draw, px, 226, label, f_pill, color) + 10
 
-    # Bottom hairline accent.
-    draw.rectangle([0, H - 3, W, H], fill=(34, 120, 66))
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    img.convert("RGB").save(OUT, format="PNG", optimize=True)
-    print(f"wrote {OUT} ({W}x{H}, {OUT.stat().st_size:,} bytes)")
+    draw.rectangle([0, h - 3, w, h], fill=(34, 120, 66))
+    out = ASSETS / "banner.png"
+    img.save(out, format="PNG", optimize=True)
+    return out
+
+
+def render_social() -> Path:
+    w, h = 1200, 630
+    img = backdrop(w, h)
+    add_grid(img, 720)
+    paste_emblem(img, 126, 204, 176)
+    draw = ImageDraw.Draw(img)
+
+    iso_cube(draw, 1062, 132, 62, (126, 247, 168), (31, 156, 78), (21, 112, 56))
+    iso_cube(draw, 1132, 238, 44, (218, 186, 255), (128, 76, 196), (92, 52, 150))
+    iso_cube(draw, 986, 252, 38, (252, 226, 128), (190, 140, 38), (142, 102, 24))
+
+    x = 252
+    title(draw, x, 76, 68)
+    draw.text((x + 2, 164), "Open-source .smod mods for Starling Preview", font=font(FONT_BOLD, 25), fill=MINT)
+    draw.text(
+        (x + 2, 206),
+        "Minecraft: Java Edition 26.3 on Android · Native + Content · MIT",
+        font=font(FONT_REG, 20),
+        fill=SOFT,
+    )
+
+    # Featured mod card.
+    card = [64, 312, 1136, 540]
+    draw.rounded_rectangle(card, radius=22, fill=(14, 28, 20), outline=(38, 78, 52), width=2)
+    draw.text((92, 334), "FEATURED MOD", font=font(FONT_MONO, 15), fill=EMERALD)
+    draw.text((92, 364), "Infinite Villager Trades  v0.1.0", font=font(FONT_BOLD, 30), fill=MINT)
+    draw.text(
+        (92, 412),
+        "Unlimited villager & wandering trader trades · no demand price hikes",
+        font=font(FONT_REG, 20),
+        fill=SOFT,
+    )
+    draw.text(
+        (92, 444),
+        "Hero of the Village & curing discounts kept · EN / AR live config",
+        font=font(FONT_REG, 19),
+        fill=MUTED,
+    )
+    draw.text(
+        (92, 492),
+        "Tested on Preview 8 via on-device Compile v2  ·  More mods in the works",
+        font=font(FONT_MONO, 15),
+        fill=GOLD,
+    )
+
+    draw.text((64, 572), "mods/  ·  tools/smod.py  ·  dist/*.smod", font=font(FONT_MONO, 16), fill=MUTED)
+    right = "Starling Preview 8 · Sunrise 7a34d592"
+    rw = draw.textlength(right, font=font(FONT_MONO, 16))
+    draw.text((1136 - rw, 572), right, font=font(FONT_MONO, 16), fill=MUTED)
+    draw.rectangle([0, h - 4, w, h], fill=(34, 120, 66))
+
+    out = ASSETS / "social-preview.png"
+    img.save(out, format="PNG", optimize=True)
+    return out
+
+
+def main() -> None:
+    ASSETS.mkdir(parents=True, exist_ok=True)
+    for path in (render_banner(), render_social()):
+        with Image.open(path) as im:
+            print(f"wrote {path.relative_to(ROOT)} ({im.width}x{im.height}, {path.stat().st_size:,} bytes)")
 
 
 if __name__ == "__main__":

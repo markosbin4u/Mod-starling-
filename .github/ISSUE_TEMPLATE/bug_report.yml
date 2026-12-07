@@ -1,42 +1,54 @@
-name: بلاغ عن مشكلة | Bug report
-description: أبلغ عن مشكلة في أحد المودات أو في Compile | Report a mod or Compile issue
+name: 🐛 Bug report
+description: Report a gameplay, packaging, or Compile v2 issue
 title: "[Bug]: "
 labels: ["bug"]
 body:
   - type: dropdown
     id: mod
     attributes:
-      label: المود | Mod
+      label: Affected mod or tool
       options:
         - infinite_trades
-        - أدوات المستودع | Repo tooling
-        - مود آخر | Other (mention below)
+        - Repository tooling / packaging (smod.py)
+        - Other (mention below)
     validations:
       required: true
   - type: input
     id: starling
     attributes:
-      label: نسخة Starling Preview وهاتفك | Starling Preview build & phone
-      placeholder: "Starling Preview 8 (preview-2026.12.05) — Redmi Note 13, Android 15 (arm64)"
+      label: Starling build & device
+      placeholder: "Starling Preview 8 (preview-2026.12.05) — Phone model, Android version, arm64-v8a"
     validations:
       required: true
   - type: input
     id: mod_version
     attributes:
-      label: إصدار المود | Mod version
-      placeholder: "0.1.0"
+      label: Mod / tooling version
+      placeholder: "infinite_trades 0.1.0 (or commit SHA for tooling issues)"
+    validations:
+      required: true
+  - type: dropdown
+    id: stage
+    attributes:
+      label: Where does it happen?
+      options:
+        - "Importing / opening the .smod"
+        - "Options > Mods > Compile (Compile v2)"
+        - "Single-player world"
+        - "LAN / multiplayer world"
+        - "Local CLI / CI"
     validations:
       required: true
   - type: textarea
     id: details
     attributes:
-      label: ماذا حدث؟ | What happened?
-      description: خطوات إعادة المشكلة، وهل حدثت أثناء Compile أم داخل العالم، وهل كنت في عالم فردي أم سيرفر.
+      label: What happened?
+      description: Steps to reproduce, expected behavior, and actual behavior. Mention active settings and other enabled mods.
     validations:
       required: true
   - type: textarea
     id: diagnostics
     attributes:
-      label: رسالة الخطأ أو التشخيص | Error text or diagnostics
-      description: انسخ رسالة بطاقة Compile أو أرفق ZIP من Options > Diagnostics > Export (بدون بيانات حسابك).
+      label: Error text / diagnostics (optional)
+      description: Paste the Compile card message or relevant lines from Options > Diagnostics > Export. Remove any account or token data first.
       render: text

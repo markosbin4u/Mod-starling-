@@ -1,66 +1,79 @@
-# ملاحظات محرك Starling / Sunrise للمطورين | Engine Notes
+# Starling / Sunrise Engine Notes
 
-خلاصة عملية موثقة من كود `starling-client/starling` عند وسم **`preview-2026.12.05`** (`7a34d592d5da792abe8a003eaab564f2711a83fb`) لاستخدامها في المودات القادمة.
+Practical notes verified against `starling-client/starling` tag **`preview-2026.12.05`** (`7a34d592d5da792abe8a003eaab564f2711a83fb`, Minecraft: Java Edition **`26.3`**). Re-check these against upstream when `starling.json` moves to a newer Preview tag.
 
-## 1. مصفوفة النسخ والصيغ | Version matrix
+## Version & package matrix
 
-| النسخة | المحرك | صيغة المود | أداة الكمبيوتر | البناء على الهاتف |
+| Channel | Engine | Package | PC tool | On-device build |
 | --- | --- | --- | --- | --- |
-| **Starling Preview 8+** | Sunrise (تفريع Horizon) — Minecraft Java **26.3** | `.smod` (`sunrise-mod.toml`, API `0.2`) | `cargo sunrise-mod` | Content: بدون بناء · Native: **Compile v2** لمكتبة `lib<id>.so` (ARM64) |
-| **Starling 0.9.0 (Stable)** | Horizon + نظام Horizon mods | `.hmod` / `.smod` متبنّى | أدوات Horizon | مسار مختلف؛ مودات هذا المستودع تستهدف **Preview** |
+| **Starling Preview 8+** | Sunrise (Horizon fork) — MC Java **26.3** | `.smod` (`sunrise-mod.toml`, derived `api = "0.2"`) | `cargo sunrise-mod` (Rust 1.95+) | Content: none · Native: **Compile v2** → `lib<id>.so` (Android ARM64) |
+| **Starling 0.9.0 (stable)** | Horizon + Horizon mod loader | `.hmod` / prebuilt `.smod` | Horizon toolchain | Different pipeline — **not** the target of this repository |
 
-عند الاستيراد عبر **Open with Starling Preview** (`crates/sunrise-client/src/import.rs`):
-- الحزمة ذات `[native]` + مصدر تُصنّف `Kind::NativeMod` وتُنسخ إلى `sunrise-native-mods/<id>.hnmod` مع رسالة: `compile it in Options > Mods`.
-- مود المحتوى يُنسخ إلى `sunrise-mods/<title>.smod` ويُفعّل من **Options > Mods** (أو عند إنشاء عالم جديد إن كان يضيف بلوكات/عناصر).
-- `AndroidManifest.xml` يعلن دعم فتح `*.smod` و`*.hnmod` و`*.starling` من مدير الملفات أو المتصفح.
+### Import flow (`sunrise-client/src/import.rs`, `AndroidManifest.xml`)
 
-## 2. كيف يعمل Compile v2 على الهاتف؟
+- Starling Preview registers `*.smod`, `*.hnmod`, and `*.starling` intent filters so Downloads / file managers can hand packages directly to the app.
+- A `.smod` with `[native]` imports as `Kind::NativeMod` into `sunrise-native-mods/<id>.hnmod` and prompts the player to compile it in **Options > Mods**.
+- A content `.smod` imports into `sunrise-mods/` and is enabled in **Options > Mods** or during world creation (**More > Mods & Data Packs**).
 
-المصادر: `crates/sunrise-client-gameplay/src/game/starling/native_builds.rs` و`tools/android_native_sdk.py`.
+## How Compile v2 stages a native mod
 
-1. يقرأ اللانشر الحزم المفعّلة عبر `sunrise_mod_package::index::native::Bundle::read`.
-2. يفحص متجر البناء (`starling-client/mod-builds`) بحثاً عن مكتبة لنفس commit الخاص بالـ APK؛ وإن لم توجد يطلب من خدمة البناء بناءها (مع خيار **Use GitHub (slower)**).
-3. على الخادم (`android_native_sdk.py stage_package`) للمود بدون جداول `[native.mixin/module/bridge/loop]`:
-   - يُفكّ في `native-mods-build/<id>/`.
-   - يتحقق من `id` وفق `[a-z0-9][a-z0-9_]{0,63}` ووجود `[native]`.
-   - يعيد كتابة `Cargo.toml` ليصبح `smod-<id>` بنوع `dylib`، ويستبدل مسار `sunrise-mod-api` بمسار `crates/sunrise-mod-api` الخاص بنفس البناء.
-   - يبحث `hooks_path` عن `#[mod_api::sunrise_mod]`؛ وجوده في `src/lib.rs` يعطي `crate::hooks`.
-   - يحوّل `#![forbid(unsafe_code)]` إلى `#![deny(unsafe_code)]` (`entry_allowed`) ثم يلحق `mod starling_native_entry;`.
-   - يحسب `package_digest` (SHA-256 لكل اسم ملف + طوله `u64` little-endian + محتواه، مرتبة بالاسم) ضمن هوية المكتبة؛ لذلك **أي تغيير في ملفات الحزمة (حتى `README.md` الداخلي) ينتج مكتبة جديدة**.
-4. تُنزّل `lib<id>.so` مع فك الحزمة كاملة في `native-libs/sunrise-native-mods/<id>/` (بهذا تصل `assets/<id>/lang/*.json` إلى شاشة الإعدادات)، وتُحمّل عند **إعادة تشغيل اللعبة** فقط.
-5. أي APK جديد يغيّر commit البناء، فيلزم **Compile** جديد.
+Sources: `sunrise-client-gameplay/src/game/starling/native_builds.rs` and `tools/android_native_sdk.py`.
 
-## 3. قواعد الحزمة التي يفرضها `tools/smod.py`
+1. Enabled native bundles are read through `sunrise_mod_package::index::native::Bundle::read`.
+2. Starling checks the build store (`starling-client/mod-builds`) for a `lib<id>.so` matching the **exact APK commit + package digest + target ABI**; on a miss it requests a build from the build service (with **Use GitHub (slower)** as fallback).
+3. For plain `mod_api::Hooks` mods (no `[native.mixin/module/bridge/loop]` tables), `stage_package`:
+   - unpacks into `native-mods-build/<id>/` and validates `id` against `[a-z0-9][a-z0-9_]{0,63}` plus `[native]`;
+   - rewrites `Cargo.toml` to `smod-<id>` (`crate-type = ["dylib"]`) and points `sunrise-mod-api` at that build's own `crates/sunrise-mod-api`;
+   - detects `#[mod_api::sunrise_mod]` in root `src/lib.rs` → `crate::hooks`;
+   - rewrites `#![forbid(unsafe_code)]` to `#![deny(unsafe_code)]` and appends `mod starling_native_entry;`;
+   - hashes every sorted file name, its `u64` little-endian length, and its bytes into `package_digest`.
+4. The phone downloads `lib<id>.so` and extracts the full bundle under `native-libs/sunrise-native-mods/<id>/` (which is how bundled `assets/<id>/lang/*.json` reach the settings UI), then loads the library on **game restart**.
+5. Because `package_digest` covers **all** packed files (including a bundled `README.md`), any byte change produces a fresh library; any Starling APK update changes the commit pin and requires **Compile** again.
 
-من `docs/modding/src/reference/manifest.md` و`crates/sunrise-mod-package`:
-- `.smod` هو ZIP (Stored أو Deflate)، مسارات `/` نسبية بلا `\` أو `:` أو `..`، بلا روابط رمزية أو بت تنفيذ أو ملفات تختلف بحالة الأحرف فقط.
-- تُرفض الملفات التنفيذية والثنائية الجاهزة (`ELF`, `MZ`, Mach-O, `ar`, `wasm`, shebang `#!`).
-- `api = "0.2"` و`capabilities = ["registries"]` يضيفهما الباني إلى جذر `sunrise-mod.toml` إن لم يكتبهما المؤلف، تماماً كما يفعل `cargo sunrise-mod build`.
-- `id` بصيغة `[a-z0-9_]{1,64}` ويطابق اسم مجلد `mods/<id>` في هذه الورشة؛ `version` كامل `MAJOR.MINOR.PATCH`.
-- `[native]` يتطلب `game` و`sunrise` بصيغة 40 خانة hex (و`mixins` اختياري 40 hex).
-- `icon.png`: PNG مربع غير صفري حتى **512×512** وحتى **256 KiB** (أيقوناتنا 128×128 وأقل من 2 KiB).
-- `[runtime]`: ملفات غير قابلة للتعديل داخل `runtime/` مثبتة ببصمة **SHA-512** في الـ manifest؛ يتحقق منها الفاحص.
-- `mod.json` و`.gitignore` و`target/` و`.sunrise/` والملفات المخفية خاصة بالمستودع ولا تدخل الحزمة.
+## Package rules enforced by `tools/smod.py`
 
-## 4. فحوصات المحتوى والترجمة في هذه الورشة
+Derived from `docs/modding/src/reference/manifest.md`, `crates/sunrise-mod-package`, and `cargo-sunrise-mod`:
 
-- يفكّ الفاحص كل JSON تحت `assets/` و`data/`، ويتتبع المراجع داخل مساحات أسماء المود: `blockstates → models`، `models → parent/textures`، `items → models`، نتائج ومكوّنات الوصفات الشائعة، مداخل `minecraft:item` في الغنائم، وقيم تاغات `block`/`item`.
-- معيار الورشة الافتراضي (`"require_bilingual": true` في `mod.json`): تطابق مفاتيح `en_us.json` و`ar_sa.json` وعدم وجود نص فارغ، مع تنبيه لأي بلوك/عنصر يفتقد اسماً بالعربية أو الإنجليزية.
-- مفاتيح `SettingSpec` النصية في `src/lib.rs` يجب أن توجد في `en_us.json`.
+- ZIP paths use `/`, are relative, and contain no `\`, `:`, empty segments, `.`/`..`, trailing spaces/dots, symlinks, executable bits, or case-colliding names.
+- Prebuilt executables/objects (`#!` shebang, ELF, `MZ`, `ar`, Mach-O, wasm) are refused — native packages ship **source**, never binaries.
+- `id`: `[a-z0-9_]{1,64}` matching `mods/<id>`; `version`: full SemVer `MAJOR.MINOR.PATCH`; `side`: `client` | `server` | `both`.
+- `[native]` requires `game` and a 40-hex `sunrise` commit (`mixins`, if present, is also 40-hex). `--strict-pin` fails if `[native] sunrise` differs from `starling.json`.
+- Root allowlist: `sunrise-mod.toml`, `icon.png`, `Cargo.toml`, `Cargo.lock`, `uses.json`, `README*`, `LICENSE*`/`LICENCE*`/`COPYING*`/`NOTICE*`, plus `src/`, `assets/`, `data/`, `runtime/`. Dotfiles, `target/`, `__pycache__/`, and `mod.json` stay out of the archive.
+- `completed_manifest` injects `api = "0.2"` and `capabilities = ["registries"]` before the first table header when omitted, mirroring `cargo sunrise-mod build`.
+- `icon.png`: square PNG, nonzero side ≤ `512` px, ≤ `256 KiB` (workshop icons are `128×128`, typically `< 2 KiB`).
+- `[runtime]` entries must point to `runtime/...` files and match their **SHA-512** digest.
+- Deterministic packing: sorted entry names, fixed timestamp `(2026, 12, 5, 0, 0, 0)`, Unix mode `0o100644`, Deflate level 9, then re-opened and verified.
 
-## 5. نمط مفيد: تعديل سلوك كائن بدون Mixins
+## Content & localization checks
 
-مود `infinite_trades` مثال مرجعي:
-- خطاف حدث واحد (`trade_with_villager`) لتعديل لقطة الحدث مباشرة (`event.offer`).
-- خطاف تفاعل على الجهة الخادمة فقط (`entity_interact` مع `HostSide::Server` و`Hand::Main`) لتنظيف حالة محفوظة قديمة قبل فتح الواجهة ثم إرجاع `None` لإكمال سلوك Vanilla.
-- مفاتيح إعدادات محفوظة في `OnceLock<SettingKey>` مع `#[derive(Default)]` وقراءة آمنة عبر دالة عامة `<H: Host + ?Sized>` لتفادي أي اعتماد على تحويل المؤشرات بين الـ traits.
-- منطق نقي (`Stock`, `Rules`, `tune_after_trade`) مختبر بـ `cargo test` دون الحاجة إلى مقابض اللعبة أو `__private`.
+- Every `.json` under `assets/` and `data/` is parsed; resource paths must match `<root>/<namespace>/<path>` with `[a-z0-9_.-]` segments.
+- Own-namespace reference checks cover:
+  - `blockstates` variants → `models/...`;
+  - model `parent` and `textures.*` → `models/...` / `textures/...`;
+  - item definitions `model.model` → `models/...`;
+  - shaped/shapeless recipe results & ingredients → declared items;
+  - `minecraft:item` loot entries → declared items;
+  - `tags/block` / `tags/item` literal values → declared blocks/items.
+- `data/<ns>/sunrise/block/*.json` declarations require a string `template` and implicitly create a matching item unless `"item": false`.
+- With `require_bilingual: true`, `assets/<id>/lang/en_us.json` and `ar_sa.json` must both exist, contain non-empty strings, have identical key sets, and provide names for declared blocks/items.
+- Literal `SettingSpec::*(..., "<key>", ...)` labels and `.tooltip("<key>")` calls in `src/lib.rs` starting with `<id>.` must exist in `en_us.json`.
 
-## روابط مرجعية رسمية (ضمن مستودع Starling)
+## Reusable native pattern
 
-- دليل صنّاع المودات: `docs/creators/mods.md` و`docs/creators/api-changes.md`
-- كتاب Sunrise modding: `docs/modding/src/SUMMARY.md`
-- الخطافات والمضيف: `docs/modding/src/start/writing-hooks.md`
-- الإعدادات: `docs/modding/src/how-to/mod-settings.md`
-- الحزمة والـ manifest: `docs/modding/src/reference/manifest.md`
-- المودات البرمجية على الهاتف: `docs/starling-native-mods.md`
+`mods/infinite_trades` is the reference implementation for event-driven gameplay tweaks:
+
+- `OnceLock<SettingKey>` fields populated in `register`, read through generic helpers (`<H: Host + ?Sized>`) with `unwrap_or(default)` fallbacks.
+- Mutate writable event snapshots in post-action hooks (`trade_with_villager`) when the game applies changes before the next loop iteration.
+- Use `HostSide::Server` + `Hand::Main` filtering in `entity_interact` to repair persisted state, then return `None` to continue vanilla behavior.
+- Keep rules pure (`Stock`, `Rules`, `tune_after_trade`) and unit-test them without host handles or `mod_api::__private`.
+
+## Upstream references
+
+- Creator docs: `docs/creators/mods.md`, `docs/creators/api-changes.md`
+- Modding book index: `docs/modding/src/SUMMARY.md`
+- Hooks & hosts: `docs/modding/src/start/writing-hooks.md`, `docs/modding/src/concepts/hooks-and-the-host.md`
+- Parts, attachments, transactions: `docs/modding/src/concepts/`
+- Settings: `docs/modding/src/how-to/mod-settings.md`
+- Manifest & packages: `docs/modding/src/reference/manifest.md`
+- Native mods on Starling: `docs/starling-native-mods.md`
+- Publishing to `playsunrise.net/mods`: `docs/modding/src/how-to/publish.md`

@@ -3,7 +3,7 @@
 
 One tool for every mod in `mods/<id>/`:
     python3 tools/smod.py list
-    python3 tools/smod.py new my_mod --name "My Mod" --type native   # or --type content
+    python3 tools/smod.py new my_mod --name "My Mod" --type native --summary "..."
     python3 tools/smod.py icon [MOD ...] [--all]
     python3 tools/smod.py check [MOD ...] [--all] [--strict-pin]
     python3 tools/smod.py build [MOD ...] [--all] [--out-dir dist]
@@ -160,6 +160,7 @@ def load_mod_meta(project: Path, manifest: dict) -> dict:
     meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.is_file() else {}
     meta.setdefault("summary_en", manifest.get("description", ""))
     meta.setdefault("summary_ar", meta["summary_en"])
+    meta.setdefault("features", list(meta.get("features_en") or []))
     meta.setdefault("tags", [])
     meta.setdefault("status", "experimental")
     meta.setdefault("tested_on", "")
@@ -746,15 +747,23 @@ def build_mod(project: Path, out_dir: Path, config: dict, strict_pin: bool = Fal
 
 def default_mod_json(mod_id: str, kind: str, summary_ar: str, summary_en: str, theme: str, config: dict) -> dict:
     initials = "".join(part[0] for part in mod_id.split("_") if part)[:2].upper() or mod_id[:2].upper()
-    return {
-        "summary_ar": summary_ar or summary_en,
-        "summary_en": summary_en or summary_ar,
+    summary = summary_en or summary_ar
+    meta: dict = {
+        "summary_en": summary or f"{kind.capitalize()} mod for Starling Preview.",
+        "features_en": [
+            "Describe the first player-facing feature here.",
+            "Describe the second player-facing feature here.",
+            "Live settings localized in English (en_us) and Arabic (ar_sa).",
+        ],
         "tags": ["gameplay" if kind == "native" else "content"],
         "status": "experimental",
         "tested_on": "",
         "require_bilingual": True,
         "icon": {"kind": "monogram", "text": initials, "theme": theme},
     }
+    if summary_ar and summary_ar != summary_en:
+        meta["summary_ar"] = summary_ar
+    return meta
 
 
 def scaffold_native(mod_id: str, name: str, authors: list[str], config: dict, description: str = "") -> dict[str, str]:
@@ -797,7 +806,7 @@ use std::sync::OnceLock;
 
 use mod_api::{{
     self, Hooks, Host, PlayerLoggedInEvent, Registrar, RegistrationContext, ServerHost,
-    SettingError, SettingKey, SettingSpec, Text,
+    SettingKey, SettingSpec, Text,
 }};
 
 const MOD_ID: &str = "{mod_id}";
@@ -939,35 +948,43 @@ side = "both"
 def mod_readme(manifest: dict, meta: dict, kind: str, config: dict) -> str:
     mod_id = manifest["id"]
     target = config["target"]
-    install_native = """3. فعّله في **Options > Mods** ثم اضغط **Compile** وانتظر اكتمال البناء.
-4. **أعد تشغيل اللعبة** (وأعد الـ Compile بعد كل تحديث لتطبيق Starling Preview)."""
-    install_content = """3. فعّله في **Options > Mods** (أو اختره عند إنشاء عالم جديد في **More > Mods & Data Packs** إن كان يضيف بلوكات أو عناصر) — لا يحتاج إلى Compile."""
-    return f"""# {manifest['name']} (`{mod_id}`)
+    install_native = """3. Open a world, go to **Options > Mods**, enable the mod, then tap **Compile** and wait for the build to finish (Android **ARM64** + internet required).
+4. **Restart the game** to load `lib<id>.so`. Re-run **Compile** after every Starling Preview update."""
+    install_content = """3. Enable it in **Options > Mods** — or pick it under **Create New World > More > Mods & Data Packs** if it adds blocks or items. No Compile step is needed."""
+    return f"""# {manifest['name']}
 
-{meta.get('summary_ar') or '_اكتب وصفاً عربياً قصيراً في `mod.json`._'}
+`{mod_id}` · `{kind}` · v`{manifest['version']}` · `side = "{manifest.get('side', 'both')}"`
 
-{meta.get('summary_en') or '_Add a short English summary in `mod.json`._'}
+{meta.get('summary_en') or '_Add a short summary in `mod.json`._'}
 
-- **النوع / Type:** `{kind}`
-- **الإصدار / Version:** `{manifest['version']}`
-- **الهدف / Target:** {target.get('release_name', 'Starling Preview')} ({target.get('game', '26.3')}) · `side = "{manifest.get('side', 'both')}"`
-- **الحالة / Status:** `{meta.get('status', 'experimental')}`
+| Field | Value |
+| --- | --- |
+| **Target** | {target.get('release_name', 'Starling Preview')} (`{target.get('release_tag', '')}`) · Minecraft Java `{target.get('game', '26.3')}` |
+| **Status** | `{meta.get('status', 'experimental')}` |
+| **Package** | [`dist/{mod_id}.smod`](../../dist/{mod_id}.smod) |
+| **License** | [{manifest.get('license', config.get('license', 'MIT'))}](../../LICENSE) |
 
-## التثبيت | Install
+## Features
 
-1. حمّل `dist/{mod_id}.smod` من جذر المستودع (أو ابنِه بالأمر بالأسفل).
-2. افتح الملف باستخدام **Starling Preview** على الهاتف.
+_Describe gameplay, balance guardrails, and settings here (and keep `features_en` in `mod.json` in sync so `MODS.md` stays fresh)._
+
+## Install on Android
+
+1. Download [`dist/{mod_id}.smod`](../../dist/{mod_id}.smod) or build it with the command below.
+2. Open the file from Downloads / your file manager with **Starling Preview**.
 {install_native if kind == 'native' else install_content}
 
-## البناء والفحص | Check & build
+## Check, test & package
 
-من جذر المستودع (بدون أي مكتبات خارجية):
+From the repository root (Python 3.11+, no third-party packages):
 
 ```bash
 python3 tools/smod.py check {mod_id}
 python3 tools/smod.py build {mod_id}
 python3 tools/smod.py catalog
 ```
+
+See [Adding a mod](../../docs/ADD_MOD.md) for phone testing and PC-side `cargo sunrise-mod` checks.
 """
 
 
@@ -1056,8 +1073,8 @@ def gather_catalog(config: dict, strict_pin: bool = False, sync_packages: bool =
             "side": manifest.get("side", "client"),
             "license": manifest.get("license", config.get("license", "MIT")),
             "authors": manifest.get("authors", []),
-            "summary_ar": meta.get("summary_ar", ""),
             "summary_en": meta.get("summary_en", ""),
+            "features": list(meta.get("features_en") or meta.get("features") or []),
             "tags": meta.get("tags", []),
             "status": meta.get("status", "experimental"),
             "tested_on": meta.get("tested_on", ""),
@@ -1071,34 +1088,42 @@ def gather_catalog(config: dict, strict_pin: bool = False, sync_packages: bool =
     return entries, stale
 
 
+STATUS_LABELS = {"tested": "✅ Tested", "experimental": "🧪 Experimental", "wip": "🚧 In progress"}
+
+
+def kind_label(kind: str) -> str:
+    return "⚙️ `Native`" if kind == "native" else "📦 `Content`"
+
+
 def render_readme_table(entries: list[dict], config: dict) -> str:
     target = config["target"]
+    count_word = "mod" if len(entries) == 1 else "mods"
     lines = [
         CATALOG_START,
-        f"> آخر تحديث تلقائي بواسطة `python3 tools/smod.py catalog` · الهدف: **{target.get('release_name')}** (`{target.get('game')}`) · العدد: **{len(entries)}**",
+        f"> Generated by `python3 tools/smod.py catalog` · Target: **{target.get('release_name')}** (MC `{target.get('game')}`) · **{len(entries)}** {count_word} published",
         "",
-        "| الأيقونة | المود | النوع | الإصدار | الحالة | تحميل `.smod` |",
+        "| | Mod | Type | Version | Status | Download |",
         "| :---: | --- | :---: | :---: | :---: | :---: |",
     ]
-    status_ar = {"tested": "✅ مُجرّب", "experimental": "🧪 تجريبي", "wip": "🚧 قيد التطوير"}
     for e in entries:
         icon = (
-            f'<img src="{e["source"]}/icon.png" width="40" height="40" alt="{e["id"]}">'
+            f'<img src="{e["source"]}/icon.png" width="40" height="40" alt="{e["name"]} icon">'
             if (ROOT / e["source"] / "icon.png").is_file()
             else "—"
         )
         name_cell = (
             f"**[{e['name']}]({e['readme']})**<br>"
-            f"<sub>`{e['id']}` · {e['summary_ar']}</sub><br>"
-            f"<sub>{e['summary_en']}</sub>"
+            f"<sub>`{e['id']}` — {e['summary_en']}</sub>"
         )
-        kind_badge = "`Native` ⚙️" if e["kind"] == "native" else "`Content` 📦"
-        dl = f"[⬇️ `{e['id']}.smod`]({e['download']})" if e["download"] else "_(ابنِه أولاً)_"
+        dl = f"[⬇️ `{e['id']}.smod`]({e['download']})" if e["download"] else "_build pending_"
+        status = STATUS_LABELS.get(e["status"], e["status"])
         lines.append(
-            f"| {icon} | {name_cell} | {kind_badge} | `{e['version']}` | {status_ar.get(e['status'], e['status'])} | {dl} |"
+            f"| {icon} | {name_cell} | {kind_label(e['kind'])} | `{e['version']}` | {status} | {dl} |"
         )
     if not entries:
-        lines.append("| — | لا توجد مودات بعد · أنشئ أول مود بـ `python3 tools/smod.py new` | — | — | — | — |")
+        lines.append(
+            "| — | No mods published yet — scaffold one with `python3 tools/smod.py new` | — | — | — | — |"
+        )
     lines.append(CATALOG_END)
     return "\n".join(lines)
 
@@ -1106,31 +1131,66 @@ def render_readme_table(entries: list[dict], config: dict) -> str:
 def render_mods_md(entries: list[dict], config: dict) -> str:
     target = config["target"]
     out = [
-        "# فهرس المودات | Mods Catalog",
+        "# Mods Catalog",
         "",
-        "<!-- Generated by `python3 tools/smod.py catalog`; edit each mod's `sunrise-mod.toml` and `mod.json`, then re-run the command. -->",
+        "<!-- Generated by `python3 tools/smod.py catalog`. Edit each mod's `sunrise-mod.toml` and `mod.json`, then re-run the command. -->",
         "",
-        f"**Target:** {target.get('release_name', 'Starling Preview')} (`{target.get('release_tag', '')}`) · Minecraft Java **{target.get('game', '26.3')}** · Format `{target.get('package_format', '.smod')}`",
+        f"Every package below targets **{target.get('release_name', 'Starling Preview')}** (`{target.get('release_tag', '')}`) · "
+        f"Minecraft: Java Edition **{target.get('game', '26.3')}** · `{target.get('package_format', '.smod')}`. "
+        "Machine-readable index with sizes and SHA-256 digests: [`dist/mods.json`](dist/mods.json).",
         "",
+        "| Mod | ID | Type | Version | Status | Package |",
+        "| --- | --- | :---: | :---: | :---: | :---: |",
     ]
-    status_ar = {"tested": "✅ مُجرّب على الهاتف", "experimental": "🧪 تجريبي", "wip": "🚧 قيد التطوير"}
     for e in entries:
-        size = f"{e['size']:,} B" if e["size"] is not None else "not built"
+        dl = f"[⬇️ Direct]({e['download']})" if e["download"] else "_not built_"
+        out.append(
+            f"| [{e['name']}]({e['readme']}) | `{e['id']}` | {kind_label(e['kind'])} | `{e['version']}` | "
+            f"{STATUS_LABELS.get(e['status'], e['status'])} | {dl} |"
+        )
+    out += ["", "---", ""]
+
+    for index, e in enumerate(entries):
+        icon = (
+            f'<img src="{e["source"]}/icon.png" width="48" height="48" alt="{e["name"]} icon"> '
+            if (ROOT / e["source"] / "icon.png").is_file()
+            else ""
+        )
+        status = STATUS_LABELS.get(e["status"], e["status"])
+        if e["tested_on"]:
+            status += f" · {e['tested_on']}"
+        size = f"{e['size']:,} bytes" if e["size"] is not None else "not built"
+        tags = ", ".join(f"`{t}`" for t in e["tags"]) or "—"
         out += [
-            f"## {e['name']} (`{e['id']}`)",
+            f"## {icon}{e['name']}",
             "",
-            f"- **الوصف:** {e['summary_ar']}",
-            f"- **Summary:** {e['summary_en']}",
-            f"- **Version / Kind / Side:** `{e['version']}` · `{e['kind']}` · `{e['side']}`",
-            f"- **الحالة / Status:** {status_ar.get(e['status'], e['status'])}" + (f" — {e['tested_on']}" if e["tested_on"] else ""),
-            f"- **Tags:** {', '.join(f'`{t}`' for t in e['tags']) or '—'} · **License:** {e['license']}",
-            f"- **Download:** [⬇️ Direct / مباشر]({e['download']}) · [📄 `{e['package']}`]({e['package']}) ({size})"
-            if e["download"] else "- **Download:** run `python3 tools/smod.py build " + e["id"] + "`",
-            f"- **SHA-256:** `{e['sha256']}`" if e["sha256"] else "",
-            f"- **Source & guide:** [`{e['readme']}`]({e['readme']})",
+            f"`{e['id']}` · v`{e['version']}` · {kind_label(e['kind'])} · `side = \"{e['side']}\"` · {e['license']}",
+            "",
+            e["summary_en"],
             "",
         ]
-    return "\n".join(line for line in out if line is not None).rstrip() + "\n"
+        if e["features"]:
+            out += ["**Highlights**", ""]
+            out += [f"- {feature}" for feature in e["features"]]
+            out.append("")
+        out += [
+            "| Field | Details |",
+            "| --- | --- |",
+            f"| **Status** | {status} |",
+            f"| **Tags** | {tags} |",
+            f"| **Package** | [`{e['package']}`]({e['package']}) ({size}) |" if e["package"] else "| **Package** | Run `python3 tools/smod.py build " + e["id"] + "` |",
+        ]
+        if e["download"]:
+            out.append(f"| **Direct download** | [⬇️ `{e['id']}.smod`]({e['download']}) |")
+        if e["sha256"]:
+            out.append(f"| **SHA-256** | `{e['sha256']}` |")
+        out += [
+            f"| **Guide & source** | [`{e['readme']}`]({e['readme']}) · [`{e['source']}/`]({e['source']}/) |",
+            "",
+        ]
+        if index + 1 < len(entries):
+            out += ["---", ""]
+    return "\n".join(out).rstrip() + "\n"
 
 
 def cmd_catalog(args: argparse.Namespace, config: dict) -> int:
@@ -1280,8 +1340,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_new.add_argument("id", help="Mod id: [a-z0-9_]{1,64}")
     p_new.add_argument("--name", required=True, help="Display name shown in Options > Mods")
     p_new.add_argument("--type", choices=("native", "content"), default="native")
-    p_new.add_argument("--summary-ar", default="")
-    p_new.add_argument("--summary-en", default="")
+    p_new.add_argument("--summary", "--summary-en", dest="summary_en", default="", help="Short English summary for the catalog")
+    p_new.add_argument("--summary-ar", default="", help=argparse.SUPPRESS)
     p_new.add_argument("--authors", nargs="*", default=[])
     p_new.add_argument("--theme", choices=sorted(THEMES), default="emerald")
     p_new.add_argument("--force", action="store_true")

@@ -205,6 +205,10 @@ class ScaffoldTests(WorkspaceCase):
         for m in catalog["mods"]:
             self.assertTrue(m["download"].endswith(f"/dist/{m['id']}.smod"))
             self.assertRegex(m["sha256"], r"^[0-9a-f]{64}$")
+            self.assertTrue(m["features"], f"{m['id']} should expose catalog highlights")
+        readme = (self.tmp / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| | Mod | Type | Version | Status | Download |", readme)
+        self.assertNotRegex(readme, r"[\u0600-\u06ff]")
         # Make MODS.md stale: --check must fail.
         (self.tmp / "MODS.md").write_text("stale\n", encoding="utf-8")
         self.cli("catalog", "--check", expect=1)
@@ -258,6 +262,69 @@ class ScaffoldTests(WorkspaceCase):
         self.assertFalse((self.tmp / "dist" / "deleted_mod.smod").exists())
         self.assertTrue((self.tmp / "dist" / "alpha_mod.smod").exists())
         self.assertTrue((self.tmp / "dist" / "keep-notes.txt").exists())
+
+
+class RepoDocsTests(unittest.TestCase):
+    """Guardrails over the real checkout: English public docs, live links, brand & catalog."""
+
+    @staticmethod
+    def public_docs() -> list[Path]:
+        docs = [ROOT / name for name in ("README.md", "MODS.md", "CONTRIBUTING.md", "CHANGELOG.md")]
+        docs += sorted((ROOT / "docs").glob("*.md"))
+        docs += sorted((ROOT / "mods").glob("*/README.md"))
+        return [p for p in docs if p.is_file()]
+
+    def test_public_surfaces_are_english(self) -> None:
+        arabic = re.compile(r"[\u0600-\u06ff\u0750-\u077f\ufb50-\ufdff\ufe70-\ufeff]")
+        surfaces: list[Path] = self.public_docs()
+        surfaces += sorted((ROOT / ".github").rglob("*.yml"))
+        surfaces += [ROOT / ".github" / "PULL_REQUEST_TEMPLATE.md"]
+        for path in surfaces:
+            with self.subTest(path=str(path.relative_to(ROOT))):
+                self.assertIsNone(arabic.search(path.read_text(encoding="utf-8")))
+
+    def test_local_markdown_links_and_images_resolve(self) -> None:
+        from urllib.parse import unquote
+
+        link_re = re.compile(r"!?\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+\"[^\"]*\")?\s*\)")
+        html_src_re = re.compile(r'<img\b[^>]*\bsrc="([^"]+)"')
+        for doc in self.public_docs():
+            text = doc.read_text(encoding="utf-8")
+            targets = [m.group(1).strip("<>") for m in link_re.finditer(text)] + html_src_re.findall(text)
+            for target in targets:
+                if target.startswith(("http://", "https://", "mailto:", "#")) or "<" in target:
+                    continue
+                rel = unquote(target.split("#", 1)[0])
+                if not rel:
+                    continue
+                with self.subTest(doc=str(doc.relative_to(ROOT)), target=target):
+                    self.assertTrue((doc.parent / rel).resolve().exists(), f"broken link {target!r} in {doc}")
+
+    def test_brand_assets_dimensions(self) -> None:
+        for rel, expected in (
+            ("docs/assets/banner.png", (1200, 360)),
+            ("docs/assets/social-preview.png", (1200, 630)),
+            ("mods/infinite_trades/icon.png", (128, 128)),
+        ):
+            data = (ROOT / rel).read_bytes()
+            self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n", rel)
+            self.assertEqual(struct.unpack(">II", data[16:24]), expected, rel)
+
+    def test_checkout_catalog_and_packages_are_fresh(self) -> None:
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "smod.py"), "catalog", "--check"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        catalog = json.loads((ROOT / "dist" / "mods.json").read_text(encoding="utf-8"))
+        self.assertEqual(catalog["count"], len(smod.discover_mods(ROOT)))
+        for entry in catalog["mods"]:
+            package = ROOT / entry["package"]
+            self.assertEqual(package.stat().st_size, entry["size"])
+            self.assertEqual(hashlib.sha256(package.read_bytes()).hexdigest(), entry["sha256"])
+            self.assertTrue(entry["features"], f"{entry['id']} highlights missing")
 
 
 if __name__ == "__main__":
