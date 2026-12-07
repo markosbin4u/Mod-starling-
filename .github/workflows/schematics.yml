@@ -71,11 +71,39 @@ jobs:
 
       - name: Unit tests (schem-core + schem-cli)
         working-directory: rust
-        run: cargo test --workspace --all-targets
+        run: |
+          LOG="$RUNNER_TEMP/cargo-test.log"
+          if cargo test --workspace --all-targets >"$LOG" 2>&1; then rc=0; else rc=$?; fi
+          cat "$LOG"
+          {
+            echo "### cargo test --workspace --all-targets (exit $rc)"
+            echo '```text'
+            if [ "$rc" -eq 0 ]; then
+              grep -E '^(running |test result:)' "$LOG"
+            else
+              grep -E -A 14 '^(error|---- |thread |failures:|test result:)' "$LOG" | head -n 200
+            fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
 
       - name: Clippy
         working-directory: rust
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: |
+          LOG="$RUNNER_TEMP/cargo-clippy.log"
+          if cargo clippy --workspace --all-targets -- -D warnings >"$LOG" 2>&1; then rc=0; else rc=$?; fi
+          cat "$LOG"
+          {
+            echo "### cargo clippy --workspace --all-targets -- -D warnings (exit $rc)"
+            echo '```text'
+            if [ "$rc" -eq 0 ]; then
+              echo "clean (0 warnings)"
+            else
+              grep -E -A 12 '^(error|warning:)' "$LOG" | head -n 220
+            fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
 
       - name: Build schem-cli
         working-directory: rust
@@ -88,8 +116,23 @@ jobs:
         env:
           SCHEM_CLI: ${{ github.workspace }}/rust/target/debug/schem-cli
         run: |
-          python3 tools/schem.py cross-check "$RUNNER_TEMP/schem-fixtures" --cli "$SCHEM_CLI"
-          SCHEM_REQUIRE_RUST=1 SCHEM_CLI="$SCHEM_CLI" python3 tools/test_schem.py
+          LOG="$RUNNER_TEMP/cross-check.log"
+          if {
+            python3 tools/schem.py cross-check "$RUNNER_TEMP/schem-fixtures" --cli "$SCHEM_CLI" &&
+            SCHEM_REQUIRE_RUST=1 SCHEM_CLI="$SCHEM_CLI" python3 tools/test_schem.py
+          } >"$LOG" 2>&1; then rc=0; else rc=$?; fi
+          cat "$LOG"
+          {
+            echo "### Rust vs Python canonical JSON cross-check (exit $rc)"
+            echo '```text'
+            if [ "$rc" -eq 0 ]; then
+              grep -E '^(match:|Ran |OK)' "$LOG"
+            else
+              tail -n 80 "$LOG"
+            fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
 
       - name: Verify real sample with both engines when provided
         env:
