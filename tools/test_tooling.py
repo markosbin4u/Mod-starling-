@@ -745,8 +745,9 @@ class NativeSdkCheckTests(unittest.TestCase):
                 cargo=str(fake_cargo),
             )
             self.assertEqual(rc_ok, 0)
-            ran = [json.loads(line)["argv"][0] for line in calls.read_text(encoding="utf-8").splitlines()]
-            self.assertEqual(ran, ["check", "test", "clippy"])
+            all_calls = [json.loads(line)["argv"] for line in calls.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual([c[0] for c in all_calls], ["check", "test", "clippy"])
+            self.assertEqual(all_calls[2][-5:], ["--", "-D", "warnings", "-A", "clippy::question_mark"])
             for line in calls.read_text(encoding="utf-8").splitlines():
                 rec = json.loads(line)
                 self.assertEqual(rec["target"], str(target_dir.resolve()))
@@ -802,6 +803,36 @@ class NativeSdkCheckTests(unittest.TestCase):
         self.assertGreaterEqual(checked, 5)
         planner_text = (ROOT / "mods" / "schem_planner" / "src" / "text.rs").read_text(encoding="utf-8")
         self.assertIn("use mod_api::text::{TextClick, TextStyle};", planner_text)
+
+    def test_multi_diagnostic_annotations_and_player_handle_gate(self) -> None:
+        multi = (
+            "error[E0599]: no method named `player_dimension` found for reference `&dyn Host`\n"
+            "   --> mods/schem_planner/src/commands.rs:161:10\n"
+            "    |\n161 |     host.player_dimension(player)\n\n"
+            "error[E0061]: this function takes 3 arguments but 2 arguments were supplied\n"
+            "   --> mods/schem_planner/src/commands.rs:357:27\n"
+            "    |\n357 |     let (player, prefs) = player_guard(shared, host)?;\n\n"
+            "error: aborting due to 2 previous errors\n\n"
+            "error: could not compile `mod-schem_planner` (lib) due to 2 previous errors\n"
+        )
+        out = nsdk.emit_annotations(multi, 101, ROOT)
+        anns = [line for line in out.splitlines() if line.startswith("::error")]
+        self.assertEqual(len(anns), 2, out)
+        self.assertIn("file=mods/schem_planner/src/commands.rs,line=161,col=10", anns[0])
+        self.assertIn("file=mods/schem_planner/src/commands.rs,line=357,col=27", anns[1])
+        self.assertNotIn("could not compile", out)
+
+        planner_src = ROOT / "mods" / "schem_planner" / "src"
+        for rs in sorted(planner_src.glob("*.rs")):
+            src = rs.read_text(encoding="utf-8")
+            # `player_world` host_area entries generate PlayerRef handle reads, not Host methods.
+            self.assertNotRegex(src, r"\b(?:host|read_host)\s*(?:\.\s*|\n\s*\.\s*)player_(?:dimension|level)\s*\(", rs.name)
+        commands = (planner_src / "commands.rs").read_text(encoding="utf-8")
+        calls = re.findall(r"(?<!fn )\bplayer_guard\(([^)]*)\)", commands)
+        self.assertGreaterEqual(len(calls), 20)
+        for args in calls:
+            self.assertEqual(args.replace(" ", ""), "shared,host,cmd")
+        self.assertIn("player\n        .dimension(read_host)", (planner_src / "session.rs").read_text(encoding="utf-8"))
 
     def test_mods_workflow_runs_native_sdk_gate(self) -> None:
         wf = (ROOT / ".github" / "workflows" / "mods.yml").read_text(encoding="utf-8")

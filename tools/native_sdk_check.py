@@ -46,6 +46,14 @@ DOWNLOAD_TIMEOUT = 120
 HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
 REPO_PART_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 DEP_SECTIONS = ("dependencies", "dev-dependencies", "build-dependencies")
+# Clippy 1.100 widened the purely stylistic `question_mark` lint to `let ... else { return None; }`.
+# Allowing only that style lint keeps already-shipped, phone-verified frozen mods (e.g.
+# infinite_trades v0.1.0) byte-identical across stable-Clippy bumps while every correctness,
+# suspicious, complexity and perf lint stays denied via `-D warnings`.
+CLIPPY_ARGS = ("-D", "warnings", "-A", "clippy::question_mark")
+MAX_ANNOTATIONS_PER_MOD = 8
+DIAG_START_RE = re.compile(r"(?m)^(?:error(?:\[[^\]]+\])?: |---- .+ stdout ----|thread '[^']+' panicked )")
+DIAG_SKIP_RE = re.compile(r"^error: (?:aborting due to|could not compile |\d+ warnings? emitted)")
 
 
 class CheckError(RuntimeError):
@@ -464,6 +472,49 @@ def normalize_diagnostics(log: str, staged: StagedMod, root: Path, starling_src:
     return text
 
 
+def diagnostic_blocks(log: str) -> list[str]:
+    """Split human Cargo/rustc/Clippy output into individual diagnostics (not just the first 4.5 KiB).
+
+    Blank lines inside multi-line `help:` / code-frame blocks are preserved; a new block starts at
+    column-0 `error:` / `error[Exxxx]:` / test `---- ... stdout ----` / `thread '...' panicked`.
+    """
+    clean = ci_annotate.ANSI_RE.sub("", log)
+    starts = [m.start() for m in DIAG_START_RE.finditer(clean)]
+    if not starts:
+        return []
+    starts.append(len(clean))
+    blocks: list[str] = []
+    for a, b in zip(starts, starts[1:], strict=False):
+        block = clean[a:b].rstrip() + "\n"
+        first = block.splitlines()[0]
+        if DIAG_SKIP_RE.match(first):
+            continue
+        blocks.append(block[:4500])
+    return blocks
+
+
+def emit_annotations(log: str, rc: int, root: Path) -> str:
+    """Publish up to MAX_ANNOTATIONS_PER_MOD file-linked diagnostics so one CI run shows a batch."""
+    if rc == 0:
+        return ci_annotate.annotation_for(log, rc, workspace=root)
+    blocks = diagnostic_blocks(log)
+    if not blocks:
+        return ci_annotate.annotation_for(log, rc, workspace=root)
+    lines = [
+        ci_annotate.annotation_for(block, rc, workspace=root)
+        for block in blocks[:MAX_ANNOTATIONS_PER_MOD]
+    ]
+    if len(blocks) > MAX_ANNOTATIONS_PER_MOD:
+        lines.append(
+            "::error::"
+            + ci_annotate.escape_command(
+                f"{len(blocks)} diagnostics total; showing first {MAX_ANNOTATIONS_PER_MOD} "
+                "(see step log / job summary for the rest)"
+            )
+        )
+    return "\n".join(lines)
+
+
 def _summarize(mod_id: str, log: str, rc: int) -> None:
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if not summary:
@@ -472,8 +523,8 @@ def _summarize(mod_id: str, log: str, rc: int) -> None:
     if rc == 0:
         body = "\n".join(lines[-12:]) or "check + test + clippy passed"
     else:
-        m = ci_annotate.FAILURE_RE.search(log)
-        body = log[m.start() : m.start() + 4000] if m else log[-4000:]
+        blocks = diagnostic_blocks(log)
+        body = ("\n\n".join(blocks) if blocks else log)[-6000:]
     body = ci_annotate.ANSI_RE.sub("", body).replace("```", "` ` `")
     with open(summary, "a", encoding="utf-8") as out:
         out.write(f"\n### `{mod_id}` vs pinned `mod_api` (exit {rc})\n\n```text\n{body}\n```\n")
@@ -494,7 +545,7 @@ def run_staged(
         [cargo, "test", "--all-targets", "--color", "never"],
     ]
     if clippy:
-        commands.append([cargo, "clippy", "--all-targets", "--color", "never", "--", "-D", "warnings"])
+        commands.append([cargo, "clippy", "--all-targets", "--color", "never", "--", *CLIPPY_ARGS])
     env = {
         **os.environ,
         "CARGO_TARGET_DIR": str(target_dir.resolve()),
@@ -515,8 +566,8 @@ def run_staged(
     raw = "".join(chunks)
     normalized = normalize_diagnostics(raw, staged, root, starling_src, pin)
     print(normalized, end="" if normalized.endswith("\n") else "\n", flush=True)
-    # ci_annotate exits with rc; call its pure formatter so all selected mods still get checked.
-    print(ci_annotate.annotation_for(normalized, rc, workspace=root), flush=True)
+    # ci_annotate's CLI exits with rc; call pure formatters so all selected mods still get checked.
+    print(emit_annotations(normalized, rc, root), flush=True)
     _summarize(staged.mod_id, normalized, rc)
     return rc, normalized
 

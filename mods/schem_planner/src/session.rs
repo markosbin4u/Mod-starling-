@@ -753,8 +753,8 @@ pub fn update_hud(
     }
 
     let read_host: &dyn Host = host;
-    let player_dim = read_host
-        .player_dimension(player)
+    let player_dim = player
+        .dimension(read_host)
         .map(|id| id.as_str().to_string());
     let same_dim = player_dim.as_deref() == Some(session.dimension.as_str());
     let player_pos = player
@@ -775,7 +775,7 @@ pub fn update_hud(
             .as_ref()
             .is_none_or(|p| p.y != y || p.revision != session.placement.revision);
         if stale
-            && let Some(level) = read_host.player_level(player)
+            && let Some(level) = player.level(read_host)
         {
             session.progress = Some(scan_layer(
                 read_host,
