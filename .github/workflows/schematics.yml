@@ -1,0 +1,135 @@
+name: Schematics CI
+
+on:
+  push:
+    branches: ["main", "arena/**"]
+    paths:
+      - "rust/**"
+      - "tools/schem.py"
+      - "tools/test_schem.py"
+      - "tools/data/**"
+      - "docs/SCHEMATICS.md"
+      - ".github/workflows/schematics.yml"
+  pull_request:
+    paths:
+      - "rust/**"
+      - "tools/schem.py"
+      - "tools/test_schem.py"
+      - "tools/data/**"
+      - "docs/SCHEMATICS.md"
+      - ".github/workflows/schematics.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python-tool:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run stdlib schematic unit & fixture tests
+        run: python3 tools/test_schem.py
+
+      - name: Verify golden against local sample when provided
+        env:
+          SCHEM_SAMPLE: ${{ github.workspace }}/fixtures/local/mansin-medieval-ub7ndx24.litematic
+        run: |
+          if [ -f "$SCHEM_SAMPLE" ]; then
+            python3 tools/schem.py verify-golden "$SCHEM_SAMPLE"
+          else
+            echo "No private sample mounted; synthetic straddling v7 fixtures cover CI."
+          fi
+
+  rust-core-and-cross-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install stable Rust (edition 2024)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Unit tests (schem-core + schem-cli)
+        working-directory: rust
+        run: cargo test --workspace --all-targets
+
+      - name: Clippy
+        working-directory: rust
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Build schem-cli
+        working-directory: rust
+        run: cargo build --workspace --all-targets
+
+      - name: Generate cross-language fixtures
+        run: python3 tools/schem.py make-fixtures "$RUNNER_TEMP/schem-fixtures"
+
+      - name: Byte-for-byte Rust vs Python cross-check
+        env:
+          SCHEM_CLI: ${{ github.workspace }}/rust/target/debug/schem-cli
+        run: |
+          python3 tools/schem.py cross-check "$RUNNER_TEMP/schem-fixtures" --cli "$SCHEM_CLI"
+          SCHEM_REQUIRE_RUST=1 SCHEM_CLI="$SCHEM_CLI" python3 tools/test_schem.py
+
+      - name: Verify real sample with both engines when provided
+        env:
+          SCHEM_CLI: ${{ github.workspace }}/rust/target/debug/schem-cli
+          SCHEM_SAMPLE: ${{ github.workspace }}/fixtures/local/mansin-medieval-ub7ndx24.litematic
+        run: |
+          if [ -f "$SCHEM_SAMPLE" ]; then
+            python3 tools/schem.py verify-golden "$SCHEM_SAMPLE"
+            "$SCHEM_CLI" report "$SCHEM_SAMPLE" --json --out-json "$RUNNER_TEMP/rust.json" >/dev/null
+            python3 tools/schem.py report "$SCHEM_SAMPLE" --json --out-json "$RUNNER_TEMP/python.json" >/dev/null
+            cmp "$RUNNER_TEMP/rust.json" "$RUNNER_TEMP/python.json"
+          else
+            echo "No private sample mounted; skipping private-file golden run."
+          fi
+
+      - name: Render example reports & verify conversions
+        env:
+          SCHEM_CLI: ${{ github.workspace }}/rust/target/debug/schem-cli
+        run: |
+          OUT="$RUNNER_TEMP/schem-example-reports"
+          mkdir -p "$OUT"
+          cp "$RUNNER_TEMP/schem-fixtures/manifest.json" "$OUT/fixtures-manifest.json"
+          for f in "$RUNNER_TEMP"/schem-fixtures/*; do
+            case "$f" in
+              *.litematic|*.schem|*.nbt|*.schematic)
+                base="$(basename "$f")"
+                "$SCHEM_CLI" report "$f" --out-md "$OUT/$base.md" --out-json "$OUT/$base.rust.json" >/dev/null
+                python3 tools/schem.py report "$f" --out-tsv "$OUT/$base.tsv" --out-json "$OUT/$base.python.json" >/dev/null
+                cmp "$OUT/$base.rust.json" "$OUT/$base.python.json"
+                "$SCHEM_CLI" roundtrip "$f" "$OUT/converted/$base.litematic"
+                ;;
+            esac
+          done
+
+      - name: Upload schem-cli & example reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: schem-stage1-reports-and-cli
+          path: |
+            rust/target/debug/schem-cli
+            ${{ runner.temp }}/schem-example-reports/
+          if-no-files-found: error
+          retention-days: 30

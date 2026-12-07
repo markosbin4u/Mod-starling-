@@ -1,0 +1,26 @@
+Litematica (Horizon port)
+Copyright (c) 2026 the Litematica port contributors
+
+This mod is a port and adaptation of Horizonmatica, which is MIT licensed:
+https://github.com/horizon-rust/horizonmatica
+
+Horizonmatica is itself a Horizon re-creation of Litematica. All credit for the
+original idea, design and feature set goes to:
+
+- Litematica by masa (maruohon) and Sakura-Ryoko
+- Litematica Printer by aleksilassila
+
+The original Litematica source is not included in this repository. The
+`.litematic` reader, transforms, verifier, material list and printer planning
+are adapted from Horizonmatica under the MIT license; see LICENSE.
+
+Starling Mods adaptation (2026, markosbin4u / Starling Mods contributors):
+- Extracted the game-independent `core.rs` into the standalone `schem-core` crate.
+- Rewrote inlined `crate::game::litematica_core` paths to `crate`.
+- Omitted the auto-build `printer` planner module from this crate.
+- Fixed MCEdit legacy-table decoding: rows after `0` in the embedded `TABLE` raw
+  string carried four leading spaces, which `u32::parse` rejected so non-air 1.12
+  blocks decoded as air when the module was built only as a mixin. Rows are now
+  dedented, parsed with `trim()`, and covered by a 1,695-row integrity test.
+- Added `report` (deterministic JSON/Markdown material & layer reports), golden
+  straddling-palette fixtures, and the companion `schem-cli` / `tools/schem.py`.
