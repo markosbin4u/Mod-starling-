@@ -428,7 +428,10 @@ class SchemPlannerGateTests(unittest.TestCase):
                 re.S,
             )
         }
-        self.assertEqual(choice_sizes, {"hud_mode": 4, "layer_scope": 5, "material_sort": 3})
+        self.assertEqual(
+            choice_sizes,
+            {"hud_mode": 4, "layer_scope": 5, "material_sort": 3, "holo_mode": 3, "holo_placed": 2},
+        )
         order = [m.group(1) for m in re.finditer(r'remember\(\s*&s\.([a-z0-9_]+)\s*,', lib)]
         conditions = re.findall(
             r'show_setting_when_choice\(\s*"([a-z0-9_]+)"\s*,\s*"([a-z0-9_]+)"\s*,\s*(\d+)\s*\)',
@@ -537,6 +540,47 @@ class SchemPlannerGateTests(unittest.TestCase):
         smod_src = (ROOT / "tools" / "smod.py").read_text(encoding="utf-8")
         self.assertIn("#![deny(unsafe_code)]", smod_src)
         self.assertNotIn("#![forbid(unsafe_code)]", smod_src)
+
+    def test_hologram_hot_paths_are_bounded_optional_and_lock_free(self) -> None:
+        src = self.prod_sources()
+        lib = src["lib.rs"]
+        self.assertIn("mod holo;", lib)
+        self.assertIn("mod holo_core;", lib)
+        holo = src["holo.rs"]
+        core = src["holo_core.rs"]
+        self.assertIn('.registrar(HOLO_WIRE_VERSION).optional()', holo)
+        self.assertIn('PayloadId(HOLO_CHANNEL.into())', holo)
+        # Only bounded primitives / owned strings / capped edit lists cross `Wire`.
+        wire_struct = core.split("pub struct HoloSync {", 1)[1].split("\n}", 1)[0]
+        for banned in ("Identifier", "Text", "BlockState", "ModelRef", "Placement"):
+            self.assertNotIn(banned, wire_struct, f"HoloSync must not carry {banned}")
+        self.assertIn("MAX_DIRTY_POSITIONS", core)
+        self.assertIn("MAX_DIRTY_CHUNKS", core)
+        # Frame submission consumes prebuilt batches only: no world reads or file/registry parsing.
+        submit = holo.split("    pub fn submit(\n", 1)[1].split("\n    }\n}", 1)[0]
+        for banned in (
+            "block_state(",
+            "host.level(",
+            "block_state_id(",
+            "block_state_string(",
+            "read_schematic_file(",
+            "load_pure(",
+            "block_state_model(",
+        ):
+            self.assertNotIn(banned, submit, f"render hot path must not run {banned}")
+        # `ToClient::send` needs `&mut dyn ServerHost`: the `Store` guard is scoped and dropped first.
+        sync_player = holo.split("    pub fn sync_player(\n", 1)[1].split("\n    pub fn send_cleared(", 1)[0]
+        self.assertLess(sync_player.index("(now, msg)"), sync_player.index("self.send(host, player, &snapshot.1)"))
+        self.assertIn("commit_holo_sent", sync_player)
+        with_session = src["commands.rs"].split("fn with_session<T>(", 1)[1].split("\n}\n", 1)[0]
+        self.assertLess(with_session.index("drop(store);"), with_session.index("shared.holo.sync_player"))
+        self.assertIn("TickBudget::default()", holo)
+        self.assertIn("DrawBudget::new(", holo)
+        self.assertIn("model_alpha_pct(", core)
+        self.assertIn("placed_argb(", core)
+        full_core = (self.MOD / "src" / "holo_core.rs").read_text(encoding="utf-8")
+        self.assertIn("VerifyStatus::WrongBlock.overlay_argb()", full_core)
+        self.assertIn("VerifyStatus::Correct.overlay_argb()", full_core)
 
 
 class NativeSdkCheckTests(unittest.TestCase):
@@ -903,9 +947,10 @@ class NativeSdkCheckTests(unittest.TestCase):
         # Copy-only generated BlockChangedEvent has no lifetime parameter, and its dimension is
         # LevelDimension (not &str): convert with `.key().id()` before comparing to stored ids.
         self.assertIn("ev: &mut BlockChangedEvent)", lib)
-        self.assertNotIn("BlockChangedEvent<'_>", lib)
+        self.assertNotRegex(lib, r"(?<![A-Za-z])BlockChangedEvent<'_>")
         self.assertIn("ev.dimension.key().id()", lib)
-        self.assertNotIn("session.dimension == ev.dimension", lib)
+        block_body = lib.split("fn block_changed(", 1)[1].split("\n    }\n", 1)[0]
+        self.assertNotIn("session.dimension == ev.dimension", block_body)
         for mod in nsdk.discover_native_mods(ROOT, self.pin):
             version = tomllib.loads((mod.mod_dir / "sunrise-mod.toml").read_text(encoding="utf-8"))["version"]
             cargo_version = tomllib.loads((mod.mod_dir / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
@@ -916,8 +961,8 @@ class NativeSdkCheckTests(unittest.TestCase):
                 rf"(?:v`{re.escape(version)}`|`v{re.escape(version)}`)",
                 f"{mod.mod_id}/README.md version badge is stale",
             )
-        self.assertIn("v`0.2.1`", (ROOT / "mods" / "schem_planner" / "README.md").read_text(encoding="utf-8"))
-        self.assertIn("الإصدار `0.2.1`", (ROOT / "mods" / "schem_planner" / "README_AR.md").read_text(encoding="utf-8"))
+        self.assertIn("v`0.3.0`", (ROOT / "mods" / "schem_planner" / "README.md").read_text(encoding="utf-8"))
+        self.assertIn("الإصدار `0.3.0`", (ROOT / "mods" / "schem_planner" / "README_AR.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

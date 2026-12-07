@@ -1,6 +1,6 @@
 # Schematic Build Planner
 
-`schem_planner` · `native` · v`0.2.1` · `side = "both"` · **[Arabic guide](README_AR.md)**
+`schem_planner` · `native` · v`0.3.0` · `side = "both"` · **[Arabic guide](README_AR.md)**
 
 Touch-first, English/Arabic, **strictly non-cheat** build planner for Starling Preview on Android, inspired by Litematica's material list, placement transforms and layer modes — without an auto-printer or any world-editing shortcut.
 

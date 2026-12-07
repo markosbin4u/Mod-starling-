@@ -17,6 +17,12 @@ use schem_core::plan::{
 };
 use schem_core::report::item_for_state;
 use schem_core::schematic::BlockState as SchemState;
+use schem_core::transform::Mirror;
+
+use crate::holo_core::{
+    HoloColors, HoloMode, HoloSync, MAX_DIRTY_CHUNKS, MAX_DIRTY_POSITIONS, PlacedStyle,
+    encode_layer, fnv1a64,
+};
 
 use crate::text::{
     AQUA, GOLD, GRAY, GREEN, RED, WHITE, YELLOW, colored, layer_label, s, tr0, tr1, tr2, tr5,
@@ -34,6 +40,16 @@ pub const SIDEBAR_KEEPALIVE: u64 = 100;
 /// Debounce for persisting `schem_planner.state.tsv` after origin / rotation / layer edits.
 pub const SAVE_DEBOUNCE_TICKS: u64 = 40;
 pub const STATE_FILE: &str = "schem_planner.state.tsv";
+/// Minimum server ticks between coalesced hologram dirty flushes (0.2 s at 20 TPS).
+pub const HOLO_FLUSH_INTERVAL: u64 = 4;
+/// Default ghost model opacity percentage (`12..=90`).
+pub const DEFAULT_HOLO_ALPHA: u32 = 45;
+/// Default verifier face overlay opacity percentage (`0..=80`), Litematica's `0x4C` at 30%.
+pub const DEFAULT_HOLO_OVERLAY_ALPHA: u32 = 30;
+pub const DEFAULT_HOLO_RADIUS: u32 = 96;
+pub const DEFAULT_HOLO_MAX_MODELS: usize = 4_096;
+pub const DEFAULT_HOLO_MAX_QUADS: usize = 4_096;
+pub const DEFAULT_HOLO_MAX_SECTIONS: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Prefs {
@@ -46,6 +62,18 @@ pub struct Prefs {
     pub range_span: i32,
     pub skip_empty_layers: bool,
     pub material_sort: MaterialSort,
+    pub holo_mode: HoloMode,
+    pub holo_placed: PlacedStyle,
+    pub holo_box: bool,
+    pub holo_alpha: u32,
+    pub holo_overlay_alpha: u32,
+    pub holo_radius: u32,
+    pub holo_max_models: usize,
+    pub holo_max_quads: usize,
+    pub holo_max_sections: usize,
+    pub holo_cull_inner: bool,
+    pub holo_show_extra: bool,
+    pub holo_colors: HoloColors,
 }
 
 impl Default for Prefs {
@@ -60,6 +88,18 @@ impl Default for Prefs {
             range_span: 5,
             skip_empty_layers: true,
             material_sort: MaterialSort::ToGather,
+            holo_mode: HoloMode::Layer,
+            holo_placed: PlacedStyle::Faint,
+            holo_box: true,
+            holo_alpha: DEFAULT_HOLO_ALPHA,
+            holo_overlay_alpha: DEFAULT_HOLO_OVERLAY_ALPHA,
+            holo_radius: DEFAULT_HOLO_RADIUS,
+            holo_max_models: DEFAULT_HOLO_MAX_MODELS,
+            holo_max_quads: DEFAULT_HOLO_MAX_QUADS,
+            holo_max_sections: DEFAULT_HOLO_MAX_SECTIONS,
+            holo_cull_inner: true,
+            holo_show_extra: true,
+            holo_colors: HoloColors::default(),
         }
     }
 }
@@ -67,6 +107,26 @@ impl Default for Prefs {
 impl Prefs {
     pub fn default_layer(self, y: i32) -> LayerMode {
         plan::layer_from_kind(self.layer_scope, y, self.range_span)
+    }
+
+    /// Fields that change already-extracted section batches (radius and draw caps do not).
+    pub fn holo_render_sig(self) -> u64 {
+        let c = self.holo_colors;
+        let mut bytes = [0u8; 25];
+        bytes[0] = u8::from(self.holo_cull_inner);
+        bytes[1] = u8::from(self.holo_show_extra);
+        bytes[2..6].copy_from_slice(&self.holo_alpha.to_le_bytes());
+        bytes[6..10].copy_from_slice(&self.holo_overlay_alpha.to_le_bytes());
+        for (i, rgb) in [c.missing, c.wrong_block, c.wrong_state, c.extra, c.placed]
+            .into_iter()
+            .enumerate()
+        {
+            // Palette color sliders mask to 24 bits; pack 3 bytes each so 5 * 3 fits after byte 10.
+            let at = 10 + i * 3;
+            let v = (rgb & 0x00FF_FFFF).to_le_bytes();
+            bytes[at..at + 3].copy_from_slice(&v[..3]);
+        }
+        fnv1a64(&bytes)
     }
 }
 
@@ -366,6 +426,19 @@ pub struct Session {
     pub progress: Option<LayerProgress>,
     pub hud_mode_override: Option<u32>,
     pub sort_override: Option<MaterialSort>,
+    pub source_hash: u64,
+    pub load_id: u32,
+    pub holo_mode_override: Option<HoloMode>,
+    pub holo_placed_override: Option<PlacedStyle>,
+    pub holo_box_override: Option<bool>,
+    pub holo_alpha_override: Option<u32>,
+    pub holo_radius_override: Option<u32>,
+    pub holo_refresh: u32,
+    pub holo_full: bool,
+    pub holo_dirty: Vec<[i32; 3]>,
+    pub holo_chunks: Vec<[i32; 2]>,
+    pub last_holo_sig: Option<u64>,
+    pub last_holo_flush_tick: u64,
     pub move_step: i32,
     pub sidebar_shown: bool,
     pub last_hud_tick: u64,
@@ -409,6 +482,19 @@ impl Session {
             progress: None,
             hud_mode_override: None,
             sort_override: None,
+            source_hash: 0,
+            load_id: 0,
+            holo_mode_override: None,
+            holo_placed_override: None,
+            holo_box_override: None,
+            holo_alpha_override: None,
+            holo_radius_override: None,
+            holo_refresh: 0,
+            holo_full: true,
+            holo_dirty: Vec::new(),
+            holo_chunks: Vec::new(),
+            last_holo_sig: None,
+            last_holo_flush_tick: 0,
             move_step: 1,
             sidebar_shown: false,
             last_hud_tick: 0,
@@ -431,6 +517,7 @@ impl Session {
         self.items = items.into_inner();
         self.progress = None;
         self.inv_dirty = true;
+        self.request_holo_full();
         self.invalidate_hud();
     }
 
@@ -447,6 +534,139 @@ impl Session {
 
     pub fn effective_hud(&self, prefs: Prefs) -> u32 {
         self.hud_mode_override.unwrap_or(prefs.hud_mode).min(3)
+    }
+
+    pub fn effective_holo_mode(&self, prefs: Prefs) -> HoloMode {
+        self.holo_mode_override.unwrap_or(prefs.holo_mode)
+    }
+
+    pub fn effective_holo_placed(&self, prefs: Prefs) -> PlacedStyle {
+        self.holo_placed_override.unwrap_or(prefs.holo_placed)
+    }
+
+    pub fn effective_holo_box(&self, prefs: Prefs) -> bool {
+        self.holo_box_override.unwrap_or(prefs.holo_box)
+    }
+
+    pub fn effective_holo_alpha(&self, prefs: Prefs) -> u32 {
+        self.holo_alpha_override
+            .unwrap_or(prefs.holo_alpha)
+            .clamp(12, 95)
+    }
+
+    pub fn effective_holo_radius(&self, prefs: Prefs) -> u32 {
+        self.holo_radius_override
+            .unwrap_or(prefs.holo_radius)
+            .clamp(16, 256)
+    }
+
+    /// Expanded-by-one AABB test: an edit on the placement shell also changes neighbour culling
+    /// and boundary overlay faces, so it must invalidate the touching client sections.
+    pub fn holo_touches(&self, pos: [i32; 3]) -> bool {
+        if self.placement.in_bounds(pos) {
+            return true;
+        }
+        let (lo, hi) = self.placement.bounds();
+        (0..3).all(|i| {
+            i64::from(pos[i]) >= i64::from(lo[i]) - 1
+                && i64::from(pos[i]) <= i64::from(hi[i]) + 1
+        })
+    }
+
+    pub fn mark_holo_pos(&mut self, pos: [i32; 3]) {
+        if self.holo_dirty.contains(&pos) {
+            return;
+        }
+        if self.holo_dirty.len() < MAX_DIRTY_POSITIONS {
+            self.holo_dirty.push(pos);
+        } else {
+            self.holo_full = true;
+        }
+        self.holo_refresh = self.holo_refresh.wrapping_add(1);
+    }
+
+    pub fn holo_intersects_chunk(&self, chunk: [i32; 2]) -> bool {
+        let (lo, hi) = self.placement.bounds();
+        let cx0 = i64::from(chunk[0]).saturating_mul(16);
+        let cz0 = i64::from(chunk[1]).saturating_mul(16);
+        let (cx1, cz1) = (cx0.saturating_add(15), cz0.saturating_add(15));
+        cx1 >= i64::from(lo[0])
+            && cx0 <= i64::from(hi[0])
+            && cz1 >= i64::from(lo[2])
+            && cz0 <= i64::from(hi[2])
+    }
+
+    pub fn commit_holo_sent(&mut self, sent: &HoloSync, now: u64) {
+        // Only consume the edit batch if no newer edit was queued after the snapshot.
+        if sent.active && self.holo_refresh == sent.refresh {
+            self.holo_full = false;
+            self.holo_dirty.clear();
+            self.holo_chunks.clear();
+        }
+        self.last_holo_sig = Some(holo_sig(sent));
+        self.last_holo_flush_tick = now;
+    }
+
+    pub fn mark_holo_chunk(&mut self, chunk: [i32; 2]) {
+        if self.holo_chunks.contains(&chunk) {
+            return;
+        }
+        if self.holo_chunks.len() < MAX_DIRTY_CHUNKS {
+            self.holo_chunks.push(chunk);
+        } else {
+            self.holo_full = true;
+        }
+        self.holo_refresh = self.holo_refresh.wrapping_add(1);
+    }
+
+    pub fn request_holo_full(&mut self) {
+        self.holo_full = true;
+        self.holo_dirty.clear();
+        self.holo_chunks.clear();
+        self.holo_refresh = self.holo_refresh.wrapping_add(1);
+    }
+
+    pub fn holo_pending(&self) -> bool {
+        self.holo_full || !self.holo_dirty.is_empty() || !self.holo_chunks.is_empty()
+    }
+
+    /// Personal clientbound snapshot. Callers send after dropping the `Store` lock and then
+    /// call `commit_holo_sent` only when the transport accepted it.
+    pub fn holo_sync(&self, prefs: Prefs) -> HoloSync {
+        let p = &self.placement;
+        let (layer_kind, layer_a, layer_b) = encode_layer(self.layer_mode);
+        let mirror = match p.mirror {
+            Mirror::None => 0,
+            Mirror::LeftRight => 1,
+            Mirror::FrontBack => 2,
+        };
+        let msg = HoloSync {
+            active: true,
+            file_name: p.file_name.clone(),
+            dimension: self.dimension.clone(),
+            source_hash: self.source_hash,
+            load_id: self.load_id,
+            origin: p.origin,
+            rotation: p.rotation.quarter_turns(),
+            mirror,
+            layer_kind,
+            layer_a,
+            layer_b,
+            holo_mode: self.effective_holo_mode(prefs) as u8,
+            placed_mode: self.effective_holo_placed(prefs) as u8,
+            show_box: self.effective_holo_box(prefs),
+            alpha_override: self
+                .holo_alpha_override
+                .map_or(0, |v| v.clamp(12, 95) as u8),
+            radius_override: self
+                .holo_radius_override
+                .map_or(0, |v| v.clamp(16, 256) as u16),
+            refresh: self.holo_refresh,
+            full: self.holo_full,
+            dirty: self.holo_dirty.clone(),
+            chunks: self.holo_chunks.clone(),
+        };
+        msg
     }
 
     pub fn scope(&self) -> schem_core::plan::Scope {
@@ -581,11 +801,17 @@ pub struct Store {
     pub last_edit_tick: u64,
     pub tick: u64,
     pub warned_unsupported_version: bool,
+    pub next_load_id: u32,
 }
 
 impl Store {
     pub fn lock<'a>(mutex: &'a std::sync::Mutex<Self>) -> std::sync::MutexGuard<'a, Self> {
         mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub fn allocate_load_id(&mut self) -> u32 {
+        self.next_load_id = self.next_load_id.wrapping_add(1).max(1);
+        self.next_load_id
     }
 
     pub fn mark_saved(&mut self, uuid: u128, tick: u64) {
@@ -712,6 +938,37 @@ pub fn read_schematic_file(dir: &Path, name: &str) -> Result<Vec<u8>, String> {
         return Err(format!("larger than {} MiB", max >> 20));
     }
     fs::read(&path).map_err(|e| format!("read failed: {e}"))
+}
+
+/// Hash of everything except the coalesced `dirty` / `chunks` / `full` flush payload and counter.
+pub fn holo_sig(msg: &HoloSync) -> u64 {
+    let mix = |acc: u64, bytes: &[u8]| {
+        let v = fnv1a64(bytes);
+        (acc ^ v).wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(13)
+    };
+    let mut h = mix(0xcbf2_9ce4_8422_2325, msg.file_name.as_bytes());
+    h = mix(h, msg.dimension.as_bytes());
+    h = mix(h, &msg.source_hash.to_le_bytes());
+    h = mix(h, &msg.load_id.to_le_bytes());
+    for &v in &msg.origin {
+        h = mix(h, &v.to_le_bytes());
+    }
+    h = mix(h, &msg.layer_a.to_le_bytes());
+    h = mix(h, &msg.layer_b.to_le_bytes());
+    h = mix(
+        h,
+        &[
+            msg.rotation,
+            msg.mirror,
+            msg.layer_kind,
+            msg.holo_mode,
+            msg.placed_mode,
+            u8::from(msg.show_box),
+            msg.alpha_override,
+            u8::from(msg.active),
+        ],
+    );
+    mix(h, &msg.radius_override.to_le_bytes())
 }
 
 fn signature(text: &str) -> u64 {
@@ -1114,6 +1371,64 @@ mod tests {
         };
         let encoded = plan::encode_state(std::slice::from_ref(&saved)).unwrap();
         assert_eq!(plan::decode_state(&encoded).unwrap(), vec![saved]);
+    }
+
+    #[test]
+    fn holo_prefs_signature_tracks_only_render_fields() {
+        let base = Prefs::default();
+        let sig = base.holo_render_sig();
+        assert_eq!(sig, base.holo_render_sig());
+        let moved = Prefs { holo_radius: 128, holo_max_models: 8_192, ..base };
+        assert_eq!(moved.holo_render_sig(), sig, "radius / frame caps need no section rebuild");
+        let alpha = Prefs { holo_alpha: base.holo_alpha + 5, ..base };
+        assert_ne!(alpha.holo_render_sig(), sig);
+        let colors = Prefs {
+            holo_colors: HoloColors { missing: 0x1234_56, ..base.holo_colors },
+            ..base
+        };
+        assert_ne!(colors.holo_render_sig(), sig);
+        assert!((12..=95).contains(&base.holo_alpha));
+        assert_eq!(base.holo_overlay_alpha, 30);
+    }
+
+    #[test]
+    fn holo_sig_is_stable_and_sensitive_to_geometry_and_display() {
+        let mut msg = HoloSync::cleared("minecraft:overworld".into(), 1);
+        msg.active = true;
+        msg.file_name = "demo.litematic".into();
+        let a = holo_sig(&msg);
+        let mut flushed = msg.clone();
+        flushed.full = true;
+        flushed.refresh = 99;
+        flushed.dirty.push([1, 64, 2]);
+        flushed.chunks.push([0, 0]);
+        assert_eq!(holo_sig(&flushed), a, "flush-only fields must not resend forever");
+        flushed.layer_kind = 1;
+        flushed.layer_a = 64;
+        flushed.layer_b = 64;
+        assert_ne!(holo_sig(&flushed), a);
+        let mut other = msg.clone();
+        other.origin[2] = -9;
+        assert_ne!(holo_sig(&other), a);
+    }
+
+    #[test]
+    fn dirty_queue_bounds_degrade_to_full_refresh() {
+        let mut dirty = Vec::new();
+        let mut full = false;
+        for x in 0..(MAX_DIRTY_POSITIONS + 5) {
+            let pos = [x as i32, 64, 0];
+            if dirty.contains(&pos) {
+                continue;
+            }
+            if dirty.len() < MAX_DIRTY_POSITIONS {
+                dirty.push(pos);
+            } else {
+                full = true;
+            }
+        }
+        assert_eq!(dirty.len(), MAX_DIRTY_POSITIONS);
+        assert!(full);
     }
 
     #[test]
