@@ -1,0 +1,15 @@
+id = "schem_planner"
+name = "Schematic Build Planner"
+version = "0.2.0"
+description = "Touch-first EN/AR schematic build planner: Litematica / Sponge / structure / MCEdit import, real stack & shulker math, per-Y layer guide, personal progress HUD, and clickable origin/rotate/mirror controls. Non-cheat: never places or gives blocks."
+authors = ["markosbin4u"]
+license = "MIT"
+homepage = "https://github.com/markosbin4u/Mod-starling-"
+issues = "https://github.com/markosbin4u/Mod-starling-/issues"
+side = "both"
+
+# Pinned to Starling Preview 8 (preview-2026.12.05).
+# Starling's Compile v2 builds this against the exact Preview APK on the phone.
+[native]
+game = "26.3"
+sunrise = "7a34d592d5da792abe8a003eaab564f2711a83fb"

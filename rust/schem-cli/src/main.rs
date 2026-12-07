@@ -17,12 +17,13 @@ const USAGE: &str = "\
 schem-cli — schematic materials & layer reports (Litematica / Sponge / structure NBT / MCEdit)
 
 USAGE:
-  schem-cli report <file> [--json] [--out-json PATH] [--out-md PATH] [--no-fluids] [--no-layers]
+  schem-cli report <file> [--json] [--out-json PATH] [--out-md PATH] [--no-fluids] [--no-layers] [--pure-inflate]
   schem-cli inspect <file>
   schem-cli roundtrip <input> <output.litematic>
 
 OUTPUT:
-  Canonical JSON (`schem.report.v1`) is byte-for-byte identical to `tools/schem.py`.";
+  Canonical JSON (`schem.report.v1`) is byte-for-byte identical to `tools/schem.py`.
+  `--pure-inflate` forces the dependency-free `schem_core::inflate` backend used in `.smod` builds.";
 
 fn run(args: &[String]) -> Result<String, String> {
     let Some(cmd) = args.first().map(String::as_str) else {
@@ -52,6 +53,7 @@ fn cmd_report(args: &[String]) -> Result<String, String> {
     let mut input: Option<&str> = None;
     let mut opts = ReportOptions::default();
     let mut stdout_json = false;
+    let mut pure_inflate = false;
     let mut out_json: Option<&str> = None;
     let mut out_md: Option<&str> = None;
 
@@ -59,6 +61,7 @@ fn cmd_report(args: &[String]) -> Result<String, String> {
     while i < args.len() {
         match args[i].as_str() {
             "--json" => stdout_json = true,
+            "--pure-inflate" => pure_inflate = true,
             "--no-fluids" => opts.include_fluids = false,
             "--no-layers" => opts.include_layers = false,
             "--out-json" => {
@@ -80,7 +83,11 @@ fn cmd_report(args: &[String]) -> Result<String, String> {
     }
     let input = input.ok_or_else(|| format!("report needs an input file\n\n{USAGE}"))?;
     let bytes = read_input(input)?;
-    let (json, mut md) = report::analyze_bytes(&bytes, opts)?;
+    let (json, mut md) = if pure_inflate {
+        report::analyze_bytes_pure(&bytes, opts)?
+    } else {
+        report::analyze_bytes(&bytes, opts)?
+    };
     md = format!("<!-- Source: `{input}` -->\n\n{md}");
 
     if let Some(path) = out_json {

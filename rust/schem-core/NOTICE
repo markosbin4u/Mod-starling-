@@ -11,8 +11,9 @@ original idea, design and feature set goes to:
 - Litematica Printer by aleksilassila
 
 The original Litematica source is not included in this repository. The
-`.litematic` reader, transforms, verifier, material list and printer planning
-are adapted from Horizonmatica under the MIT license; see LICENSE.
+`.litematic` reader, transforms, verifier and material list are adapted from
+Horizonmatica under the MIT license; see LICENSE. The auto-build `printer`
+planner is intentionally NOT ported or shipped in any Starling Mods artifact.
 
 Starling Mods adaptation (2026, markosbin4u / Starling Mods contributors):
 - Extracted the game-independent `core.rs` into the standalone `schem-core` crate.
@@ -24,3 +25,8 @@ Starling Mods adaptation (2026, markosbin4u / Starling Mods contributors):
   dedented, parsed with `trim()`, and covered by a 1,695-row integrity test.
 - Added `report` (deterministic JSON/Markdown material & layer reports), golden
   straddling-palette fixtures, and the companion `schem-cli` / `tools/schem.py`.
+- Stage 2 (2026): added `inflate` (safe-Rust RFC 1950/1951/1952 reader so the
+  `.smod` builds with zero crates.io dependencies) and `plan` (placement-aware
+  per-layer material plans, real stack/shulker/double-chest math, `schem.plan.v1`
+  exports and bounded saved-placement state), wired into `mods/schem_planner`
+  via `tools/sync_schem_core.py` against Starling's `sunrise-mod-api`.

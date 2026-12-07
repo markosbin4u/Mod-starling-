@@ -24,6 +24,9 @@ jobs:
       - name: Run tooling test suite
         run: python3 tools/test_tooling.py
 
+      - name: Verify vendored schem-core matches rust/schem-core
+        run: python3 tools/sync_schem_core.py --check
+
       - name: Validate every mod against starling.json
         run: python3 tools/smod.py check --all --strict-pin
 

@@ -220,10 +220,20 @@ pub fn analyze(schematic: &Schematic, format: Format, options: ReportOptions) ->
 /// Loads bytes and returns canonical JSON + Markdown in one pass.
 pub fn analyze_bytes(bytes: &[u8], options: ReportOptions) -> Result<(String, String), String> {
     let (schematic, format) = crate::formats::load(bytes)?;
-    let report = analyze(&schematic, format, options);
+    Ok(analyze_pair(&schematic, format, options))
+}
+
+/// [`analyze_bytes`], always decompressing with the dependency-free [`crate::inflate`] reader.
+pub fn analyze_bytes_pure(bytes: &[u8], options: ReportOptions) -> Result<(String, String), String> {
+    let (schematic, format) = crate::formats::load_pure(bytes, crate::schematic::MAX_UNPACKED)?;
+    Ok(analyze_pair(&schematic, format, options))
+}
+
+fn analyze_pair(schematic: &Schematic, format: Format, options: ReportOptions) -> (String, String) {
+    let report = analyze(schematic, format, options);
     let json = report.to_canonical_json();
     let md = render_markdown(&report);
-    Ok((json, md))
+    (json, md)
 }
 
 fn get<'a>(v: &'a Json, key: &str) -> &'a Json {

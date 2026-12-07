@@ -1,0 +1,14 @@
+[package]
+name = "mod-schem_planner"
+version = "0.2.0"
+edition = "2024"
+license = "MIT"
+description = "Touch-first, bilingual non-cheat schematic build planner for Starling Preview"
+
+[dependencies]
+# Fetched into .sunrise/sdk/ by `cargo sunrise-mod`; Compile v2 swaps in the game's own API crate.
+sunrise-mod-api = { path = ".sunrise/sdk/api/crates/sunrise-mod-api" }
+# Synced byte-for-byte from rust/schem-core by `python3 tools/sync_schem_core.py`.
+# Zero crates.io dependencies: uses the safe-Rust `schem_core::inflate` backend so
+# Starling's native stager resolves nothing outside this `.smod` (except the game SDK).
+schem-core = { path = "src/schem_core", default-features = false }

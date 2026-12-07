@@ -94,6 +94,27 @@ fn straddling_v7_roundtrip_and_materials() {
 }
 
 #[test]
+fn pure_inflate_backend_matches_default_on_all_wrappers() {
+    let s = wide_palette_schematic();
+    let root = crate::nbt::read_file_bytes(&s.to_bytes(), crate::schematic::MAX_UNPACKED).unwrap();
+    let plain = crate::nbt::write("", &root);
+    let gz = s.to_bytes();
+    let stored_gz = crate::inflate::gzip_store(&plain);
+    let stored_zl = crate::inflate::zlib_store(&plain);
+    let (want, _) = report::analyze_bytes(&plain, ReportOptions::default()).unwrap();
+    for bytes in [&plain, &gz, &stored_gz, &stored_zl] {
+        let (got, _) = report::analyze_bytes(bytes, ReportOptions::default()).unwrap();
+        let (pure, _) = report::analyze_bytes_pure(bytes, ReportOptions::default()).unwrap();
+        assert_eq!(pure, want);
+        assert_eq!(got, want);
+    }
+    assert!(formats::load_pure(&stored_gz, 16).is_err(), "unpacked cap is enforced");
+    assert!(formats::load_with_limit(&gz, 16).is_err(), "default cap is enforced");
+    assert!(formats::load_pure(&stored_gz, 1 << 20).is_ok());
+}
+
+#[cfg(feature = "flate2-backend")]
+#[test]
 fn zlib_wrapped_nbt_matches_gzip_reader() {
     use std::io::Write;
 
@@ -107,7 +128,9 @@ fn zlib_wrapped_nbt_matches_gzip_reader() {
     assert_eq!(loaded.block_count(), s.block_count());
     let (gz_json, _) = report::analyze_bytes(&s.to_bytes(), ReportOptions::default()).unwrap();
     let (zl_json, _) = report::analyze_bytes(&zbytes, ReportOptions::default()).unwrap();
+    let (pure_json, _) = report::analyze_bytes_pure(&zbytes, ReportOptions::default()).unwrap();
     assert_eq!(gz_json, zl_json);
+    assert_eq!(pure_json, gz_json);
 }
 
 #[test]

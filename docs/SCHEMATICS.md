@@ -1,10 +1,11 @@
 # Schematic toolkit (Litematica-inspired build planning for Starling)
 
-Stage 1 delivers the **game-independent core** of a Litematica-inspired build-planning toolkit for **Starling Preview** (Minecraft: Java Edition `26.3` on Android): load a schematic, count exactly what it needs, convert counts into **stacks → shulker boxes → double chests**, break non-air blocks down **per Y layer**, and convert supported formats into a clean `.litematic` v7 file.
+This toolkit brings Litematica-inspired, **non-cheat** build planning to **Starling Preview** (Minecraft: Java Edition `26.3` on Android): load a schematic, count exactly what it needs, convert counts into **stacks → shulker boxes → double chests**, break non-air blocks down **per Y layer**, follow a touch-first in-game layer guide, and convert supported formats into a clean `.litematic` v7 file.
 
-- **Rust:** [`rust/schem-core`](../rust/schem-core/README.md) library + [`rust/schem-cli`](../rust/README.md) binary (`std` + pure-Rust `flate2` for gzip/zlib; `#![forbid(unsafe_code)]`; no game or rendering dependencies).
-- **Python:** [`tools/schem.py`](../tools/schem.py) CLI using **only the Python 3.11+ standard library** (including NBT, gzip/zlib, bit arrays, all four readers, and the v7 writer).
-- **Shared contract:** both engines emit canonical **`schem.report.v1`** JSON and are checked **byte-for-byte** against each other in [Schematics CI](https://github.com/markosbin4u/Mod-starling-/actions/workflows/schematics.yml).
+- **Stage 1 — Rust:** [`rust/schem-core`](../rust/schem-core/README.md) library + [`rust/schem-cli`](../rust/README.md) binary (`std` + pure-Rust `flate2` by default, or `--no-default-features` with safe-Rust `inflate` for gzip/zlib/raw NBT; `#![forbid(unsafe_code)]`; no game or rendering dependencies).
+- **Stage 1 — Python:** [`tools/schem.py`](../tools/schem.py) CLI using **only the Python 3.11+ standard library** (including NBT, gzip/zlib, bit arrays, all four readers, and the v7 writer).
+- **Stage 2 — In-game mod:** [`mods/schem_planner`](../mods/schem_planner/README.md) ([Arabic guide](../mods/schem_planner/README_AR.md)), a native `.smod` (`experimental`) that syncs `schem-core` in-tree, maps states through the live `26.3` item registry & stack sizes, shows a personal EN/AR sidebar/action-bar guide, persists placements per player, and exports **`schem.plan.v1`** plans.
+- **Shared contract:** `schem-cli` (`flate2` and `--pure-inflate`) and `tools/schem.py` emit canonical **`schem.report.v1`** JSON checked **byte-for-byte** against each other in [Schematics CI](https://github.com/markosbin4u/Mod-starling-/actions/workflows/schematics.yml).
 - **Non-cheat boundary:** the auto-build **`printer` planner is deliberately excluded**. Reports, layer guides, placements, and verification assist builders without auto-placing blocks.
 
 ## Quick start
@@ -33,11 +34,15 @@ With a stable Rust toolchain (edition 2024 / `let`-chains support):
 
 ```bash
 cd rust
-cargo test --workspace --all-targets
+cargo test --locked --workspace --all-targets
+cargo test --locked -p schem-core --no-default-features --all-targets   # safe-Rust inflate backend
 cargo run -p schem-cli -- report ../path/to/build.litematic --json
+cargo run -p schem-cli -- report ../path/to/build.litematic --json --pure-inflate
 cargo run -p schem-cli -- inspect ../path/to/build.schem
 cargo run -p schem-cli -- roundtrip ../path/to/build.schem /tmp/build.litematic
 ```
+
+`--pure-inflate` exercises the same std-only RFC 1950 / 1951 / 1952 decoder (`schem_core::inflate`) used by the Android `.smod`, where `flate2` cannot be fetched by Compile v2.
 
 ## Supported formats &amp; edge cases
 
@@ -92,11 +97,12 @@ Non-64-stack items (ender pearls, snowballs, signs, buckets, tools, etc.) take m
 
 | Layer | Coverage | Where it runs |
 | --- | --- | --- |
-| Rust unit + regression | **48 tests**: upstream area/bitarray/NBT/formats/materials/placement/transform/verify tests + straddling 288-state v7 report, zlib NBT parity, canonical JSON stability, and 1,695-row legacy-table integrity | `cargo test --workspace --all-targets` in Schematics CI |
-| Rust lints | `cargo clippy --workspace --all-targets -- -D warnings` | Schematics CI |
-| Python stdlib suite | **27 tests**: NBT widths/MUTF-8/truncation, independent big-int bitarray model, material &amp; container edge cases, all 6 fixtures, cell-exact roundtrips, legacy TSV↔Rust `TABLE` sync, `ci_annotate`, workflow YAML indent guard, CLI | Local + `python-tool` + cross-check job |
-| Cross-language parity | `schem-cli` vs `schem.py` canonical JSON compared **byte-for-byte** across **6 fixtures × 3 option sets** (`default`, `--no-fluids`, `--no-layers`), plus example Markdown/TSV/JSON &amp; v7 conversions uploaded as CI artifacts | Schematics CI (`SCHEM_REQUIRE_RUST=1`) |
-| Real-world sample | `mansin-medieval-ub7ndx24.litematic` checked against recorded digest + aggregate golden + `Metadata.TotalBlocks` + full 64,155-cell roundtrip; byte-identical Rust check also runs automatically when `SCHEM_SAMPLE` / `fixtures/local/` is mounted | Verified locally; opt-in path in CI |
+| Rust unit + regression | **68 `#[test]` cases** in `schem-core`: upstream area/bitarray/NBT/formats/materials/placement/transform/verify tests, straddling 288-state v7 report, zlib NBT parity, canonical JSON stability, 1,695-row legacy-table integrity, **10 `inflate` tests** (deterministic Python-`zlib` vectors, stored/fixed/dynamic blocks, gzip, distance copy, truncation &amp; corruption), **9 `plan` tests** (multi-region overlap, gather stacks/shulkers, `schem.plan.v1` exports, TSV state roundtrip), and 5 sample-gated golden tests | `cargo test --locked --workspace --all-targets` **and** `--no-default-features` in Schematics CI |
+| Rust lints | `cargo clippy --locked --workspace --all-targets -- -D warnings`, plus `schem-core --no-default-features` and a staged copy of `mods/schem_planner/src/schem_core` tested &amp; linted `--offline` outside the repository | Schematics CI |
+| Python stdlib suite | **28 tests**: NBT widths/MUTF-8/truncation, independent big-int bitarray model, material &amp; container edge cases, all **8 fixtures** (incl. RFC 1950 zlib `.schem` &amp; raw `.nbt`), cell-exact roundtrips, legacy TSV↔Rust `TABLE` sync, `ci_annotate`, workflow pure-inflate/vendored gates, CLI | Local + `python-tool` + cross-check job |
+| Cross-backend &amp; cross-language parity | Canonical JSON compared **byte-for-byte** across **8 fixtures × 3 option sets** (`default`, `--no-fluids`, `--no-layers`) for **`schem-cli` (flate2) == `schem-cli --pure-inflate` == `schem.py`**; CI also `cmp`s both backends on the real sample and uploaded example reports when present | Schematics CI (`SCHEM_REQUIRE_RUST=1`) |
+| Mod-side gates | **13 Rust unit tests** in `mods/schem_planner/src` (arg parsing, layer resolution, file guards, live mapping, HUD modes, no-host `NoGame` prefs) + **`SchemPlannerGateTests`** in `tools/test_tooling.py` (vendored sync &amp; zero external deps, `/schem` trie, non-cheat entry lint, EN/AR `trN` `%s` arity &amp; orphan keys, setting condition order); `sync_schem_core.py --check` runs in **both** workflows | Mods CI + Schematics CI |
+| Real-world sample | `mansin-medieval-ub7ndx24.litematic` checked against recorded digest + aggregate golden + `Metadata.TotalBlocks` + full 64,155-cell roundtrip; byte-identical Rust `flate2`/`--pure-inflate`/Python check also runs when `SCHEM_SAMPLE` / `fixtures/local/` is mounted | Verified locally; opt-in path in CI |
 
 ### Real sample: `mansin-medieval-ub7ndx24.litematic`
 
@@ -139,14 +145,40 @@ Extracting `core.rs` into a testable crate surfaced a bug that in-mod mixin buil
 
 Fix: dedented the table, added defensive `trim()`, exposed `TABLE` read-only, synced `tools/data/legacy_blocks.tsv` byte-for-byte with a drift test, and added a 1,695-row integrity test plus MCEdit fixtures in both engines. Existing upstream MCEdit tests (`legacy_state(1 << 4 | 1) == granite`, doors, chests, colors) now pass under `cargo test`.
 
+## Stage 2: `schem_planner` native mod (Preview 8)
+
+Full player guides: **[English](../mods/schem_planner/README.md)** · **[Arabic guide](../mods/schem_planner/README_AR.md)**.
+
+### Vendoring & why `flate2` is optional
+
+Starling's on-device native builder stages the `.smod` in an isolated directory: path dependencies escaping the package are rejected, and network crate resolution is not part of the mod build contract. [`tools/sync_schem_core.py`](../tools/sync_schem_core.py) copies `rust/schem-core/src/*.rs`, `LICENSE` and `NOTICE` into `mods/schem_planner/src/schem_core/` and generates a standalone `Cargo.toml` with concrete `version` / `edition` (no `[workspace]` inheritance) and `default = []`. Both CI workflows fail on drift via `python3 tools/sync_schem_core.py --check`, and Schematics CI copies that vendored directory to `$RUNNER_TEMP` and runs `cargo test` / `clippy` **`--offline`** against its own manifest.
+
+### Android schematic import
+
+`/schem folder` creates and prints the exact per-profile `host.config_dir()/schematics` path with a `CopyToClipboard` button:
+
+- **SAF / documents provider (default):** Android **Files → Starling Preview → `config/schematics/`** supports creating folders and copying `*/*` files into them without broad storage permissions.
+- **All-files access (Android 11+):** shared root `/storage/emulated/0/StarlingPreview/` (Preview, `.preview` app), `StarlingDev/` (`.dev`) or `Starling/` (release) → `config/schematics/`.
+- **Isolated profile:** `<home>/profiles/<profile>/config/schematics/`.
+
+Files are capped at 16 MiB compressed / 64 MiB inflated; directory listing is non-recursive, regular files only, ≤ 2,000 entries.
+
+### Live game integration & verifier budget
+
+- **Live item mapping:** `ServerHost::block_item` (`Block.asItem`), `max_stack_size` (`Item.getMaxStackSize`) and `hover_name` (`ItemStack::getHoverName` → `text_string`), plus `schem-core` crop→seed / wall→standing / fluid→bucket rules; unresolvable states are surfaced explicitly.
+- **Read-only inventory:** `PlayerRef::with_inventory` sums slots `0..36` + offhand `40`, capped at the scope's required count.
+- **Layer verification:** entering a layer scans non-air schematic cells at that `Y` up to **8,192** `LevelRef::block_state` reads (larger layers fall back to incremental live-delta mode); subsequent `block_changed` events update counts in O(1) from `event.old` / `event.new` after a dimension + AABB check, with no world reads.
+- **HUD:** personal `Sidebar` (≤ 15 lines) and/or action bar; sends are throttled (≥ 10 ticks, only on change or keepalive) and inventory re-reads are throttled (20 ticks).
+- **Persistence & exports:** atomic debounced `schem_planner.state.v1` TSV at `config/schematics/schem_planner.state.tsv`, join restore in the saved dimension, and `/schem export [json|md|tsv]` writing canonical `schem.plan.v1` under `config/schematics/exports/`.
+
 ## Roadmap for game integration
 
 | Stage | Deliverable | State |
 | --- | --- | --- |
-| **1 — Core &amp; reports** | Standalone `schem-core`, `schem-cli`, stdlib `schem.py`, canonical `schem.report.v1`, cross-checked fixtures, real-sample golden, CI | ✅ Complete |
-| **2 — Preview 8 native `.smod`** | Safe `mod_api` build-planner UI in English &amp; Arabic (`en_us` / `ar_sa`): import `.litematic`/`.schem`, material &amp; layer views, origin / rotation / mirror / layer mode, live item stack sizes, touch-first menus, documented Android import | 📋 Next |
-| **3 — World verifier &amp; progress** | Bounded scheduled scanning (no per-tick full scans) using `verify::classify` / `Tally` (`Correct`, `Missing`, `Extra`, `WrongBlock`, `WrongState`), layer-by-layer progress, phone-tested on ARM64 | 📋 Planned |
-| **4 — Hologram feasibility spike** | Investigate translucent schematic overlay support on Sunrise; isolate or adapt rendering only if a supported path exists | 🧪 Research |
+| **1 — Core &amp; reports** | Standalone `schem-core`, `schem-cli`, stdlib `schem.py`, canonical `schem.report.v1`, 8 cross-checked fixtures, real-sample golden, CI | ✅ Complete |
+| **2 — Preview 8 native `.smod`** | Safe `mod_api` build planner in EN/AR: all 4 formats via std-only `inflate`, live items &amp; stack sizes, `Total / Carried / To gather` + shulkers, origin / rotation / mirror / `LayerMode`, touch buttons, personal HUD, atomic state restore, `schem.plan.v1` export | 🧪 Packaged &amp; CI-gated (`experimental`; awaiting on-device ARM64 verification) |
+| **3 — Verifier &amp; progress polish** | On-device ARM64 tuning of bounded layer scans / live deltas (`Correct`, `Missing`, `Extra`, `WrongBlock`, `WrongState` via `verify::classify`), multi-region tallies, large-build stress tests | 📋 Planned |
+| **4 — Hologram feasibility spike** | Investigate translucent schematic overlay support on Sunrise; isolate or adapt rendering only if a supported public path exists | 🧪 Research |
 
 Auto-printer / auto-placement remains **out of scope** for public/community builds (`#mods` rule: cheat/hack mods are not acceptable). At most, single-player-only placement planning data stays in `schem-core` consumers without automated world interaction.
 
@@ -155,4 +187,4 @@ Auto-printer / auto-placement remains **out of scope** for public/community buil
 - Adapted from the game-independent `core.rs` of the **MIT-licensed** Litematica Horizon port (`keksi2k`, 2026) / **[Horizonmatica](https://github.com/horizon-rust/horizonmatica)** ([Horizon](https://github.com/horizon-rust/horizon)).
 - Original schematic mod design: **[Litematica](https://github.com/maruohon/litematica)** by **masa (`maruohon`)**, maintained for newer versions by **[Sakura-Ryoko](https://github.com/Sakura-Ryoko)**; printer design credit: **[aleksilassila / litematica-printer](https://github.com/aleksilassila/litematica-printer)**.
 - Upstream Litematica and MaLiLib are **LGPLv3**: no code, classes, translations, or assets were copied from the Fabric JARs into this MIT repository.
-- Upstream MIT terms and credits are preserved in [`rust/schem-core/LICENSE`](../rust/schem-core/LICENSE) and [`rust/schem-core/NOTICE`](../rust/schem-core/NOTICE). Sample build credit: **`ImBlueMoonMc`**.
+- Upstream MIT terms and credits are preserved in [`rust/schem-core/LICENSE`](../rust/schem-core/LICENSE), [`rust/schem-core/NOTICE`](../rust/schem-core/NOTICE), [`mods/schem_planner/NOTICE`](../mods/schem_planner/NOTICE), and the synced `LICENSE` / `NOTICE` inside the `.smod`. Sample build credit: **`ImBlueMoonMc`**.
