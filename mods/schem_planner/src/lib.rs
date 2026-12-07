@@ -1,19 +1,23 @@
 //! Schematic Build Planner for Starling Preview 8 (Minecraft `26.3`).
 //!
-//! Touch-first, bilingual (English / Arabic), strictly non-cheat build planning:
+//! Touch-first, bilingual (English / Arabic) build planning with a Litematica-style world hologram:
 //! - imports `.litematic`, Sponge `.schem` (v1-v3), vanilla structure `.nbt` and MCEdit
 //!   `.schematic` from `config/schematics/` using `schem-core`'s safe-Rust inflater
 //!   (zero crates.io dependencies inside the `.smod`);
 //! - maps transformed palette states through the live game registry (`Block.asItem`,
 //!   `Item.maxStackSize`, localized `hoverName`), then caches a `PlacementPlan` keyed by
 //!   `Placement::revision`;
-//! - answers `/schem` with tappable load / move / rotate / mirror / layer / material / export
-//!   controls and shows a personal (at most 15-line) `Sidebar` and/or action bar;
+//! - renders true block-state ghost copies and five-color verifier shells (`Follow layer` / `All`
+//!   / `Off`), placement/layer guides, and an optional typed `schem_planner:holo` sync whose client
+//!   extraction is tick-budgeted and whose render hook performs zero world or file reads;
+//! - answers `/schem` and `/schem holo` with tappable load / move / rotate / mirror / layer /
+//!   hologram / material / export controls and shows a personal (≤15-line) `Sidebar`/action bar;
 //! - scans at most `MAX_LAYER_PROBE` non-air cells once per entered layer, then updates counts
 //!   in O(1) from `BlockChangedEvent.old` / `.new` when the edit is inside the placement AABB.
 //!
-//! Never places, breaks, rotates or gives blocks in the world, never runs world-edit commands,
-//! performs no per-tick file I/O or full-volume scans, and ships no auto-printer.
+//! Public/community-build safe: never places, breaks, rotates or gives blocks in the world, never
+//! runs world-edit commands or sends world-changing packets, performs no per-tick file I/O or
+//! full-volume scans, and ships no automated block placement.
 
 // `deny` (not `forbid`) so Starling's prebuilt entry wrapper can attach its export shims.
 #![deny(unsafe_code)]
@@ -32,6 +36,7 @@ use mod_api::{
     ClientHost, ClientLevelLoadEvent, ClientLevelUnloadEvent, ClientReloadHost,
     ClientResourcesReloadedEvent, ClientSetupContext, ClientSetupEvent, ClientTickPreEvent, Hooks,
     Host, LevelHost, PlayerChangedDimensionEvent, PlayerLoggedInEvent, PlayerLoggedOutEvent,
+    PlayerRespawnedEvent,
     RegisterClientCommandsEvent, RegisterCommandsEvent, Registrar, RegistrationContext, ServerHost,
     ServerStoppingEvent, ServerTickEvent, ServerTickPhase, SettingChangedEvent, SettingError,
     SettingKey, SettingSpec, SubmitCustomGeometryEvent,
@@ -40,9 +45,7 @@ use mod_api::{
 use holo::HoloHub;
 use holo_core::{HoloColors, HoloMode, PlacedStyle};
 use session::{
-    DEFAULT_HOLO_ALPHA, DEFAULT_HOLO_MAX_MODELS, DEFAULT_HOLO_MAX_QUADS, DEFAULT_HOLO_MAX_SECTIONS,
-    DEFAULT_HOLO_OVERLAY_ALPHA, DEFAULT_HOLO_RADIUS, HOLO_FLUSH_INTERVAL, HUD_MIN_INTERVAL, Prefs,
-    SAVE_DEBOUNCE_TICKS, Store, holo_sig, update_hud,
+    HOLO_FLUSH_INTERVAL, HUD_MIN_INTERVAL, Prefs, SAVE_DEBOUNCE_TICKS, Store, holo_sig, update_hud,
 };
 
 const MOD_ID: &str = "schem_planner";
@@ -595,6 +598,18 @@ impl Hooks for SchemPlanner {
         host: &mut dyn ServerHost,
         ev: &mut PlayerChangedDimensionEvent<'_>,
     ) {
+        if !host.on(MOD_ID) {
+            return;
+        }
+        let prefs = self.shared.prefs(host);
+        if prefs.enabled && let Some(player) = host.player(ev.player) {
+            self.shared
+                .holo
+                .sync_player(&self.shared, host, player, prefs, true);
+        }
+    }
+
+    fn player_respawned(&self, host: &mut dyn ServerHost, ev: &mut PlayerRespawnedEvent<'_>) {
         if !host.on(MOD_ID) {
             return;
         }

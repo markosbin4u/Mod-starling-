@@ -19,7 +19,7 @@ use mod_api::{
     ClientHost, ClientReloadHost, ClientSetupContext, Command, Host,
     HostBlockStates, LevelRef, LightCoords, LightLayer, ModelInstance, ModelRef, PayloadId,
     PlayerRef, RegisterClientCommandsEvent, Registrar, RenderAssets, ServerHost,
-    SubmitCustomGeometryEvent, ToClient, WorldDepth, WorldDrawContext, WorldLine, WorldQuad,
+    SubmitCustomGeometryEvent, Text, ToClient, WorldDepth, WorldDrawContext, WorldLine, WorldQuad,
 };
 use schem_core::formats;
 use schem_core::placement::{LayerMode, Placement};
@@ -474,22 +474,15 @@ impl ClientHolo {
     }
 
     pub fn resolve_models(&mut self, assets: &dyn RenderAssets) {
-        let mut resolved = 0usize;
-        let mut needed = 0usize;
         for slot in &mut self.slots {
             slot.model = slot
                 .target
                 .exact
                 .and_then(|state| assets.block_state_model(state).ok());
-            if slot.target.exact.is_some() {
-                needed += 1;
-                if slot.model.is_some() {
-                    resolved += 1;
-                }
-            }
         }
-        // States absent from this game's registry have no model; overlays still highlight them.
-        self.models_ready = self.setup_done && (self.slots.is_empty() || needed > 0 || resolved > 0);
+        // States absent from this game's registry simply keep `model: None`; overlays must still
+        // highlight them, so readiness tracks setup rather than how many models resolved.
+        self.models_ready = self.setup_done;
     }
 
     fn ensure_geometry(&mut self, host: &dyn Host) {
@@ -582,7 +575,7 @@ impl ClientHolo {
         self.tick = self.tick.wrapping_add(1);
         self.cached_prefs = prefs;
         if !host.on(MOD_ID) || !prefs.enabled {
-            if self.sync.is_some() || !self.sections.is_empty() {
+            if self.loaded_geom.is_some() || !self.sections.is_empty() {
                 self.clear_geometry();
                 self.stats = FrameStats::default();
             }
@@ -830,7 +823,7 @@ impl ClientHolo {
             .iter()
             .filter(|(sec, c)| {
                 c.key == key
-                    && !self.dirty.contains(sec)
+                    && !self.dirty.contains(*sec)
                     && section_origin(**sec)
                         .is_some_and(|origin| section_dist2(origin, focus) <= r2)
             })
@@ -999,8 +992,12 @@ fn ghost_light(level: LevelRef, host: &dyn Host, pos: [i32; 3], emission: u8, lo
     }
     let block = level
         .brightness(host, LightLayer::Block, pos)
+        .unwrap_or(0)
         .clamp(0, 15) as u8;
-    let sky = level.brightness(host, LightLayer::Sky, pos).clamp(0, 15) as u8;
+    let sky = level
+        .brightness(host, LightLayer::Sky, pos)
+        .unwrap_or(0)
+        .clamp(0, 15) as u8;
     // Keep underground schematic ghosts legible on phone screens while following sky light.
     LightCoords::new(block.max(emission).max(7), sky.max(5)).unwrap_or(LightCoords::FULL_BRIGHT)
 }
@@ -1034,6 +1031,13 @@ fn neighbor_slot(
         .ok()
         .and_then(|i| cells.get(i))
         .map(|c| c.slot)
+}
+
+/// True only where region precedence explicitly asks for air (`structure_void` stays `None`).
+fn wants_air_cell(placement: &Placement, pos: [i32; 3]) -> bool {
+    placement
+        .wanted_ref(pos)
+        .is_some_and(|r| placement.palette_state(r).is_air())
 }
 
 fn take_section_read(
@@ -1169,7 +1173,7 @@ fn build_section(
                 }
             }
             CellVis::Missing | CellVis::WrongBlock | CellVis::WrongState | CellVis::Extra => {
-                if let Some(model) = info.model {
+                if info.model.is_some() {
                     let mut inst = ModelInstance::at(pos.map(f64::from), 0xFFFF_FFFF)
                         .with_color(model_argb)
                         .with_hidden_faces(crate::holo_core::hidden_mask(covered, prefs.holo_cull_inner));
@@ -1226,11 +1230,7 @@ fn build_section(
                         if !budget.take_detail() && !first_in_tick {
                             break 'regions;
                         }
-                        let wants_air = placement.wanted_ref(pos).is_some_and(|r| {
-                            let st = placement.palette_state(r);
-                            st.is_air() && index.slot_of(r).is_some()
-                        });
-                        if !wants_air {
+                        if !wants_air_cell(placement, pos) {
                             continue;
                         }
                         // Extra world blocks are sparse; cap their highlight quads per section.
@@ -1382,7 +1382,7 @@ fn client_command(
     Some(n)
 }
 
-pub fn holo_mode_label(mode: HoloMode) -> crate::text::Text {
+pub fn holo_mode_label(mode: HoloMode) -> Text {
     match mode {
         HoloMode::Layer => tr0("settings.holo_mode.layer", "Follow layer"),
         HoloMode::All => tr0("settings.holo_mode.all", "All layers"),
@@ -1390,7 +1390,7 @@ pub fn holo_mode_label(mode: HoloMode) -> crate::text::Text {
     }
 }
 
-pub fn placed_style_label(style: PlacedStyle) -> crate::text::Text {
+pub fn placed_style_label(style: PlacedStyle) -> Text {
     match style {
         PlacedStyle::Faint => tr0("settings.holo_placed.faint", "Faint green"),
         PlacedStyle::Hidden => tr0("settings.holo_placed.hidden", "Hidden"),
@@ -1398,9 +1398,9 @@ pub fn placed_style_label(style: PlacedStyle) -> crate::text::Text {
 }
 
 /// One-line legend matching Litematica's five verifier colors.
-pub fn legend_line() -> crate::text::Text {
+pub fn legend_line() -> Text {
     let mut out = tr0("msg.holo_legend", "Colors:");
-    let mut item = |mut t: crate::text::Text, hex: u32| {
+    let item = |mut t: Text, hex: u32| {
         t.style.color = Some(format!("#{:06X}", hex & 0x00FF_FFFF));
         out = out.append(s(" ")).append(t);
     };
@@ -1414,7 +1414,7 @@ pub fn legend_line() -> crate::text::Text {
 }
 
 /// Compact status summary appended to `/schem` (`info_lines`).
-pub fn info_summary(session: &Session, prefs: Prefs) -> crate::text::Text {
+pub fn info_summary(session: &Session, prefs: Prefs) -> Text {
     let mut text = format!(
         "mode={} placed={} box={} alpha={}% r={}",
         match session.effective_holo_mode(prefs) {
@@ -1639,6 +1639,28 @@ mod tests {
         let _ = holo_mode_label(HoloMode::Layer);
         let _ = placed_style_label(PlacedStyle::Faint);
         let _ = legend_line();
+    }
+
+    #[test]
+    fn extra_probe_requires_explicit_region_air_not_void_or_non_air() {
+        let region = Region::from_fn("r", [0, 0, 0], [3, 1, 1], |[x, _, _]| match x {
+            0 => SchemState::new("minecraft:stone", &[]),
+            1 => SchemState::air(),
+            _ => SchemState::new("minecraft:structure_void", &[]),
+        });
+        let schem = Schematic {
+            version: 7,
+            data_version: 4671,
+            metadata: Metadata::default(),
+            regions: vec![region],
+        };
+        let p = Placement::new("air.litematic".into(), schem, [10, 64, 10]).unwrap();
+        let index = SectionPlan::build(&p);
+        assert!(!wants_air_cell(&p, [10, 64, 10]), "stone is not air");
+        assert!(wants_air_cell(&p, [11, 64, 10]), "explicit region air counts");
+        assert!(!wants_air_cell(&p, [12, 64, 10]), "structure_void leaves anything allowed");
+        assert!(!wants_air_cell(&p, [13, 64, 10]), "outside every region");
+        assert!(index.slot_of(p.wanted_ref([11, 64, 10]).unwrap()).is_none());
     }
 
     #[test]
