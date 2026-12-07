@@ -101,7 +101,7 @@ impl<'a> Bits<'a> {
         if let Some(&b) = self.data.get(byte + 1) {
             word |= u32::from(b) << 8;
         }
-        if shift + n > 16
+        if shift + (n as usize) > 16
             && let Some(&b) = self.data.get(byte + 2)
         {
             word |= u32::from(b) << 16;
@@ -538,13 +538,15 @@ fn gunzip_with(data: &[u8], max_out: usize, fast_cap: u32) -> Result<Vec<u8>, St
         if flg & 0x02 != 0 {
             let crc_bytes = data.get(at..at + 2).ok_or("gzip: truncated FHCRC")?;
             let want = u16::from_le_bytes([crc_bytes[0], crc_bytes[1]]);
-            if (crc32(&data[member_start..at]) & 0xffff) as u16 != want {
+            let head = data.get(member_start..at).ok_or("gzip: truncated header")?;
+            if (crc32(head) & 0xffff) != u32::from(want) {
                 return Err("gzip: header CRC16 mismatch".into());
             }
             at += 2;
         }
         let window_start = out.len();
-        let used = inflate_raw_into(&data[at..], &mut out, window_start, max_out, fast_cap)?;
+        let body = data.get(at..).ok_or("gzip: truncated deflate stream")?;
+        let used = inflate_raw_into(body, &mut out, window_start, max_out, fast_cap)?;
         at += used;
         let trailer = data.get(at..at + 8).ok_or("gzip: truncated trailer")?;
         let want_crc = u32::from_le_bytes([trailer[0], trailer[1], trailer[2], trailer[3]]);
@@ -560,7 +562,7 @@ fn gunzip_with(data: &[u8], max_out: usize, fast_cap: u32) -> Result<Vec<u8>, St
         if at == data.len() || data[at..].iter().all(|&b| b == 0) {
             return Ok(out);
         }
-        if data.get(at..at + 2) != Some(&[0x1f, 0x8b]) {
+        if data.get(at..at + 2) != Some(&[0x1f, 0x8b][..]) {
             return Err("gzip: trailing garbage after member".into());
         }
     }
@@ -603,7 +605,6 @@ pub fn zlib_store(payload: &[u8]) -> Vec<u8> {
     out
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -645,64 +646,64 @@ mod tests {
         vec![
             ("empty", Vec::new(), unhex("789c030000000001")),
             ("one_byte", b"A".to_vec(), unhex("789c73040000420042")),
-            ("fixed_hello", b"hello hello hello!".repeat(2), unhex(&"7801cb48cdc9c957c840908a19182200f8a20d3b".to_string())),
+            ("fixed_hello", b"hello hello hello!".repeat(2), unhex("7801cb48cdc9c957c840908a19182200f8a20d3b")),
             (
                 "stored_260",
                 (0u16..=255).map(|x| x as u8).chain([0, 1, 2, 3]).collect(),
-                unhex(&concat!(
-            "7801010401fbfe000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728"
-            "292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758"
-            "595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788"
-            "898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8"
-            "b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8"
-            "e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00010203ac227f87"
-        ).to_string()),
+                unhex(concat!(
+                    "7801010401fbfe000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728",
+                    "292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758",
+                    "595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788",
+                    "898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8",
+                    "b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8",
+                    "e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00010203ac227f87",
+                )),
             ),
             (
                 "dynamic_text",
                 b"the quick brown fox jumps over the lazy dog. ".repeat(40),
-                unhex(&concat!(
-            "789c2bc94855282ccd4cce56482aca2fcf5348cbaf50c82acd2d2856c82f4b2d5228014ae72456552aa4e4a7eb8179a3"
-            "8a47158f2a1e553caa7854f130520c008d988b37"
-        ).to_string()),
+                unhex(concat!(
+                    "789c2bc94855282ccd4cce56482aca2fcf5348cbaf50c82acd2d2856c82f4b2d5228014ae72456552aa4e4a7eb8179a3",
+                    "8a47158f2a1e553caa7854f130520c008d988b37",
+                )),
             ),
-            ("rle_258", rle, unhex(&"78010b1c05a38006206814100d02b100008ac62454".to_string())),
-            ("dist_32768", fill_dist_32768(), unhex(&concat!(
-            "789ccdd103b710060040e16c2ffbc5652eeba597f9e2b2b56cdbb66dbb96ad2dbb2ddb367fc6bdffe03be70b0e0c0a08"
-            "517ae27fa9fedafab3d4846b29db6cf91134fe6a8ad69bbf971c7725a0d5a66f25c65e4ede72e3d7e2632e256bb1e14b"
-            "b1d11793365fffb9e8a80b499aadfb1438f27ce2a66b3f1619712e5193351f0a0f3f9bb0f1eaf785869d49d068d5bb82"
-            "434fc76fb8f26d8121a7e23558f126ffe09371eb2f7f9d6fd0bf71ea2d7b9577e03fb1eb2e7d9967c089dfea2c7991bb"
-            "fff1587f2e7e9eabdfb198b5173dfba3efd118b5163ecdd9e748f49a0b9ee4e87d385a8df98fb3f73a14b5fabc47d97a"
-            "1e8c526deec3ac3d0e440e9ef3204bf7fd91aacebe9fb9dbbe885566ddcbd4756f84ca33ef66ecb2277ca519773274de"
-            "1daee2f4dbe93bed0a5b61daad741d7786293ff5e6ef1d76842e37e546daf67f872a3bf97a9a76db439699f47feab6db"
-            "140830418100131408304181001314083041810013140830418100131408304181001314083041810013140830418100"
-            "131408304181001314083041810013140830418100131408304181001314083041810013140830418100131408304181"
-            "001314083041810013140830418100131408304181001314083041810013140830418100131408304181001314083041"
-            "810013140830418100131408304181001314083041810013140830418100131408304181001314083041810013140830"
-            "418100131408304181001314083041810013140830418100131408304181001314083041810013140830418100131408"
-            "304181001314083041810013140830418100131408304181001314083041810013140830418100131408304181001314"
-            "083041810013140830418100131408304181001314083041810013140830418100131408304181001314083041810013"
-            "140830418100131408304181001314083041810013140830418100131408304181001314083041810013140830418100"
-            "131408304181001314083041810013140830418100131408304181001314083041810013140830418100131408304181"
-            "00131408304181001314082821383028e0170835c3d2"
-        ).to_string())),
+            ("rle_258", rle, unhex("78010b1c05a38006206814100d02b100008ac62454")),
+            ("dist_32768", fill_dist_32768(), unhex(concat!(
+                    "789ccdd103b710060040e16c2ffbc5652eeba597f9e2b2b56cdbb66dbb96ad2dbb2ddb367fc6bdffe03be70b0e0c0a08",
+                    "517ae27fa9fedafab3d4846b29db6cf91134fe6a8ad69bbf971c7725a0d5a66f25c65e4ede72e3d7e2632e256bb1e14b",
+                    "b1d11793365fffb9e8a80b499aadfb1438f27ce2a66b3f1619712e5193351f0a0f3f9bb0f1eaf785869d49d068d5bb82",
+                    "434fc76fb8f26d8121a7e23558f126ffe09371eb2f7f9d6fd0bf71ea2d7b9577e03fb1eb2e7d9967c089dfea2c7991bb",
+                    "fff1587f2e7e9eabdfb198b5173dfba3efd118b5163ecdd9e748f49a0b9ee4e87d385a8df98fb3f73a14b5fabc47d97a",
+                    "1e8c526deec3ac3d0e440e9ef3204bf7fd91aacebe9fb9dbbe885566ddcbd4756f84ca33ef66ecb2277ca519773274de",
+                    "1daee2f4dbe93bed0a5b61daad741d7786293ff5e6ef1d76842e37e546daf67f872a3bf97a9a76db439699f47feab6db",
+                    "140830418100131408304181001314083041810013140830418100131408304181001314083041810013140830418100",
+                    "131408304181001314083041810013140830418100131408304181001314083041810013140830418100131408304181",
+                    "001314083041810013140830418100131408304181001314083041810013140830418100131408304181001314083041",
+                    "810013140830418100131408304181001314083041810013140830418100131408304181001314083041810013140830",
+                    "418100131408304181001314083041810013140830418100131408304181001314083041810013140830418100131408",
+                    "304181001314083041810013140830418100131408304181001314083041810013140830418100131408304181001314",
+                    "083041810013140830418100131408304181001314083041810013140830418100131408304181001314083041810013",
+                    "140830418100131408304181001314083041810013140830418100131408304181001314083041810013140830418100",
+                    "131408304181001314083041810013140830418100131408304181001314083041810013140830418100131408304181",
+                    "00131408304181001314082821383028e0170835c3d2",
+                ))),
             (
                 "huffman_only",
                 (0..400).map(|i| (i % 7) as u8).collect(),
-                unhex(&concat!(
-            "780105c105010000000220fbff640194d381723a504e07cae940391d28a703e574a09c0e94d381723a504e07cae94039"
-            "1d28a703e574a09c0e94d381723a504e07cae940391d28a703e574a09c0e94d381723a504e07cae940391d28a703e574"
-            "a09c0e94d381723a504e07cae940391d28a703e574a09c0e94d381723a504e07cae940391d28a703e574a09c0e94d381"
-            "723a504e07cae940391d28a703e574a09c0e94d3e1a75604ae"
-        ).to_string()),
+                unhex(concat!(
+                    "780105c105010000000220fbff640194d381723a504e07cae940391d28a703e574a09c0e94d381723a504e07cae94039",
+                    "1d28a703e574a09c0e94d381723a504e07cae940391d28a703e574a09c0e94d381723a504e07cae940391d28a703e574",
+                    "a09c0e94d381723a504e07cae940391d28a703e574a09c0e94d381723a504e07cae940391d28a703e574a09c0e94d381",
+                    "723a504e07cae940391d28a703e574a09c0e94d3e1a75604ae",
+                )),
             ),
-            ("single_dist", single, unhex(&"789cedc1411100000803a0accefe1d4ce1ed034c00000000807f0b000000d41dc8f38677".to_string())),
-            ("dynamic_skew", skew, unhex(&concat!(
-            "78da4bcc29c84854484a2d4954484fcccd4d544849cd01b2530b8a3373f2f314aa4012205c92012233f3814476624141"
-            "a2424e626e524aa242e2a8fe51fda3fa47f58fea1f91fa151495945554d5d43534b5b47574f5f40d0c8d8c4d4ccdcc2d"
-            "2cadac6d6cedec1d1c9d9c5d5cdddc3d3cbdbc7d7cfdfc030283824342c3c22322a3a26362e3e2131293925352d3d233"
-            "32b3b27372f3f20b0a8b8a4b4acbca2b2aabaa6b6aeb86b6f190c01d25872b0900317546e9"
-        ).to_string())),
+            ("single_dist", single, unhex("789cedc1411100000803a0accefe1d4ce1ed034c00000000807f0b000000d41dc8f38677")),
+            ("dynamic_skew", skew, unhex(concat!(
+                    "78da4bcc29c84854484a2d4954484fcccd4d544849cd01b2530b8a3373f2f314aa4012205c92012233f3814476624141",
+                    "a2424e626e524aa242e2a8fe51fda3fa47f58fea1f91fa151495945554d5d43534b5b47574f5f40d0c8d8c4d4ccdcc2d",
+                    "2cadac6d6cedec1d1c9d9c5d5cdddc3d3cbdbc7d7cfdfc030283824342c3c22322a3a26362e3e2131293925352d3d233",
+                    "32b3b27372f3f20b0a8b8a4b4acbca2b2aabaa6b6aeb86b6f190c01d25872b0900317546e9",
+                ))),
         ]
     }
 
@@ -744,20 +745,20 @@ mod tests {
         two.extend_from_slice(b"second member: ");
         two.extend(0u8..100);
         let multi = unhex(concat!(
-            "1f8b08000000000002034bcb2c2a2e51c84dcd4d4a2db252484c4a1e840800c29d79a5a40000001f8b08000000000002"
-            "032b4e4dcecf4b51c84dcd4d4a2db2526060646266616563e7e0e4e2e6e1e5e317101412161115139790949296919593"
-            "5750545256515553d7d0d4d2d6d1d5d33730343236313533b7b0b4b2b6b1b5b37770747276717573f7f0f4f2f6f1f5f3"
-            "0f080c0a0e090d0b8f888c8a8e898d8b4f484c4a0600c650db9573000000"
-        ));
+                    "1f8b08000000000002034bcb2c2a2e51c84dcd4d4a2db252484c4a1e840800c29d79a5a40000001f8b08000000000002",
+                    "032b4e4dcecf4b51c84dcd4d4a2db2526060646266616563e7e0e4e2e6e1e5e317101412161115139790949296919593",
+                    "5750545256515553d7d0d4d2d6d1d5d33730343236313533b7b0b4b2b6b1b5b37770747276717573f7f0f4f2f6f1f5f3",
+                    "0f080c0a0e090d0b8f888c8a8e898d8b4f484c4a0600c650db9573000000",
+                ));
         assert_eq!(gunzip(&multi, 1 << 20).unwrap(), two);
         let mut padded = multi.clone();
         padded.extend_from_slice(&[0, 0, 0]);
         assert_eq!(gunzip(&padded, 1 << 20).unwrap(), two);
         assert_eq!(gunzip(&multi, two.len() - 1).unwrap_err(), too_large());
         let fancy = unhex(concat!(
-            "1f8b081e0000000000ff040045583432686f7573652e6e6274006d6164652062792074657374003cd34bcb2c2a2e51c8"
-            "4dcd4d4a2db252484c4a1e840800c29d79a5a4000000"
-        ));
+                    "1f8b081e0000000000ff040045583432686f7573652e6e6274006d6164652062792074657374003cd34bcb2c2a2e51c8",
+                    "4dcd4d4a2db252484c4a1e840800c29d79a5a4000000",
+                ));
         assert_eq!(gunzip(&fancy, 1 << 20).unwrap(), part_one());
         // Flip one byte inside FNAME before FHCRC; header CRC16 must catch it.
         let mut bad_hcrc = fancy.clone();

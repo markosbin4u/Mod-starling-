@@ -832,9 +832,10 @@ fn rows_json(summary: &GatherSummary, names: &dyn Fn(&str) -> String) -> Vec<Jso
         .rows
         .iter()
         .map(|r| {
+            let display = names(&r.item);
             Json::object([
                 ("carried", Json::uint(r.carried)),
-                ("display_name", Json::str(names(&r.item))),
+                ("display_name", Json::str(&display)),
                 ("double_chests", Json::uint(r.need.double_chests)),
                 ("item", Json::str(&r.item)),
                 ("remaining", Json::object([
@@ -1051,7 +1052,6 @@ mod tests {
     use super::*;
     use crate::schematic::{Metadata, Region, Schematic};
     use std::collections::BTreeMap;
-use std::ops::Bound;
 
     fn placement_demo() -> Placement {
         // 3 x 3 x 2 at rel min (-1, -2, 0): y rows 0 (2 blocks), 1 (empty), 2 (4 blocks incl. water).
