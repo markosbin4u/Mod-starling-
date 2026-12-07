@@ -577,15 +577,21 @@ def run_staged(
     }
     chunks: list[str] = []
     rc = 0
+    check_passed = False
     for cmd in commands:
+        # If `check` failed, `test`/`clippy` only repeat type errors. Once `check` passes, run BOTH
+        # `test` and `clippy` even when a unit test fails so runtime & lint findings arrive together.
+        if rc != 0 and not check_passed:
+            break
         header = f"\n== [{staged.mod_id}] $ {' '.join(cmd)}\n"
         proc = subprocess.run(
             cmd, cwd=staged.stage_dir, env=env, capture_output=True, text=True, check=False
         )
         chunks.append(header + proc.stdout + proc.stderr)
-        if proc.returncode != 0:
+        if cmd[1] == "check" and proc.returncode == 0:
+            check_passed = True
+        if proc.returncode != 0 and rc == 0:
             rc = proc.returncode or 1
-            break
     raw = "".join(chunks)
     normalized = normalize_diagnostics(raw, staged, root, starling_src, pin)
     print(normalized, end="" if normalized.endswith("\n") else "\n", flush=True)

@@ -725,11 +725,11 @@ fn signature(text: &str) -> u64 {
 }
 
 fn progress_pct(p: &LayerProgress) -> u64 {
-    // An empty probe counts as complete (100%), matching the old zero-total arm.
-    p.placed
-        .saturating_mul(100)
-        .checked_div(p.total)
-        .unwrap_or(100)
+    // `u64::MAX.saturating_mul(100) / u64::MAX` would collapse to 1%; widening `u64 * 100` to
+    // `u128` cannot overflow, and an empty probe counts as complete (100%).
+    (u128::from(p.placed) * 100)
+        .checked_div(u128::from(p.total))
+        .map_or(100, |pct| u64::try_from(pct.min(100)).unwrap_or(100))
 }
 
 #[allow(clippy::too_many_lines)]

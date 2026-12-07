@@ -731,6 +731,11 @@ class NativeSdkCheckTests(unittest.TestCase):
             "    sys.stderr.write('error[E0432]: unresolved import `mod_api::TextClick`\\n"
             " --> src/text.rs:9:5\\n')\n"
             "    raise SystemExit(101)\n"
+            "if os.environ.get('FAKE_TEST_FAIL') == '1' and sys.argv[1] == 'test':\n"
+            "    sys.stderr.write(\"---- unit::overflows stdout ----\\n\\n\"\n"
+            "                     \"thread 'unit::overflows' panicked at src/lib.rs:1:1:\\n\"\n"
+            "                     \"attempt to add with overflow\\n\")\n"
+            "    raise SystemExit(101)\n"
             "print('running 13 tests')\n"
             "print('test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s')\n"
         )
@@ -739,6 +744,7 @@ class NativeSdkCheckTests(unittest.TestCase):
         target_dir = self.tmp / "shared-target"
 
         old = os.environ.pop("FAKE_FAIL", None)
+        old_test = os.environ.pop("FAKE_TEST_FAIL", None)
         try:
             rc_ok, log_ok = nsdk.run_staged(
                 staged, root=ROOT, starling_src=self.starling, target_dir=target_dir, pin=self.pin,
@@ -766,15 +772,28 @@ class NativeSdkCheckTests(unittest.TestCase):
             ann = ci_annotate.annotation_for(log_bad, rc_bad, workspace=ROOT)
             self.assertIn("file=mods/schem_planner/src/text.rs,line=9,col=5", ann)
 
+            calls.write_text("", encoding="utf-8")
+            os.environ["FAKE_FAIL"] = "0"
+            os.environ["FAKE_TEST_FAIL"] = "1"
+            rc_test, log_test = nsdk.run_staged(
+                staged, root=ROOT, starling_src=self.starling, target_dir=target_dir, pin=self.pin,
+                cargo=str(fake_cargo),
+            )
+            self.assertEqual(rc_test, 101)
+            ran_test = [json.loads(line)["argv"][0] for line in calls.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(ran_test, ["check", "test", "clippy"], "clippy still runs after a test failure")
+            self.assertIn("thread 'unit::overflows' panicked", log_test)
+
             abs_log = f"error[E0308]: mismatched types\n  --> {staged.stage_dir}/src/session.rs:12:9\n"
             normed = nsdk.normalize_diagnostics(abs_log, staged, ROOT, self.starling, self.pin)
             ann_abs = ci_annotate.annotation_for(normed, 101, workspace=ROOT)
             self.assertIn("file=mods/schem_planner/src/session.rs,line=12", ann_abs)
         finally:
-            if old is None:
-                os.environ.pop("FAKE_FAIL", None)
-            else:
-                os.environ["FAKE_FAIL"] = old
+            for key, val in (("FAKE_FAIL", old), ("FAKE_TEST_FAIL", old_test)):
+                if val is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = val
 
     def test_module_only_text_types_never_imported_from_mod_api_root(self) -> None:
         # `exports/text.rs` re-exports {Text, TextHover, TextFormError, InlineImageReplacement} at root;
@@ -867,7 +886,9 @@ class NativeSdkCheckTests(unittest.TestCase):
         self.assertNotIn("update_hud(host, p, uuid,", lib_src)
         self.assertIn("now.is_multiple_of(HUD_MIN_INTERVAL)", lib_src)
         self.assertIn("now.is_multiple_of(INVENTORY_REFRESH_TICKS)", lib_src)
-        self.assertIn(".checked_div(p.total)\n        .unwrap_or(100)", session_src)
+        self.assertIn("u128::from(p.placed) * 100", session_src)
+        self.assertIn(".checked_div(u128::from(p.total))", session_src)
+        self.assertNotIn("p.placed\n        .saturating_mul(100)", session_src)
 
     def test_mods_workflow_runs_native_sdk_gate(self) -> None:
         wf = (ROOT / ".github" / "workflows" / "mods.yml").read_text(encoding="utf-8")
