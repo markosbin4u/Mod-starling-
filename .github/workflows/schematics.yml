@@ -7,6 +7,7 @@ on:
       - "rust/**"
       - "tools/schem.py"
       - "tools/test_schem.py"
+      - "tools/ci_annotate.py"
       - "tools/data/**"
       - "docs/SCHEMATICS.md"
       - ".github/workflows/schematics.yml"
@@ -15,6 +16,7 @@ on:
       - "rust/**"
       - "tools/schem.py"
       - "tools/test_schem.py"
+      - "tools/ci_annotate.py"
       - "tools/data/**"
       - "docs/SCHEMATICS.md"
       - ".github/workflows/schematics.yml"
@@ -36,7 +38,11 @@ jobs:
           python-version: "3.12"
 
       - name: Run stdlib schematic unit & fixture tests
-        run: python3 tools/test_schem.py
+        run: |
+          LOG="$RUNNER_TEMP/python-schem.log"
+          if python3 tools/test_schem.py >"$LOG" 2>&1; then rc=0; else rc=$?; fi
+          cat "$LOG"
+          python3 tools/ci_annotate.py "$LOG" "$rc"
 
       - name: Verify golden against local sample when provided
         env:
@@ -78,28 +84,10 @@ jobs:
           {
             echo "### cargo test --workspace --all-targets (exit $rc)"
             echo '```text'
-            if [ "$rc" -eq 0 ]; then
-              grep -E '^(running |test result:)' "$LOG"
-            else
-              grep -E -A 14 '^(error|---- |thread |failures:|test result:)' "$LOG" | head -n 200
-            fi
+            grep -E -A 10 '^(running |test result:|error|---- |thread |failures:)' "$LOG" | head -n 160
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          python3 - "$LOG" "$rc" <<'PY'
-import pathlib, re, sys
-log = pathlib.Path(sys.argv[1]).read_text(errors="replace")
-rc = int(sys.argv[2])
-esc = lambda t: t.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-if rc == 0:
-    keep = [l for l in log.splitlines() if l.startswith(("running ", "test result:", "match:", "Ran ", "OK"))]
-    body = " | ".join(keep) or "step passed"
-    print("::notice::" + esc(body[:3500]))
-else:
-    m = re.search(r"(?m)^(?:error(?:\[[^\]]+\])?:|---- .* stdout ----|Traceback |AssertionError|FAILED |failures:)", log)
-    snippet = log[m.start():m.start()+4500] if m else log[-4500:]
-    print("::error::" + esc(snippet))
-PY
-          exit "$rc"
+          python3 "$GITHUB_WORKSPACE/tools/ci_annotate.py" "$LOG" "$rc"
 
       - name: Clippy
         working-directory: rust
@@ -113,25 +101,11 @@ PY
             if [ "$rc" -eq 0 ]; then
               echo "clean (0 warnings)"
             else
-              grep -E -A 12 '^(error|warning:)' "$LOG" | head -n 220
+              grep -E -A 10 '^(error|warning:)' "$LOG" | head -n 180
             fi
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          python3 - "$LOG" "$rc" <<'PY'
-import pathlib, re, sys
-log = pathlib.Path(sys.argv[1]).read_text(errors="replace")
-rc = int(sys.argv[2])
-esc = lambda t: t.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-if rc == 0:
-    keep = [l for l in log.splitlines() if l.startswith(("running ", "test result:", "match:", "Ran ", "OK"))]
-    body = " | ".join(keep) or "step passed"
-    print("::notice::" + esc(body[:3500]))
-else:
-    m = re.search(r"(?m)^(?:error(?:\[[^\]]+\])?:|---- .* stdout ----|Traceback |AssertionError|FAILED |failures:)", log)
-    snippet = log[m.start():m.start()+4500] if m else log[-4500:]
-    print("::error::" + esc(snippet))
-PY
-          exit "$rc"
+          python3 "$GITHUB_WORKSPACE/tools/ci_annotate.py" "$LOG" "$rc"
 
       - name: Build schem-cli
         working-directory: rust
@@ -160,21 +134,7 @@ PY
             fi
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          python3 - "$LOG" "$rc" <<'PY'
-import pathlib, re, sys
-log = pathlib.Path(sys.argv[1]).read_text(errors="replace")
-rc = int(sys.argv[2])
-esc = lambda t: t.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-if rc == 0:
-    keep = [l for l in log.splitlines() if l.startswith(("running ", "test result:", "match:", "Ran ", "OK"))]
-    body = " | ".join(keep) or "step passed"
-    print("::notice::" + esc(body[:3500]))
-else:
-    m = re.search(r"(?m)^(?:error(?:\[[^\]]+\])?:|---- .* stdout ----|Traceback |AssertionError|FAILED |failures:)", log)
-    snippet = log[m.start():m.start()+4500] if m else log[-4500:]
-    print("::error::" + esc(snippet))
-PY
-          exit "$rc"
+          python3 tools/ci_annotate.py "$LOG" "$rc"
 
       - name: Verify real sample with both engines when provided
         env:

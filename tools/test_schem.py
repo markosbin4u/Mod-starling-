@@ -376,6 +376,42 @@ class CliTests(unittest.TestCase):
             self.assertIn("error:", bad.stderr)
 
 
+class CiAnnotateAndWorkflowTests(unittest.TestCase):
+    def test_success_and_failure_annotations_preserve_exit_and_escape(self) -> None:
+        sys.path.insert(0, str(schem.TOOLS_DIR))
+        import ci_annotate  # noqa: PLC0415
+
+        ok = ci_annotate.annotation_for("running 47 tests\n100%\ntest result: ok. 47 passed; 0 failed\n", 0)
+        self.assertTrue(ok.startswith("::notice::"))
+        self.assertIn("47 passed", ok)
+        self.assertNotIn("%0A100%", ok)
+
+        bad_log = "error[E0308]: 100% mismatched types\n  --> schem-core/src/report.rs:12:5\n   |\n"
+        err = ci_annotate.annotation_for(bad_log, 101, schem.REPO_ROOT / "rust")
+        self.assertTrue(err.startswith("::error file=schem-core/src/report.rs,line=12,col=5::"))
+        self.assertIn("100%25", err)
+        self.assertIn("%0A", err)
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "t.log"
+            log.write_text(bad_log, encoding="utf-8")
+            proc = subprocess.run(
+                [sys.executable, str(schem.TOOLS_DIR / "ci_annotate.py"), str(log), "101"],
+                capture_output=True,
+                text=True,
+                check=False,
+                env={**os.environ, "GITHUB_WORKSPACE": str(schem.REPO_ROOT / "rust")},
+            )
+            self.assertEqual(proc.returncode, 101)
+
+    def test_workflow_yaml_block_scalars_keep_indentation(self) -> None:
+        # Without PyYAML: guard against unindented heredoc bodies breaking `run: |` blocks.
+        top_level = re.compile(r"^(name|on|permissions|env|concurrency|defaults|jobs):(?:\s|$)")
+        for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+            for lineno, line in enumerate(wf.read_text(encoding="utf-8").splitlines(), start=1):
+                if line and not line.startswith((" ", "#")):
+                    self.assertRegex(line, top_level, f"{wf.name}:{lineno} dedents to column 0")
+
+
 class RustCrossCheckTests(unittest.TestCase):
     def test_rust_and_python_canonical_json_are_byte_identical(self) -> None:
         cli = schem.discover_rust_cli()
