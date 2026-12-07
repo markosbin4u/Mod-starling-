@@ -9,7 +9,7 @@ Goal: grow **Starling Mods** into a small, polished catalog of **3–5 well-test
 | [Infinite Villager Trades](../mods/infinite_trades/README.md) | `infinite_trades` | ⚙️ Native | `0.1.0` | ✅ Published &amp; verified in-game on Preview 8 |
 | Workshop CLI, catalog &amp; CI | `tools/smod.py` | 🧰 Tooling | — | ✅ Active (stdlib-only, automated tests + Mods CI) |
 | [Schematic toolkit — Stage 1](SCHEMATICS.md) | `schem-core` · `schem-cli` · `tools/schem.py` | 🧱 Schematics | `0.2.0` | ✅ Core, `schem.plan.v1`, std-only `inflate`, real-sample golden &amp; 3-way byte-parity CI |
-| [Schematic Build Planner](../mods/schem_planner/README.md) | `schem_planner` | ⚙️ Native | `0.2.0` | 🧪 Experimental (Stage 2 packaged &amp; CI-gated; awaiting on-device ARM64 verification) |
+| [Schematic Build Planner](../mods/schem_planner/README.md) | `schem_planner` | ⚙️ Native | `0.3.0` | 🧪 Experimental (v0.2.1 Compile v2 verified on Android ARM64; v0.3.0 Litematica-style hologram + verifier packaged &amp; host-SDK CI-gated, awaiting on-device visual check) |
 
 ## Planned mods
 
@@ -45,12 +45,12 @@ Adapted from the MIT-licensed [Horizonmatica](https://github.com/horizon-rust/ho
 
 - [x] **Stage 1 — Core &amp; reports:** `schem-core` + `schem-cli` + stdlib `schem.py`, `.litematic` v1–v7 straddling bit arrays, Sponge v1–v3, structure `.nbt`, MCEdit table (including upstream indentation fix), stacks/shulkers/double-chests &amp; per-Y reports, real-sample golden + cross-checked CI. Auto-printer omitted.
 - [x] **Stage 2 — Preview 8 native `.smod` (code &amp; packaging):** [`schem_planner`](../mods/schem_planner/README.md) v0.2.0 ([Arabic guide](../mods/schem_planner/README_AR.md)) with safe `mod_api` only, std-only RFC 1950/1951/1952 `inflate` (zero external mod crates), live `26.3` item/stack-size/hover-name resolution, `Total / Carried / To gather` shulker math, origin / rotation / mirror / `LayerMode`, touch chat controls, personal EN/AR sidebar + action bar, bounded layer probe + O(1) `block_changed` deltas, atomic per-player TSV restore, `schem.plan.v1` export, [`sync_schem_core.py --check`](../tools/sync_schem_core.py) in CI, and documented Android SAF/shared-storage import.
-- [ ] **Stage 3 — On-device verification &amp; verifier polish:** run Compile v2 + real Survival/Creative builds on Android ARM64, promote `schem_planner` out of `experimental` once verified, stress-test large layers, and tune bounded `Correct` / `Missing` / `Extra` / `WrongBlock` / `WrongState` tallies without per-tick full-volume scans.
-- [ ] **Stage 4 — Hologram spike:** time-boxed feasibility test for translucent overlay rendering on Sunrise; ship only if supported without fragile internals.
+- [ ] **Stage 3 — On-device verification &amp; verifier polish:** Compile v2 on Android ARM64 confirmed for v0.2.1 (`7d27e083…`); remaining: full Survival/Creative build pass + v0.3.0 hologram visual check, stress-testing large layers, promoting out of `experimental`, and optional bounded five-state tallies without per-tick full-volume scans.
+- [x] **Stage 4 — Hologram (`schem_planner` v0.3.0):** public Sunrise `mod_api` only (no mixins or fragile internals): true block-state translucent `ModelInstance` copies via `submit_custom_geometry`, five-color Litematica verifier shells (`classify_power` property semantics + region-precedence `Extra`), placement/layer/RGB-origin guide lines, `/schem holo` touch panel + `/schemholo` client diagnostics, 16 live Hologram settings, 215 EN/AR keys, optional typed `schem_planner:holo` sync (mutex-only receive callback, lock-free `send`, coalesced block/chunk invalidation), `16³` section cache with strict per-tick extraction and per-frame draw budgets, and **zero** world/file reads in the render hook. Public/community builds ship no automated block placement.
 
 ## Design guardrails
 
-- **No client cheats:** no X-ray, reach/flight/aura exploits, auto-printer in public/community builds, anti-cheat bypasses, or hidden multiplayer advantages. World-side mechanics state their balance cost up front.
+- **No client cheats:** no X-ray, reach/flight/aura exploits, **no automated block placement in public/community builds**, anti-cheat bypasses, or hidden multiplayer advantages. Read-only build guides such as material lists and Litematica-style holograms are legitimate planning aids; world-side mechanics state their balance cost up front.
 - **Phone-first performance:** prefer event hooks over `tick`/`frame`; cap work per invocation; no I/O or network calls in gameplay hooks.
 - **Original code &amp; attribution:** implement from scratch against `mod_api`; credit inspirations and verify license compatibility before adapting any third-party assets or code.
 - **Reversible settings:** gameplay-affecting features default to conservative limits and expose localized toggles.

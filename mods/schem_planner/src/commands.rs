@@ -1,6 +1,6 @@
 //! `/schem` command tree: permission-0, personal per player, touch-first clickable output.
 //! Every usage only reads files, registries, inventory and loaded blocks — never world writes,
-//! never `/setblock` or `/give`, never an auto-printer.
+//! never `/setblock` or `/give`, no automated block placement in public builds.
 
 use std::fs;
 use std::sync::Arc;
@@ -17,6 +17,11 @@ use schem_core::plan::{
 };
 use schem_core::transform::{Mirror, Rotation};
 
+use crate::holo::{self, holo_mode_label, placed_style_label};
+use crate::holo_core::{
+    HoloMode, PlacedStyle, fnv1a64, next_holo_mode, parse_holo_mode_arg, parse_placed_arg,
+    parse_toggle_arg, step_override,
+};
 use crate::session::{
     self, Prefs, Session, Store, exports_dir, read_schematic_file, scan_layer, schematics_dir,
     short_dim, update_hud, verify_line,
@@ -82,6 +87,16 @@ pub fn register(shared: &Arc<Shared>, ev: &mut RegisterCommandsEvent<'_>) {
         ),
         ("schem hud", hud),
         ("schem hud [mode:word]", hud),
+        ("schem holo", holo_panel),
+        ("schem holo [mode:word]", holo_set),
+        ("schem holo placed", holo_placed),
+        ("schem holo placed [style:word]", holo_placed),
+        ("schem holo box", holo_box),
+        ("schem holo box [state:word]", holo_box),
+        ("schem holo alpha [pct:integer(0,95)]", holo_alpha),
+        ("schem holo radius [blocks:integer(0,256)]", holo_radius),
+        ("schem holo reset", holo_reset),
+        ("schem holo refresh", holo_refresh),
         ("schem verify", verify),
         ("schem export", export),
         ("schem export [format:word]", export),
@@ -195,13 +210,17 @@ fn help_lines() -> Vec<Text> {
             "5. /schem materials [all] [page] shows Total / Carried / To gather with real stacks and shulkers.",
         ),
         tr0(
+            "msg.help_holo",
+            "6. /schem holo opens Litematica-style translucent ghosts: layer/all/off, placed tint, box, alpha and radius; /schemholo shows client status.",
+        ),
+        tr0(
             "msg.help_export",
-            "6. /schem export [json|md|tsv] writes config/schematics/exports/; /schem hud toggles your personal HUD.",
+            "7. /schem export [json|md|tsv] writes config/schematics/exports/; /schem hud toggles your personal HUD.",
         ),
         colored(
             tr0(
                 "msg.help_noncheat",
-                "This mod never places, breaks or gives blocks and has no auto-printer: you build every block yourself.",
+                "Public-build safe: never places, breaks or gives blocks, sends no world-changing packets, and has no automated block placement.",
             ),
             GRAY,
         ),
@@ -214,10 +233,38 @@ fn help_lines() -> Vec<Text> {
     ]
 }
 
-fn controls_lines(session: &Session) -> Vec<Text> {
+fn controls_lines(session: &Session, prefs: Prefs) -> Vec<Text> {
     let step = session.move_step;
+    let mode = session.effective_holo_mode(prefs);
     vec![
         tr0("msg.controls_title", "Touch controls:"),
+        row(vec![
+            run_button(
+                tr1("msg.ctl_holo", "[Holo: %s]", holo_mode_label(mode)),
+                "/schem holo".into(),
+                if mode == HoloMode::Off { GRAY } else { AQUA },
+            ),
+            run_button(
+                tr0("msg.ctl_holo_cycle", "[Cycle ghosts]"),
+                "/schem holo toggle".into(),
+                AQUA,
+            ),
+            run_button(
+                tr0("msg.ctl_holo_placed", "[Placed tint]"),
+                "/schem holo placed".into(),
+                GREEN,
+            ),
+            run_button(
+                tr0("msg.ctl_holo_box", "[Box]"),
+                "/schem holo box".into(),
+                YELLOW,
+            ),
+            run_button(
+                tr0("msg.ctl_holo_refresh", "[Redraw]"),
+                "/schem holo refresh".into(),
+                GOLD,
+            ),
+        ]),
         row(vec![
             run_button(tr0("msg.ctl_nudge", "[Move]"), "/schem origin".into(), AQUA),
             run_button(
@@ -433,18 +480,21 @@ fn load(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation
     )
     .map_err(|e| fail(tr2("msg.load_failed", "Could not load %s: %s", s(file), s(e))))?;
     let blocks = session.plan.all().blocks;
+    session.source_hash = fnv1a64(&bytes);
     let uuid = player.uuid();
     let mut store = Store::lock(&shared.store);
     store.ensure_saved_loaded(host);
+    session.load_id = store.allocate_load_id();
     let now = store.tick;
     update_hud(host, player, &mut session, prefs, now, true);
-    let mut extra = controls_lines(&session);
+    let mut extra = controls_lines(&session, prefs);
     store.sessions.insert(uuid, session);
     store.mark_saved(uuid, now);
     if let Err(e) = store.flush_saved(host) {
         extra.push(colored(tr1("msg.export_failed", "Export failed: %s", s(e)), RED));
     }
     drop(store);
+    shared.holo.sync_player(shared, host, player, prefs, true);
 
     let mut lines = vec![colored(
         tr10(
@@ -474,6 +524,11 @@ fn unload(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocati
     let mut store = Store::lock(&shared.store);
     store.ensure_saved_loaded(host);
     let now = store.tick;
+    let dim = store
+        .sessions
+        .get(&uuid)
+        .map(|s| s.dimension.clone())
+        .unwrap_or_else(|| player_dim(host, player));
     if let Some(mut old) = store.sessions.remove(&uuid)
         && old.sidebar_shown
     {
@@ -483,9 +538,10 @@ fn unload(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocati
     store.mark_saved(uuid, now);
     let flush_err = store.flush_saved(host).err();
     drop(store);
+    shared.holo.send_cleared(shared, host, player, dim);
     let mut lines = vec![tr0(
         "msg.unloaded",
-        "Placement unloaded and personal HUD cleared.",
+        "Placement unloaded; personal HUD and hologram cleared.",
     )];
     if let Some(e) = flush_err {
         lines.push(colored(tr1("msg.export_failed", "Export failed: %s", s(e)), RED));
@@ -587,7 +643,8 @@ fn info_lines(session: &Session, prefs: Prefs) -> Vec<Text> {
             GRAY,
         ));
     }
-    out.extend(controls_lines(session));
+    out.push(holo::info_summary(session, prefs));
+    out.extend(controls_lines(session, prefs));
     out
 }
 
@@ -863,6 +920,8 @@ fn with_session<T>(
         out
     };
     store.mark_saved(uuid, now);
+    drop(store);
+    shared.holo.sync_player(shared, host, player, prefs, true);
     Ok(out)
 }
 
@@ -907,6 +966,7 @@ fn origin_panel_lines(session: &Session) -> Vec<Text> {
                 "/schem origin here".into(),
                 GREEN,
             ),
+            run_button(tr0("msg.ctl_holo_panel", "[Hologram]"), "/schem holo".into(), AQUA),
             run_button(tr0("msg.ctl_info", "[Info]"), "/schem".into(), GRAY),
         ]),
     ]
@@ -1053,7 +1113,7 @@ fn rotate(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocati
             tr1("msg.rotated", "Rotation: %s deg.", s(deg)),
             GREEN,
         )];
-        lines.extend(controls_lines(session).into_iter().take(3));
+        lines.extend(controls_lines(session, prefs).into_iter().take(4));
         Ok((deg, lines))
     })?;
     send(host, Some(player), lines);
@@ -1186,6 +1246,7 @@ fn layer_panel_lines(session: &Session) -> Vec<Text> {
             run_button(s("[Range here]"), "/schem layer range".into(), AQUA),
             run_button(tr0("msg.ctl_all", "[All]"), "/schem layer all".into(), GOLD),
             run_button(s("[Y list]"), "/schem layers".into(), YELLOW),
+            run_button(tr0("msg.ctl_holo_panel", "[Hologram]"), "/schem holo".into(), AQUA),
         ]),
         verify_line(session),
     ]
@@ -1215,6 +1276,7 @@ fn apply_layer(
     };
     store.mark_saved(uuid, now);
     drop(store);
+    shared.holo.sync_player(shared, host, player, prefs, true);
     send(host, Some(player), lines);
     Ok(1)
 }
@@ -1310,6 +1372,227 @@ fn hud(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation)
     Ok(effective as i32)
 }
 
+pub fn resolve_alpha_override(arg: Option<i32>) -> Result<Option<u32>, ()> {
+    match arg {
+        None | Some(0) => Ok(None),
+        Some(v) if (12..=95).contains(&v) => Ok(Some(v as u32)),
+        Some(_) => Err(()),
+    }
+}
+
+pub fn resolve_radius_override(arg: Option<i32>) -> Result<Option<u32>, ()> {
+    match arg {
+        None | Some(0) => Ok(None),
+        Some(v) if (16..=256).contains(&v) => Ok(Some(v as u32)),
+        Some(_) => Err(()),
+    }
+}
+
+pub fn resolve_holo_mode(raw: &str, current: HoloMode) -> Option<Option<HoloMode>> {
+    if matches!(raw.trim().to_ascii_lowercase().as_str(), "toggle" | "cycle" | "next") {
+        Some(Some(next_holo_mode(current)))
+    } else {
+        parse_holo_mode_arg(raw)
+    }
+}
+
+fn holo_panel_lines(session: &Session, prefs: Prefs) -> Vec<Text> {
+    let mode = session.effective_holo_mode(prefs);
+    let placed = session.effective_holo_placed(prefs);
+    let boxed = session.effective_holo_box(prefs);
+    let alpha = session.effective_holo_alpha(prefs);
+    let radius = session.effective_holo_radius(prefs);
+    let alpha_down = step_override(Some(alpha), prefs.holo_alpha, -10, 12, 90);
+    let alpha_up = step_override(Some(alpha), prefs.holo_alpha, 10, 12, 90);
+    let rad_down = step_override(Some(radius), prefs.holo_radius, -16, 16, 192);
+    let rad_up = step_override(Some(radius), prefs.holo_radius, 16, 16, 192);
+    let mode_btn = |label: Text, arg: &str, active: bool| {
+        run_button(
+            label,
+            format!("/schem holo {arg}"),
+            if active { GREEN } else { GRAY },
+        )
+    };
+    let box_state = if boxed {
+        tr0("msg.state_on", "On")
+    } else {
+        tr0("msg.state_off", "Off")
+    };
+    vec![
+        heading(tr0(
+            "msg.holo_header",
+            "Hologram - Litematica-style ghost & verifier",
+        )),
+        tr5(
+            "msg.holo_status",
+            "Mode: %s | Placed: %s | Box: %s | Ghost alpha: %s%% | Radius: %s",
+            holo_mode_label(mode),
+            placed_style_label(placed),
+            box_state,
+            s(alpha),
+            s(radius),
+        ),
+        tr2(
+            "msg.holo_layer",
+            "Layer filter: %s | Face overlay: %s%% (Options > Mods > Schematic Build Planner > Hologram)",
+            layer_label(session.layer_mode),
+            s(prefs.holo_overlay_alpha),
+        ),
+        row(vec![
+            mode_btn(tr0("msg.holo_btn_layer", "[Follow layer]"), "layer", mode == HoloMode::Layer),
+            mode_btn(tr0("msg.holo_btn_all", "[All layers]"), "all", mode == HoloMode::All),
+            mode_btn(tr0("msg.holo_btn_off", "[Off]"), "off", mode == HoloMode::Off),
+        ]),
+        row(vec![
+            run_button(
+                tr1("msg.holo_btn_placed", "[Placed: %s]", placed_style_label(placed)),
+                "/schem holo placed".into(),
+                if placed == PlacedStyle::Faint { GREEN } else { GRAY },
+            ),
+            run_button(
+                tr1(
+                    "msg.holo_btn_box",
+                    "[Box: %s]",
+                    if boxed { tr0("msg.state_on", "On") } else { tr0("msg.state_off", "Off") },
+                ),
+                "/schem holo box".into(),
+                if boxed { YELLOW } else { GRAY },
+            ),
+            run_button(tr0("msg.holo_btn_reset", "[Defaults]"), "/schem holo reset".into(), WHITE),
+            run_button(tr0("msg.ctl_holo_refresh", "[Redraw]"), "/schem holo refresh".into(), GOLD),
+        ]),
+        row(vec![
+            run_button(s("[Alpha -10]"), format!("/schem holo alpha {alpha_down}"), AQUA),
+            run_button(s("[Alpha +10]"), format!("/schem holo alpha {alpha_up}"), AQUA),
+            run_button(s("[Radius -16]"), format!("/schem holo radius {rad_down}"), AQUA),
+            run_button(s("[Radius +16]"), format!("/schem holo radius {rad_up}"), AQUA),
+        ]),
+        holo::legend_line(),
+        row(vec![
+            run_button(tr0("msg.ctl_layer", "[Layers]"), "/schem layer".into(), GREEN),
+            run_button(tr0("msg.holo_btn_verify", "[Verify]"), "/schem verify".into(), GREEN),
+            run_button(tr0("msg.holo_btn_client", "[Client status]"), "/schemholo".into(), AQUA),
+            run_button(tr0("msg.ctl_info", "[Info]"), "/schem".into(), GRAY),
+        ]),
+    ]
+}
+
+fn holo_panel(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
+    let (player, prefs) = player_guard(shared, host, cmd)?;
+    let lines = with_session(shared, host, player, prefs, |session, _| {
+        Ok(holo_panel_lines(session, prefs))
+    })?;
+    send(host, Some(player), lines);
+    Ok(1)
+}
+
+fn holo_set(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
+    let (player, prefs) = player_guard(shared, host, cmd)?;
+    let raw = arg_str(cmd, "mode").unwrap_or("").to_string();
+    let lines = with_session(shared, host, player, prefs, |session, _| {
+        let next = resolve_holo_mode(&raw, session.effective_holo_mode(prefs))
+            .ok_or_else(|| fail(tr1("msg.bad_arg", "Invalid value: %s", s(&raw))))?;
+        session.holo_mode_override = next;
+        Ok(holo_panel_lines(session, prefs))
+    })?;
+    send(host, Some(player), lines);
+    Ok(1)
+}
+
+fn holo_placed(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
+    let (player, prefs) = player_guard(shared, host, cmd)?;
+    let raw = arg_str(cmd, "style").map(str::to_string);
+    let lines = with_session(shared, host, player, prefs, |session, _| {
+        let next = match raw.as_deref() {
+            None => Some(match session.effective_holo_placed(prefs) {
+                PlacedStyle::Faint => PlacedStyle::Hidden,
+                PlacedStyle::Hidden => PlacedStyle::Faint,
+            }),
+            Some(text) => parse_placed_arg(text)
+                .ok_or_else(|| fail(tr1("msg.bad_arg", "Invalid value: %s", s(text))))?,
+        };
+        session.holo_placed_override = next;
+        Ok(holo_panel_lines(session, prefs))
+    })?;
+    send(host, Some(player), lines);
+    Ok(1)
+}
+
+fn holo_box(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
+    let (player, prefs) = player_guard(shared, host, cmd)?;
+    let raw = arg_str(cmd, "state").map(str::to_string);
+    let lines = with_session(shared, host, player, prefs, |session, _| {
+        let next = match raw.as_deref() {
+            None => Some(!session.effective_holo_box(prefs)),
+            Some(text) => parse_toggle_arg(text)
+                .ok_or_else(|| fail(tr1("msg.bad_arg", "Invalid value: %s", s(text))))?,
+        };
+        session.holo_box_override = next;
+        Ok(holo_panel_lines(session, prefs))
+    })?;
+    send(host, Some(player), lines);
+    Ok(1)
+}
+
+fn holo_alpha(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
+    let (player, prefs) = player_guard(shared, host, cmd)?;
+    let raw = arg_int(cmd, "pct");
+    let lines = with_session(shared, host, player, prefs, |session, _| {
+        session.holo_alpha_override = resolve_alpha_override(raw)
+            .map_err(|()| fail(tr1("msg.holo_alpha_bad", "Ghost alpha must be 12..95 (or 0 for Options default); got %s", s(raw.unwrap_or(-1)))))?;
+        Ok(holo_panel_lines(session, prefs))
+    })?;
+    send(host, Some(player), lines);
+    Ok(1)
+}
+
+fn holo_radius(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
+    let (player, prefs) = player_guard(shared, host, cmd)?;
+    let raw = arg_int(cmd, "blocks");
+    let lines = with_session(shared, host, player, prefs, |session, _| {
+        session.holo_radius_override = resolve_radius_override(raw)
+            .map_err(|()| fail(tr1("msg.holo_radius_bad", "Hologram radius must be 16..256 blocks (or 0 for Options default); got %s", s(raw.unwrap_or(-1)))))?;
+        Ok(holo_panel_lines(session, prefs))
+    })?;
+    send(host, Some(player), lines);
+    Ok(1)
+}
+
+fn holo_reset(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
+    let (player, prefs) = player_guard(shared, host, cmd)?;
+    let lines = with_session(shared, host, player, prefs, |session, _| {
+        session.holo_mode_override = None;
+        session.holo_placed_override = None;
+        session.holo_box_override = None;
+        session.holo_alpha_override = None;
+        session.holo_radius_override = None;
+        session.request_holo_full();
+        let mut out = vec![colored(
+            tr0("msg.holo_reset_done", "Hologram overrides reset to Options > Mods defaults."),
+            GREEN,
+        )];
+        out.extend(holo_panel_lines(session, prefs));
+        Ok(out)
+    })?;
+    send(host, Some(player), lines);
+    Ok(1)
+}
+
+fn holo_refresh(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
+    let (player, prefs) = player_guard(shared, host, cmd)?;
+    let lines = with_session(shared, host, player, prefs, |session, _| {
+        session.request_holo_full();
+        let mut out = vec![colored(
+            tr0("msg.holo_refreshed", "Hologram sections queued for a fresh live-world check."),
+            GREEN,
+        )];
+        out.extend(holo_panel_lines(session, prefs));
+        Ok(out)
+    })?;
+    send(host, Some(player), lines);
+    Ok(1)
+}
+
 fn verify(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
     let (player, prefs) = player_guard(shared, host, cmd)?;
     let uuid = player.uuid();
@@ -1347,9 +1630,11 @@ fn verify(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocati
         ));
         session.invalidate_hud();
     }
+    session.request_holo_full();
     update_hud(host, player, session, prefs, now, true);
     let line = verify_line(session);
     drop(store);
+    shared.holo.sync_player(shared, host, player, prefs, true);
     send(host, Some(player), vec![line]);
     Ok(1)
 }
@@ -1531,7 +1816,9 @@ pub fn restore_on_join(
     ) else {
         return false;
     };
+    session.source_hash = fnv1a64(&bytes);
     let mut store = Store::lock(&shared.store);
+    session.load_id = store.allocate_load_id();
     let now = store.tick;
     update_hud(host, player, &mut session, prefs, now, true);
     let o = session.placement.origin;
@@ -1554,10 +1841,12 @@ pub fn restore_on_join(
                 GREEN,
             ),
             run_button(tr0("msg.ctl_unload", "[Unload]"), "/schem unload".into(), RED),
+            run_button(tr0("msg.ctl_holo_panel", "[Hologram]"), "/schem holo".into(), AQUA),
         ]),
     ];
     store.sessions.insert(uuid, session);
     drop(store);
+    shared.holo.sync_player(shared, host, player, prefs, true);
     send(host, Some(player), lines);
     true
 }
@@ -1655,6 +1944,25 @@ mod tests {
             shift_mode_clamped(LayerMode::All, -999),
             LayerMode::All
         );
+    }
+
+    #[test]
+    fn hologram_overrides_and_mode_cycle_validate() {
+        assert_eq!(resolve_alpha_override(None), Ok(None));
+        assert_eq!(resolve_alpha_override(Some(0)), Ok(None));
+        assert_eq!(resolve_alpha_override(Some(12)), Ok(Some(12)));
+        assert_eq!(resolve_alpha_override(Some(95)), Ok(Some(95)));
+        assert!(resolve_alpha_override(Some(5)).is_err());
+        assert!(resolve_alpha_override(Some(-1)).is_err());
+        assert_eq!(resolve_radius_override(Some(0)), Ok(None));
+        assert_eq!(resolve_radius_override(Some(16)), Ok(Some(16)));
+        assert_eq!(resolve_radius_override(Some(256)), Ok(Some(256)));
+        assert!(resolve_radius_override(Some(8)).is_err());
+        assert_eq!(resolve_holo_mode("toggle", HoloMode::Layer), Some(Some(HoloMode::All)));
+        assert_eq!(resolve_holo_mode("cycle", HoloMode::Off), Some(Some(HoloMode::Layer)));
+        assert_eq!(resolve_holo_mode("default", HoloMode::All), Some(None));
+        assert_eq!(resolve_holo_mode("off", HoloMode::All), Some(Some(HoloMode::Off)));
+        assert_eq!(resolve_holo_mode("placed", HoloMode::All), None);
     }
 
     #[test]

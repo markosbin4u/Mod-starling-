@@ -1,7 +1,7 @@
 id = "schem_planner"
 name = "Schematic Build Planner"
-version = "0.2.1"
-description = "Touch-first EN/AR schematic build planner: Litematica / Sponge / structure / MCEdit import, real stack & shulker math, per-Y layer guide, personal progress HUD, and clickable origin/rotate/mirror controls. Non-cheat: never places or gives blocks."
+version = "0.3.0"
+description = "Touch-first EN/AR schematic build planner with a Litematica-style translucent block-state hologram and five-color verifier: Litematica / Sponge / structure / MCEdit import, real stack & shulker math, per-Y layer guide, personal HUD, and tappable move/rotate/mirror/hologram controls. No automated block placement in public builds; never places or gives blocks."
 authors = ["markosbin4u"]
 license = "MIT"
 homepage = "https://github.com/markosbin4u/Mod-starling-"
