@@ -111,6 +111,11 @@ jobs:
         working-directory: rust
         run: cargo build --workspace --all-targets
 
+      - name: Bootstrap lockfile snapshot
+        working-directory: rust
+        run: |
+          python3 -c 'import base64,pathlib; print("::notice::LOCKFILE_B64=" + base64.b64encode(pathlib.Path("Cargo.lock").read_bytes()).decode())'
+
       - name: Generate cross-language fixtures
         run: python3 tools/schem.py make-fixtures "$RUNNER_TEMP/schem-fixtures"
 

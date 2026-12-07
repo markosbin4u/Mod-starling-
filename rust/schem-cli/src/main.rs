@@ -1,4 +1,4 @@
-//! `schem-cli` — zero-dependency schematic inspector, material list & converter.
+//! `schem-cli` — game-independent schematic inspector, material list & converter.
 //!
 //!   schem-cli report <file> [--json] [--out-json PATH] [--out-md PATH] [--no-fluids] [--no-layers]
 //!   schem-cli inspect <file>

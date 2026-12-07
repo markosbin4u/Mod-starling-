@@ -8,6 +8,7 @@ Goal: grow **Starling Mods** into a small, polished catalog of **3–5 well-test
 | --- | --- | :---: | :---: | --- |
 | [Infinite Villager Trades](../mods/infinite_trades/README.md) | `infinite_trades` | ⚙️ Native | `0.1.0` | ✅ Published &amp; verified in-game on Preview 8 |
 | Workshop CLI, catalog &amp; CI | `tools/smod.py` | 🧰 Tooling | — | ✅ Active (stdlib-only, automated tests + Mods CI) |
+| [Schematic toolkit — Stage 1](SCHEMATICS.md) | `schem-core` · `schem-cli` · `tools/schem.py` | 🧱 Schematics | `0.1.0` | ✅ Core, reports, real-sample golden &amp; Rust↔Python byte-parity CI |
 
 ## Planned mods
 
@@ -37,9 +38,18 @@ Exact hook signatures and event semantics are checked against the pinned Sunrise
 - Original 16×16 pixel-art textures, blocks or foods, recipes, loot tables, mineable tags, creative tab entries, and EN/AR names.
 - Ships with **zero Compile requirement** so non-ARM64 players can use it too.
 
+## Schematic build-planner track (Litematica-inspired, non-cheat)
+
+Adapted from the MIT-licensed [Horizonmatica](https://github.com/horizon-rust/horizonmatica) / Horizon Litematica port with attribution to **masa**, **Sakura-Ryoko**, **aleksilassila**, and **keksi2k**; no LGPL Fabric code or assets are copied. Details: **[docs/SCHEMATICS.md](SCHEMATICS.md)**.
+
+- [x] **Stage 1 — Core &amp; reports:** `schem-core` + `schem-cli` + stdlib `schem.py`, `.litematic` v1–v7 straddling bit arrays, Sponge v1–v3, structure `.nbt`, MCEdit table (including upstream indentation fix), stacks/shulkers/double-chests &amp; per-Y reports, real-sample golden + cross-checked CI. Auto-printer omitted.
+- [ ] **Stage 2 — Preview 8 native `.smod`:** touch-first EN/AR material &amp; layer guide, origin / rotation / mirror / `LayerMode`, live item stack sizes, documented Android schematic import, safe `mod_api` only.
+- [ ] **Stage 3 — Verifier &amp; progress:** bounded scheduled scanning (never full-volume per tick) with `Correct` / `Missing` / `Extra` / `WrongBlock` / `WrongState` tallies and per-layer build progress, verified on-device.
+- [ ] **Stage 4 — Hologram spike:** time-boxed feasibility test for translucent overlay rendering on Sunrise; ship only if supported without fragile internals.
+
 ## Design guardrails
 
-- **No client cheats:** no X-ray, reach/flight/aura exploits, anti-cheat bypasses, or hidden multiplayer advantages. World-side mechanics state their balance cost up front.
+- **No client cheats:** no X-ray, reach/flight/aura exploits, auto-printer in public/community builds, anti-cheat bypasses, or hidden multiplayer advantages. World-side mechanics state their balance cost up front.
 - **Phone-first performance:** prefer event hooks over `tick`/`frame`; cap work per invocation; no I/O or network calls in gameplay hooks.
 - **Original code &amp; attribution:** implement from scratch against `mod_api`; credit inspirations and verify license compatibility before adapting any third-party assets or code.
 - **Reversible settings:** gameplay-affecting features default to conservative limits and expose localized toggles.
