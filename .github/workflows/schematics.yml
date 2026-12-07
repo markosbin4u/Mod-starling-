@@ -79,10 +79,10 @@ jobs:
         working-directory: rust
         run: |
           LOG="$RUNNER_TEMP/cargo-test.log"
-          if cargo test --workspace --all-targets >"$LOG" 2>&1; then rc=0; else rc=$?; fi
+          if cargo test --locked --workspace --all-targets >"$LOG" 2>&1; then rc=0; else rc=$?; fi
           cat "$LOG"
           {
-            echo "### cargo test --workspace --all-targets (exit $rc)"
+            echo "### cargo test --locked --workspace --all-targets (exit $rc)"
             echo '```text'
             grep -E -A 10 '^(running |test result:|error|---- |thread |failures:)' "$LOG" | head -n 160
             echo '```'
@@ -93,10 +93,10 @@ jobs:
         working-directory: rust
         run: |
           LOG="$RUNNER_TEMP/cargo-clippy.log"
-          if cargo clippy --workspace --all-targets -- -D warnings >"$LOG" 2>&1; then rc=0; else rc=$?; fi
+          if cargo clippy --locked --workspace --all-targets -- -D warnings >"$LOG" 2>&1; then rc=0; else rc=$?; fi
           cat "$LOG"
           {
-            echo "### cargo clippy --workspace --all-targets -- -D warnings (exit $rc)"
+            echo "### cargo clippy --locked --workspace --all-targets -- -D warnings (exit $rc)"
             echo '```text'
             if [ "$rc" -eq 0 ]; then
               echo "clean (0 warnings)"
@@ -107,14 +107,12 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           python3 "$GITHUB_WORKSPACE/tools/ci_annotate.py" "$LOG" "$rc"
 
-      - name: Build schem-cli
-        working-directory: rust
-        run: cargo build --workspace --all-targets
-
-      - name: Bootstrap lockfile snapshot
+      - name: Build schem-cli & check lockfile freshness
         working-directory: rust
         run: |
-          python3 -c 'import base64,pathlib; print("::notice::LOCKFILE_B64=" + base64.b64encode(pathlib.Path("Cargo.lock").read_bytes()).decode())'
+          cargo build --locked --workspace --all-targets
+          cargo metadata --locked --format-version 1 >/dev/null
+          git diff --exit-code -- Cargo.lock
 
       - name: Generate cross-language fixtures
         run: python3 tools/schem.py make-fixtures "$RUNNER_TEMP/schem-fixtures"

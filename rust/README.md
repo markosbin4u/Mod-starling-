@@ -9,9 +9,11 @@ Standalone, std + pure-Rust `flate2` only Rust workspace behind the Starling sch
 
 Requires stable Rust with **edition 2024** support (uses `let`-chains; CI uses `stable`).
 
+`Cargo.lock` is committed for reproducible `schem-cli` builds; CI uses `--locked`.
+
 ```bash
 cd rust
-cargo test --workspace --all-targets
+cargo test --locked --workspace --all-targets
 cargo run -p schem-cli -- report path/to/build.litematic
 cargo run -p schem-cli -- report path/to/build.litematic --json > report.json
 cargo run -p schem-cli -- inspect path/to/build.schem

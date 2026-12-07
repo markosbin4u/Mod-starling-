@@ -289,6 +289,10 @@ class LegacyTableSyncTests(unittest.TestCase):
         lib = (ROOT / "rust" / "schem-core" / "src" / "lib.rs").read_text(encoding="utf-8")
         self.assertNotIn("pub mod printer", lib)
         self.assertNotIn("litematica_core", lib)
+        lock = (ROOT / "rust" / "Cargo.lock").read_text(encoding="utf-8")
+        self.assertIn('name = "schem-core"', lock)
+        self.assertIn('name = "schem-cli"', lock)
+        self.assertIn('name = "flate2"', lock)
 
 
 class RealSampleGoldenTests(unittest.TestCase):
