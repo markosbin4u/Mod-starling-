@@ -33,7 +33,7 @@ fn run(args: &[String]) -> Result<String, String> {
         "report" => cmd_report(&args[1..]),
         "inspect" => cmd_inspect(&args[1..]),
         "roundtrip" => cmd_roundtrip(&args[1..]),
-        other => Err(format!("unknown command {other!r}\n\n{USAGE}")),
+        other => Err(format!("unknown command {other:?}\n\n{USAGE}")),
     }
 }
 
