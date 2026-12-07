@@ -1,6 +1,6 @@
 # Schematic Build Planner
 
-`schem_planner` · `native` · v`0.2.0` · `side = "both"` · **[Arabic guide](README_AR.md)**
+`schem_planner` · `native` · v`0.2.1` · `side = "both"` · **[Arabic guide](README_AR.md)**
 
 Touch-first, English/Arabic, **strictly non-cheat** build planner for Starling Preview on Android, inspired by Litematica's material list, placement transforms and layer modes — without an auto-printer or any world-editing shortcut.
 
@@ -132,4 +132,10 @@ python3 tools/smod.py build schem_planner
 python3 tools/smod.py catalog
 ```
 
-With Rust and `cargo sunrise-mod` from the pinned Starling tree on a PC, also run `cd mods/schem_planner && cargo test && cargo sunrise-mod check && cargo sunrise-mod build`. See [Schematic toolkit documentation](../../docs/SCHEMATICS.md) and [Adding a mod](../../docs/ADD_MOD.md).
+With stable Rust + Clippy on a PC (Linux/macOS), run the same host preflight Mods CI runs — it stages a temporary copy against the pinned Starling `7a34d592` source tree (no NDK or game assets needed) and runs `cargo check`, `cargo test` and `cargo clippy -D warnings`:
+
+```bash
+python3 tools/native_sdk_check.py run --mod schem_planner
+```
+
+See [Engine notes](../../docs/ENGINE_NOTES.md#how-compile-v2-stages-a-native-mod), [Schematic toolkit documentation](../../docs/SCHEMATICS.md) and [Adding a mod](../../docs/ADD_MOD.md).

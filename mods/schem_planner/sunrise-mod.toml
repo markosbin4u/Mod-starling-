@@ -1,6 +1,6 @@
 id = "schem_planner"
 name = "Schematic Build Planner"
-version = "0.2.0"
+version = "0.2.1"
 description = "Touch-first EN/AR schematic build planner: Litematica / Sponge / structure / MCEdit import, real stack & shulker math, per-Y layer guide, personal progress HUD, and clickable origin/rotate/mirror controls. Non-cheat: never places or gives blocks."
 authors = ["markosbin4u"]
 license = "MIT"

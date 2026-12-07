@@ -7,7 +7,7 @@ Every package below targets **Starling Preview 8** (`preview-2026.12.05`) · Min
 | Mod | ID | Type | Version | Status | Package |
 | --- | --- | :---: | :---: | :---: | :---: |
 | [Infinite Villager Trades](mods/infinite_trades/README.md) | `infinite_trades` | ⚙️ `Native` | `0.1.0` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/infinite_trades.smod) |
-| [Schematic Build Planner](mods/schem_planner/README.md) | `schem_planner` | ⚙️ `Native` | `0.2.0` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
+| [Schematic Build Planner](mods/schem_planner/README.md) | `schem_planner` | ⚙️ `Native` | `0.2.1` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
 
 ---
 
@@ -37,7 +37,7 @@ Unlimited villager and wandering trader trades: never out of stock, no demand pr
 
 ## <img src="mods/schem_planner/icon.png" width="48" height="48" alt="Schematic Build Planner icon"> Schematic Build Planner
 
-`schem_planner` · v`0.2.0` · ⚙️ `Native` · `side = "both"` · MIT
+`schem_planner` · v`0.2.1` · ⚙️ `Native` · `side = "both"` · MIT
 
 Touch-first, non-cheat schematic build planner (EN/AR): import .litematic, .schem, .schematic and .nbt, count materials with live stack sizes, shulkers and double chests, follow a per-Y layer guide, and move, rotate or mirror placements from tappable chat controls.
 
@@ -53,7 +53,7 @@ Touch-first, non-cheat schematic build planner (EN/AR): import .litematic, .sche
 | --- | --- |
 | **Status** | 🧪 Experimental |
 | **Tags** | `utility`, `building`, `schematics`, `touch`, `bilingual` |
-| **Package** | [`dist/schem_planner.smod`](dist/schem_planner.smod) (135,166 bytes) |
+| **Package** | [`dist/schem_planner.smod`](dist/schem_planner.smod) (136,336 bytes) |
 | **Direct download** | [⬇️ `schem_planner.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
-| **SHA-256** | `fab601be71f64e068afc597ac2e76e74abdeaea7ca75bd97c42137a5e2dab093` |
+| **SHA-256** | `7d27e083fd2cab48bb7c91f0d52ab882d9352e5824f5594264fb3cca2a47d1a1` |
 | **Guide & source** | [`mods/schem_planner/README.md`](mods/schem_planner/README.md) · [`mods/schem_planner/`](mods/schem_planner/) |

@@ -13,6 +13,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import tomllib
 import unittest
@@ -20,6 +21,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+import ci_annotate  # noqa: E402
+import native_sdk_check as nsdk  # noqa: E402
 import smod  # noqa: E402
 
 
@@ -534,6 +537,387 @@ class SchemPlannerGateTests(unittest.TestCase):
         smod_src = (ROOT / "tools" / "smod.py").read_text(encoding="utf-8")
         self.assertIn("#![deny(unsafe_code)]", smod_src)
         self.assertNotIn("#![forbid(unsafe_code)]", smod_src)
+
+
+class NativeSdkCheckTests(unittest.TestCase):
+    """Offline gates for host-side `cargo check/test/clippy` against the pinned Starling `mod_api`."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="native-sdk-test-"))
+        self.pin = nsdk.load_pin(ROOT)
+        self.starling = self.make_starling(self.tmp / "starling")
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    @staticmethod
+    def make_starling(base: Path) -> Path:
+        for rel in (
+            "Cargo.toml",
+            "crates/sunrise-mod-api/Cargo.toml",
+            "crates/sunrise-mod-api/src/lib.rs",
+            "crates/sunrise-mod-api/build.rs",
+            "crates/sunrise-mod-vocab/Cargo.toml",
+            "crates/sunrise-mod-vocab/build.rs",
+            "crates/sunrise-mod-vocab/src/exports/text.rs",
+        ):
+            p = base / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("[workspace]\n" if rel == "Cargo.toml" else "// fixture\n", encoding="utf-8")
+        return base
+
+    def make_repo_mod(self, mod_id: str = "demo_native", *, commit: str | None = None, cargo: str | None = None):
+        repo = self.tmp / f"repo-{mod_id}-{len(list(self.tmp.glob('repo-*')))}"
+        mod_dir = repo / "mods" / mod_id
+        (mod_dir / "src").mkdir(parents=True)
+        shutil.copyfile(ROOT / "starling.json", repo / "starling.json")
+        (mod_dir / "sunrise-mod.toml").write_text(
+            f'id = "{mod_id}"\nname = "Demo"\nversion = "0.1.0"\n'
+            f'[native]\ngame = "{self.pin.game}"\nsunrise = "{commit or self.pin.commit}"\n',
+            encoding="utf-8",
+        )
+        (mod_dir / "Cargo.toml").write_text(
+            cargo
+            if cargo is not None
+            else '[package]\nname = "mod-demo"\nversion = "0.1.0"\nedition = "2024"\n'
+            f'[dependencies]\nsunrise-mod-api = {{ path = "{nsdk.CANONICAL_API_PATH}" }}\n',
+            encoding="utf-8",
+        )
+        (mod_dir / "src" / "lib.rs").write_text("// demo\n", encoding="utf-8")
+        return repo, mod_dir
+
+    @staticmethod
+    def make_tar(path: Path, entries: list[tuple[str, str, bytes | str]]) -> None:
+        """entries: (name, kind in {'file','dir','sym','hard'}, payload bytes or link target)."""
+        with tarfile.open(path, "w:gz") as tf:
+            for name, kind, payload in entries:
+                info = tarfile.TarInfo(name)
+                if kind == "dir":
+                    info.type = tarfile.DIRTYPE
+                    info.mode = 0o755
+                    tf.addfile(info)
+                elif kind in ("sym", "hard"):
+                    info.type = tarfile.SYMTYPE if kind == "sym" else tarfile.LNKTYPE
+                    info.linkname = str(payload)
+                    tf.addfile(info)
+                else:
+                    data = payload if isinstance(payload, bytes) else payload.encode()
+                    info.size = len(data)
+                    info.mode = 0o644
+                    tf.addfile(info, io.BytesIO(data))
+
+    def test_real_mods_stage_without_mutating_sources(self) -> None:
+        mods = nsdk.discover_native_mods(ROOT, self.pin)
+        self.assertEqual([m.mod_id for m in mods], ["infinite_trades", "schem_planner"])
+        out = self.tmp / "out"
+        for mod in mods:
+            manifest = mod.mod_dir / "Cargo.toml"
+            before = manifest.read_bytes()
+            staged = nsdk.stage_mod(mod, self.starling, out, self.pin)
+            self.assertEqual(manifest.read_bytes(), before, "source Cargo.toml must stay untouched")
+            parsed = tomllib.loads((staged.stage_dir / "Cargo.toml").read_text(encoding="utf-8"))
+            api = (self.starling / "crates" / "sunrise-mod-api").resolve().as_posix()
+            self.assertEqual(parsed["dependencies"]["sunrise-mod-api"]["path"], api)
+            self.assertIn("Compile v2", (staged.stage_dir / "Cargo.toml").read_text(encoding="utf-8"))
+            self.assertNotIn(nsdk.CANONICAL_API_PATH, (staged.stage_dir / "Cargo.toml").read_text(encoding="utf-8"))
+            self.assertTrue((staged.stage_dir / "src" / "lib.rs").is_file())
+            if mod.mod_id == "schem_planner":
+                self.assertEqual(parsed["dependencies"]["schem-core"]["path"], "src/schem_core")
+                self.assertIs(parsed["dependencies"]["schem-core"]["default-features"], False)
+                self.assertTrue((staged.stage_dir / "src" / "schem_core" / "src" / "inflate.rs").is_file())
+                text_rs = (staged.stage_dir / "src" / "text.rs").read_text(encoding="utf-8")
+                self.assertIn("use mod_api::text::TextClick;", text_rs)
+
+    def test_subtable_target_alias_and_cache_dirs(self) -> None:
+        cargo = (
+            '[package]\nname = "mod-demo"\nversion = "0.1.0"\nedition = "2024"\n'
+            f'[dependencies.sunrise-mod-api]\npath = "{nsdk.CANONICAL_API_PATH}" # canonical\n'
+            '[dependencies]\nhelper = { path = "src/helper" }\n'
+            '[target.\'cfg(unix)\'.dev-dependencies]\n'
+            f'api_alias = {{ package = "sunrise-mod-api", path = \'{nsdk.CANONICAL_API_PATH}\' }}\n'
+        )
+        repo, mod_dir = self.make_repo_mod("demo_tables", cargo=cargo)
+        (mod_dir / "src" / "helper").mkdir()
+        (mod_dir / "src" / "helper" / "Cargo.toml").write_text("[package]\nname='helper'\n", encoding="utf-8")
+        (mod_dir / "src" / "target").mkdir()
+        (mod_dir / "src" / "target" / "junk.rs").write_text("bad", encoding="utf-8")
+        (mod_dir / ".sunrise" / "sdk").mkdir(parents=True)
+        (mod_dir / "src" / "__pycache__").mkdir()
+        (mod_dir / "src" / "__pycache__" / "x.pyc").write_bytes(b"\0")
+        pin = nsdk.load_pin(repo)
+        mod = nsdk.discover_native_mods(repo, pin)[0]
+        staged = nsdk.stage_mod(mod, self.starling, self.tmp / "out-tables", pin)
+        parsed = tomllib.loads((staged.stage_dir / "Cargo.toml").read_text(encoding="utf-8"))
+        api = (self.starling / "crates" / "sunrise-mod-api").resolve().as_posix()
+        self.assertEqual(parsed["dependencies"]["sunrise-mod-api"]["path"], api)
+        self.assertEqual(parsed["target"]["cfg(unix)"]["dev-dependencies"]["api_alias"]["path"], api)
+        self.assertEqual(parsed["dependencies"]["helper"]["path"], "src/helper")
+        self.assertTrue((staged.stage_dir / "src" / "helper" / "Cargo.toml").is_file())
+        self.assertFalse((staged.stage_dir / "src" / "target").exists())
+        self.assertFalse((staged.stage_dir / ".sunrise").exists())
+        self.assertFalse((staged.stage_dir / "src" / "__pycache__").exists())
+
+    def test_pin_drift_noncanonical_api_and_symlink_inputs_are_refused(self) -> None:
+        repo, _ = self.make_repo_mod("demo_old_pin", commit="0" * 40)
+        with self.assertRaises(nsdk.CheckError):
+            nsdk.discover_native_mods(repo, nsdk.load_pin(repo))
+
+        bad_cargo = (
+            '[package]\nname = "mod-demo"\nversion = "0.1.0"\nedition = "2024"\n'
+            '[dependencies]\nsunrise-mod-api = { path = "vendor/sunrise-mod-api" }\n'
+        )
+        repo2, _ = self.make_repo_mod("demo_bad_api", cargo=bad_cargo)
+        with self.assertRaises(nsdk.CheckError):
+            nsdk.discover_native_mods(repo2, nsdk.load_pin(repo2))
+
+        repo3, mod_dir3 = self.make_repo_mod("demo_link")
+        try:
+            (mod_dir3 / "src" / "linked.rs").symlink_to(mod_dir3 / "src" / "lib.rs")
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(f"symlinks unavailable: {exc}")
+        pin3 = nsdk.load_pin(repo3)
+        mod3 = nsdk.discover_native_mods(repo3, pin3)[0]
+        with self.assertRaises(nsdk.CheckError):
+            nsdk.stage_mod(mod3, self.starling, self.tmp / "out-link", pin3)
+
+    def test_tarball_doc_symlink_materializes_and_attacks_are_refused(self) -> None:
+        good = self.tmp / "good.tar.gz"
+        self.make_tar(
+            good,
+            [
+                ("starling-7a34d59/", "dir", b""),
+                ("starling-7a34d59/Cargo.toml", "file", b"[workspace]\n"),
+                ("starling-7a34d59/AGENTS.md", "file", b"agent notes\n"),
+                ("starling-7a34d59/CLAUDE.md", "sym", "AGENTS.md"),
+            ],
+        )
+        out = self.tmp / "good-out"
+        nsdk.safe_extract_tarball(good, out)
+        self.assertFalse((out / "CLAUDE.md").is_symlink())
+        self.assertEqual((out / "CLAUDE.md").read_bytes(), b"agent notes\n")
+
+        attacks: dict[str, list[tuple[str, str, bytes | str]]] = {
+            "traversal": [("starling-x/../../evil", "file", b"x")],
+            "absolute": [("/tmp/evil", "file", b"x")],
+            "second_root": [("starling-x/a.rs", "file", b"x"), ("other/b.rs", "file", b"x")],
+            "abs_symlink": [("starling-x/Cargo.toml", "file", b""), ("starling-x/L", "sym", "/etc/passwd")],
+            "escaping_symlink": [("starling-x/Cargo.toml", "file", b""), ("starling-x/sub/L", "sym", "../../outside")],
+            "dangling_symlink": [("starling-x/Cargo.toml", "file", b""), ("starling-x/L", "sym", "missing.rs")],
+            "cyclic_symlink": [
+                ("starling-x/Cargo.toml", "file", b""),
+                ("starling-x/A", "sym", "B"),
+                ("starling-x/B", "sym", "A"),
+            ],
+            "hardlink": [("starling-x/Cargo.toml", "file", b""), ("starling-x/H", "hard", "starling-x/Cargo.toml")],
+        }
+        for name, entries in attacks.items():
+            with self.subTest(attack=name):
+                arc = self.tmp / f"{name}.tar.gz"
+                self.make_tar(arc, entries)
+                with self.assertRaises(nsdk.CheckError):
+                    nsdk.safe_extract_tarball(arc, self.tmp / f"out-{name}")
+
+    def test_runner_and_diagnostics_map_to_mod_files(self) -> None:
+        mod = [m for m in nsdk.discover_native_mods(ROOT, self.pin) if m.mod_id == "schem_planner"][0]
+        staged = nsdk.stage_mod(mod, self.starling, self.tmp / "out-run", self.pin)
+        calls = self.tmp / "calls.jsonl"
+        fake_cargo = self.tmp / "fake-cargo"
+        script = (
+            f"#!{sys.executable}\n"
+            "import json, os, sys\n"
+            f"with open({str(calls)!r}, 'a', encoding='utf-8') as f:\n"
+            "    f.write(json.dumps({'argv': sys.argv[1:], 'target': os.environ.get('CARGO_TARGET_DIR'), 'cwd': os.getcwd()}) + '\\n')\n"
+            "if os.environ.get('FAKE_FAIL') == '1' and sys.argv[1] == 'check':\n"
+            "    sys.stderr.write('error[E0432]: unresolved import `mod_api::TextClick`\\n"
+            " --> src/text.rs:9:5\\n')\n"
+            "    raise SystemExit(101)\n"
+            "if os.environ.get('FAKE_TEST_FAIL') == '1' and sys.argv[1] == 'test':\n"
+            "    sys.stderr.write(\"---- unit::overflows stdout ----\\n\\n\"\n"
+            "                     \"thread 'unit::overflows' panicked at src/lib.rs:1:1:\\n\"\n"
+            "                     \"attempt to add with overflow\\n\")\n"
+            "    raise SystemExit(101)\n"
+            "print('running 13 tests')\n"
+            "print('test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s')\n"
+        )
+        fake_cargo.write_text(script, encoding="utf-8")
+        fake_cargo.chmod(0o755)
+        target_dir = self.tmp / "shared-target"
+
+        old = os.environ.pop("FAKE_FAIL", None)
+        old_test = os.environ.pop("FAKE_TEST_FAIL", None)
+        try:
+            rc_ok, log_ok = nsdk.run_staged(
+                staged, root=ROOT, starling_src=self.starling, target_dir=target_dir, pin=self.pin,
+                cargo=str(fake_cargo),
+            )
+            self.assertEqual(rc_ok, 0)
+            all_calls = [json.loads(line)["argv"] for line in calls.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual([c[0] for c in all_calls], ["check", "test", "clippy"])
+            self.assertEqual(all_calls[2][-5:], ["--", "-D", "warnings", "-A", "clippy::question_mark"])
+            for line in calls.read_text(encoding="utf-8").splitlines():
+                rec = json.loads(line)
+                self.assertEqual(rec["target"], str(target_dir.resolve()))
+                self.assertEqual(rec["cwd"], str(staged.stage_dir))
+
+            calls.write_text("", encoding="utf-8")
+            os.environ["FAKE_FAIL"] = "1"
+            rc_bad, log_bad = nsdk.run_staged(
+                staged, root=ROOT, starling_src=self.starling, target_dir=target_dir, pin=self.pin,
+                cargo=str(fake_cargo),
+            )
+            self.assertEqual(rc_bad, 101)
+            ran_bad = [json.loads(line)["argv"][0] for line in calls.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(ran_bad, ["check"], "stop after first failing command for this mod")
+            self.assertIn("--> mods/schem_planner/src/text.rs:9:5", log_bad)
+            ann = ci_annotate.annotation_for(log_bad, rc_bad, workspace=ROOT)
+            self.assertIn("file=mods/schem_planner/src/text.rs,line=9,col=5", ann)
+
+            calls.write_text("", encoding="utf-8")
+            os.environ["FAKE_FAIL"] = "0"
+            os.environ["FAKE_TEST_FAIL"] = "1"
+            rc_test, log_test = nsdk.run_staged(
+                staged, root=ROOT, starling_src=self.starling, target_dir=target_dir, pin=self.pin,
+                cargo=str(fake_cargo),
+            )
+            self.assertEqual(rc_test, 101)
+            ran_test = [json.loads(line)["argv"][0] for line in calls.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(ran_test, ["check", "test", "clippy"], "clippy still runs after a test failure")
+            self.assertIn("thread 'unit::overflows' panicked", log_test)
+
+            abs_log = f"error[E0308]: mismatched types\n  --> {staged.stage_dir}/src/session.rs:12:9\n"
+            normed = nsdk.normalize_diagnostics(abs_log, staged, ROOT, self.starling, self.pin)
+            ann_abs = ci_annotate.annotation_for(normed, 101, workspace=ROOT)
+            self.assertIn("file=mods/schem_planner/src/session.rs,line=12", ann_abs)
+        finally:
+            for key, val in (("FAKE_FAIL", old), ("FAKE_TEST_FAIL", old_test)):
+                if val is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = val
+
+    def test_module_only_text_types_never_imported_from_mod_api_root(self) -> None:
+        # `exports/text.rs` re-exports {Text, TextHover, TextFormError, InlineImageReplacement} at root;
+        # TextClick and TextStyle live only under `mod_api::text::` (caught on-device as E0432 in 0.2.0).
+        module_only = {"TextClick", "TextStyle"}
+        root_path_re = re.compile(r"\bmod_api::(\w+)\b")
+        use_block_re = re.compile(r"\buse\s+mod_api::\{([^}]*)\}\s*;", re.S)
+        checked = 0
+        for mod in nsdk.discover_native_mods(ROOT, self.pin):
+            for rs in sorted((mod.mod_dir / "src").rglob("*.rs")):
+                if "schem_core" in rs.relative_to(mod.mod_dir / "src").parts:
+                    continue
+                checked += 1
+                src = rs.read_text(encoding="utf-8")
+                src_no_comments = re.sub(r"(?m)^\s*//.*$", "", src)
+                for m in root_path_re.finditer(src_no_comments):
+                    self.assertNotIn(m.group(1), module_only, f"{rs}: use mod_api::text::{m.group(1)}")
+                for m in use_block_re.finditer(src_no_comments):
+                    imported = {
+                        part.strip().split(" as ", 1)[0].strip()
+                        for part in m.group(1).split(",")
+                        if part.strip()
+                    }
+                    bad = imported & module_only
+                    self.assertFalse(bad, f"{rs}: {sorted(bad)} must come from mod_api::text::{{...}}")
+        self.assertGreaterEqual(checked, 5)
+        planner_text = (ROOT / "mods" / "schem_planner" / "src" / "text.rs").read_text(encoding="utf-8")
+        self.assertIn("use mod_api::text::TextClick;", planner_text)
+        # `TextStyle` is #[non_exhaustive]: cross-crate struct literals fail E0639 even with ..Default.
+        for rs in sorted((ROOT / "mods" / "schem_planner" / "src").glob("*.rs")):
+            code_only = re.sub(r"(?m)//.*$", "", rs.read_text(encoding="utf-8"))
+            self.assertNotRegex(code_only, r"\bTextStyle\s*\{", rs.name)
+
+    def test_multi_diagnostic_annotations_and_player_handle_gate(self) -> None:
+        multi = (
+            "error[E0599]: no method named `player_dimension` found for reference `&dyn Host`\n"
+            "   --> mods/schem_planner/src/commands.rs:161:10\n"
+            "    |\n161 |     host.player_dimension(player)\n\n"
+            "error[E0061]: this function takes 3 arguments but 2 arguments were supplied\n"
+            "   --> mods/schem_planner/src/commands.rs:357:27\n"
+            "    |\n357 |     let (player, prefs) = player_guard(shared, host)?;\n\n"
+            "error: aborting due to 2 previous errors\n\n"
+            "error: could not compile `mod-schem_planner` (lib) due to 2 previous errors\n"
+        )
+        dup_target = (
+            "error[E0599]: no method named `block_states` found for reference `&dyn Host`\n"
+            "   --> mods/schem_planner/src/session.rs:241:25\n\n"
+            "error[E0599]: no method named `block_states` found for reference `&dyn mod_api::Host`\n"
+            "   --> mods/schem_planner/src/session.rs:241:25\n"
+        )
+        self.assertEqual(len(nsdk.diagnostic_blocks(dup_target)), 1, "lib + lib test duplicates collapse")
+
+        cap = nsdk.MAX_ANNOTATIONS_PER_MOD
+        many = "".join(
+            f"error[E0001]: synthetic diagnostic {i}\n   --> mods/schem_planner/src/lib.rs:{i}:1\n\n"
+            for i in range(1, cap + 3)
+        )
+        overflow = nsdk.emit_annotations(many, 101, ROOT)
+        self.assertIn(f"{cap + 2} unique diagnostics total", overflow)
+        self.assertIn(f"mods/schem_planner/src/lib.rs:{cap + 1}:1", overflow)
+        self.assertIn(f"mods/schem_planner/src/lib.rs:{cap + 2}:1", overflow)
+
+        out = nsdk.emit_annotations(multi, 101, ROOT)
+        anns = [line for line in out.splitlines() if line.startswith("::error")]
+        self.assertEqual(len(anns), 2, out)
+        self.assertIn("file=mods/schem_planner/src/commands.rs,line=161,col=10", anns[0])
+        self.assertIn("file=mods/schem_planner/src/commands.rs,line=357,col=27", anns[1])
+        self.assertNotIn("could not compile", out)
+
+        planner_src = ROOT / "mods" / "schem_planner" / "src"
+        for rs in sorted(planner_src.glob("*.rs")):
+            src = rs.read_text(encoding="utf-8")
+            # `player_world` host_area entries generate PlayerRef handle reads, not Host methods.
+            self.assertNotRegex(src, r"\b(?:host|read_host)\s*(?:\.\s*|\n\s*\.\s*)player_(?:dimension|level)\s*\(", rs.name)
+        commands = (planner_src / "commands.rs").read_text(encoding="utf-8")
+        calls = re.findall(r"(?<!fn )\bplayer_guard\(([^)]*)\)", commands)
+        self.assertGreaterEqual(len(calls), 20)
+        for args in calls:
+            self.assertEqual(args.replace(" ", ""), "shared,host,cmd")
+        session_src = (planner_src / "session.rs").read_text(encoding="utf-8")
+        self.assertIn("player\n        .dimension(read_host)", session_src)
+        self.assertIn("HostBlockStates", session_src, "&dyn Host::block_states() needs HostBlockStates in scope")
+        self.assertIn("FnOnce(&mut Session, &dyn Host)", commands)
+        self.assertIn("i64::from(y)\n            .saturating_add(dy)", commands)
+        self.assertNotIn("(i64::from(y) + dy)", commands, "i64 addition can overflow before clamp")
+        self.assertIn("let capped = Cell::new(false);", session_src, "dual for_each_block closures share Cell<bool>")
+        self.assertNotIn("let mut capped = false;", session_src)
+        self.assertNotIn("update_hud(host, player, uuid,", commands)
+        lib_src = (planner_src / "lib.rs").read_text(encoding="utf-8")
+        self.assertNotIn("update_hud(host, p, uuid,", lib_src)
+        self.assertIn("now.is_multiple_of(HUD_MIN_INTERVAL)", lib_src)
+        self.assertIn("now.is_multiple_of(INVENTORY_REFRESH_TICKS)", lib_src)
+        self.assertIn("u128::from(p.placed) * 100", session_src)
+        self.assertIn(".checked_div(u128::from(p.total))", session_src)
+        self.assertNotIn("p.placed\n        .saturating_mul(100)", session_src)
+
+    def test_mods_workflow_runs_native_sdk_gate(self) -> None:
+        wf = (ROOT / ".github" / "workflows" / "mods.yml").read_text(encoding="utf-8")
+        self.assertIn("native-sdk-check:", wf)
+        self.assertIn("dtolnay/rust-toolchain@stable", wf)
+        self.assertIn("components: clippy", wf)
+        self.assertIn("python3 tools/native_sdk_check.py run", wf)
+        self.assertIn("python3 tools/sync_schem_core.py --check", wf)
+
+    def test_block_event_surface_and_mod_readme_versions(self) -> None:
+        lib = (ROOT / "mods" / "schem_planner" / "src" / "lib.rs").read_text(encoding="utf-8")
+        # Copy-only generated BlockChangedEvent has no lifetime parameter, and its dimension is
+        # LevelDimension (not &str): convert with `.key().id()` before comparing to stored ids.
+        self.assertIn("ev: &mut BlockChangedEvent)", lib)
+        self.assertNotIn("BlockChangedEvent<'_>", lib)
+        self.assertIn("ev.dimension.key().id()", lib)
+        self.assertNotIn("session.dimension == ev.dimension", lib)
+        for mod in nsdk.discover_native_mods(ROOT, self.pin):
+            version = tomllib.loads((mod.mod_dir / "sunrise-mod.toml").read_text(encoding="utf-8"))["version"]
+            cargo_version = tomllib.loads((mod.mod_dir / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+            self.assertEqual(cargo_version, version, f"{mod.mod_id}: Cargo.toml vs sunrise-mod.toml version drift")
+            readme = (mod.mod_dir / "README.md").read_text(encoding="utf-8")
+            self.assertRegex(
+                readme,
+                rf"(?:v`{re.escape(version)}`|`v{re.escape(version)}`)",
+                f"{mod.mod_id}/README.md version badge is stale",
+            )
+        self.assertIn("v`0.2.1`", (ROOT / "mods" / "schem_planner" / "README.md").read_text(encoding="utf-8"))
+        self.assertIn("الإصدار `0.2.1`", (ROOT / "mods" / "schem_planner" / "README_AR.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

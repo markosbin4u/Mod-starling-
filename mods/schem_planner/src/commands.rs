@@ -158,7 +158,7 @@ fn player_block_pos(host: &dyn Host, player: PlayerRef) -> [i32; 3] {
 }
 
 fn player_dim(host: &dyn Host, player: PlayerRef) -> String {
-    host.player_dimension(player)
+    player.dimension(host)
         .map(|d| d.as_str().to_string())
         .unwrap_or_else(|| "minecraft:overworld".to_string())
 }
@@ -354,7 +354,7 @@ fn list(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation
 }
 
 fn load(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
-    let (player, prefs) = player_guard(shared, host)?;
+    let (player, prefs) = player_guard(shared, host, cmd)?;
     let Some(file) = arg_str(cmd, "file").map(str::trim) else {
         return Err(fail(tr1(
             "msg.bad_arg",
@@ -437,7 +437,7 @@ fn load(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation
     let mut store = Store::lock(&shared.store);
     store.ensure_saved_loaded(host);
     let now = store.tick;
-    update_hud(host, player, uuid, &mut session, prefs, now, true);
+    update_hud(host, player, &mut session, prefs, now, true);
     let mut extra = controls_lines(&session);
     store.sessions.insert(uuid, session);
     store.mark_saved(uuid, now);
@@ -469,7 +469,7 @@ fn load(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation
 }
 
 fn unload(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
-    let (player, _prefs) = player_guard(shared, host)?;
+    let (player, _prefs) = player_guard(shared, host, cmd)?;
     let uuid = player.uuid();
     let mut store = Store::lock(&shared.store);
     store.ensure_saved_loaded(host);
@@ -592,7 +592,7 @@ fn info_lines(session: &Session, prefs: Prefs) -> Vec<Text> {
 }
 
 fn dashboard(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
-    let (player, prefs) = player_guard(shared, host)?;
+    let (player, prefs) = player_guard(shared, host, cmd)?;
     let uuid = player.uuid();
     let mut store = Store::lock(&shared.store);
     let now = store.tick;
@@ -604,7 +604,7 @@ fn dashboard(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvoc
     if session.inv_dirty {
         session.refresh_carried(host, player);
     }
-    update_hud(host, player, uuid, session, prefs, now, true);
+    update_hud(host, player, session, prefs, now, true);
     let lines = info_lines(session, prefs);
     drop(store);
     let count = lines.len() as i32;
@@ -735,7 +735,7 @@ fn render_materials(
 }
 
 fn materials(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
-    let (player, prefs) = player_guard(shared, host)?;
+    let (player, prefs) = player_guard(shared, host, cmd)?;
     let all_layers = cmd.literals.iter().any(|l| l == "all");
     let page = arg_int(cmd, "page").unwrap_or(1).max(1) as usize;
     let uuid = player.uuid();
@@ -745,13 +745,13 @@ fn materials(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvoc
         return Err(fail(no_placement()));
     };
     session.refresh_carried(host, player);
-    update_hud(host, player, uuid, session, prefs, now, false);
+    update_hud(host, player, session, prefs, now, false);
     let n = render_materials(host, player, session, prefs, all_layers, page);
     Ok(n)
 }
 
 fn sort(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
-    let (player, prefs) = player_guard(shared, host)?;
+    let (player, prefs) = player_guard(shared, host, cmd)?;
     let uuid = player.uuid();
     let mut store = Store::lock(&shared.store);
     let now = store.tick;
@@ -765,12 +765,12 @@ fn sort(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation
     };
     session.sort_override = Some(next);
     session.invalidate_hud();
-    update_hud(host, player, uuid, session, prefs, now, true);
+    update_hud(host, player, session, prefs, now, true);
     Ok(render_materials(host, player, session, prefs, false, 1))
 }
 
 fn layers(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
-    let (player, _prefs) = player_guard(shared, host)?;
+    let (player, _prefs) = player_guard(shared, host, cmd)?;
     let uuid = player.uuid();
     let store = Store::lock(&shared.store);
     let Some(session) = store.sessions.get(&uuid) else {
@@ -845,17 +845,24 @@ fn with_session<T>(
     host: &mut dyn ServerHost,
     player: PlayerRef,
     prefs: Prefs,
-    edit: impl FnOnce(&mut Session) -> Result<T, Box<Text>>,
+    edit: impl FnOnce(&mut Session, &dyn Host) -> Result<T, Box<Text>>,
 ) -> Result<T, Box<Text>> {
     let uuid = player.uuid();
     let mut store = Store::lock(&shared.store);
     let now = store.tick;
-    let Some(session) = store.sessions.get_mut(&uuid) else {
-        return Err(fail(no_placement()));
+    let out = {
+        let Some(session) = store.sessions.get_mut(&uuid) else {
+            return Err(fail(no_placement()));
+        };
+        // Reborrow `&mut dyn ServerHost` as `&dyn Host` only for `edit`, then release it before
+        // `update_hud` needs `&mut dyn ServerHost` again (closures never capture outer `host`).
+        let out = edit(session, host)?;
+        // `Session::to_saved` reads only placement + layer mode, so refreshing the HUD before
+        // releasing the `&mut Session` borrow keeps `Store::mark_saved(&mut self)` borrow-safe.
+        update_hud(host, player, session, prefs, now, true);
+        out
     };
-    let out = edit(session)?;
     store.mark_saved(uuid, now);
-    update_hud(host, player, uuid, session, prefs, now, true);
     Ok(out)
 }
 
@@ -906,8 +913,8 @@ fn origin_panel_lines(session: &Session) -> Vec<Text> {
 }
 
 fn origin_panel(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
-    let (player, prefs) = player_guard(shared, host)?;
-    let lines = with_session(shared, host, player, prefs, |s| Ok(origin_panel_lines(s)))?;
+    let (player, prefs) = player_guard(shared, host, cmd)?;
+    let lines = with_session(shared, host, player, prefs, |s, _| Ok(origin_panel_lines(s)))?;
     send(host, Some(player), lines);
     Ok(1)
 }
@@ -933,8 +940,12 @@ fn set_origin_and_layers(session: &mut Session, host: &dyn Host, prefs: Prefs, n
 }
 
 pub fn shift_mode_clamped(mode: LayerMode, dy: i64) -> LayerMode {
+    // `i64::from(y) + dy` can itself overflow i64 for extreme `dy`; saturate in i64 first, then
+    // clamp monotonically to i32 (monotonic clamping preserves `a <= b` for `Range`).
     let add = |y: i32| -> i32 {
-        (i64::from(y) + dy).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+        i64::from(y)
+            .saturating_add(dy)
+            .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
     };
     match mode {
         LayerMode::All => LayerMode::All,
@@ -946,9 +957,9 @@ pub fn shift_mode_clamped(mode: LayerMode, dy: i64) -> LayerMode {
 }
 
 fn origin_here(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
-    let (player, prefs) = player_guard(shared, host)?;
+    let (player, prefs) = player_guard(shared, host, cmd)?;
     let pos = player_block_pos(host, player);
-    let lines = with_session(shared, host, player, prefs, |session| {
+    let lines = with_session(shared, host, player, prefs, |session, host| {
         set_origin_and_layers(session, host, prefs, pos)?;
         Ok(origin_panel_lines(session))
     })?;
@@ -957,9 +968,9 @@ fn origin_here(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInv
 }
 
 fn origin_set(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
-    let (player, prefs) = player_guard(shared, host)?;
+    let (player, prefs) = player_guard(shared, host, cmd)?;
     let pos = arg_pos(cmd, "pos").ok_or_else(|| fail(tr1("msg.bad_arg", "Invalid value: %s", s("pos"))))?;
-    let lines = with_session(shared, host, player, prefs, |session| {
+    let lines = with_session(shared, host, player, prefs, |session, host| {
         set_origin_and_layers(session, host, prefs, pos)?;
         Ok(origin_panel_lines(session))
     })?;
@@ -968,13 +979,13 @@ fn origin_set(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvo
 }
 
 fn origin_move(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
-    let (player, prefs) = player_guard(shared, host)?;
+    let (player, prefs) = player_guard(shared, host, cmd)?;
     let d = [
         arg_int(cmd, "dx").unwrap_or(0),
         arg_int(cmd, "dy").unwrap_or(0),
         arg_int(cmd, "dz").unwrap_or(0),
     ];
-    let lines = with_session(shared, host, player, prefs, |session| {
+    let lines = with_session(shared, host, player, prefs, |session, host| {
         let old = session.placement.origin;
         let mut next = [0; 3];
         for i in 0..3 {
@@ -1004,9 +1015,9 @@ fn origin_move(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInv
 }
 
 fn step_size(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
-    let (player, prefs) = player_guard(shared, host)?;
+    let (player, prefs) = player_guard(shared, host, cmd)?;
     let step = arg_int(cmd, "blocks").unwrap_or(1).clamp(1, 64);
-    let lines = with_session(shared, host, player, prefs, |session| {
+    let lines = with_session(shared, host, player, prefs, |session, _| {
         session.move_step = step;
         Ok(origin_panel_lines(session))
     })?;
@@ -1023,9 +1034,9 @@ pub fn parse_rotation_arg(text: &str, current: Rotation) -> Option<Rotation> {
 }
 
 fn rotate(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
-    let (player, prefs) = player_guard(shared, host)?;
+    let (player, prefs) = player_guard(shared, host, cmd)?;
     let arg = arg_str(cmd, "deg").map(str::to_string);
-    let (deg, lines) = with_session(shared, host, player, prefs, |session| {
+    let (deg, lines) = with_session(shared, host, player, prefs, |session, host| {
         let current = session.placement.rotation;
         let next = match arg.as_deref() {
             None => current.then(Rotation::Clockwise90),
@@ -1059,9 +1070,9 @@ pub fn parse_mirror_arg(text: &str) -> Option<Mirror> {
 }
 
 fn mirror(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
-    let (player, prefs) = player_guard(shared, host)?;
+    let (player, prefs) = player_guard(shared, host, cmd)?;
     let arg = arg_str(cmd, "axis").map(str::to_string);
-    let lines = with_session(shared, host, player, prefs, |session| {
+    let lines = with_session(shared, host, player, prefs, |session, host| {
         let next = match arg.as_deref() {
             None => plan::cycle_mirror(session.placement.mirror),
             Some(raw) => parse_mirror_arg(raw)
@@ -1191,28 +1202,30 @@ fn apply_layer(
     let uuid = player.uuid();
     let mut store = Store::lock(&shared.store);
     let now = store.tick;
-    let Some(session) = store.sessions.get_mut(&uuid) else {
-        return Err(fail(no_placement()));
+    let lines = {
+        let Some(session) = store.sessions.get_mut(&uuid) else {
+            return Err(fail(no_placement()));
+        };
+        let next = choose(session, py, prefs)?;
+        session.layer_mode = next;
+        session.progress = None;
+        session.invalidate_hud();
+        update_hud(host, player, session, prefs, now, true);
+        layer_panel_lines(session)
     };
-    let next = choose(session, py, prefs)?;
-    session.layer_mode = next;
-    session.progress = None;
-    session.invalidate_hud();
     store.mark_saved(uuid, now);
-    update_hud(host, player, uuid, session, prefs, now, true);
-    let lines = layer_panel_lines(session);
     drop(store);
     send(host, Some(player), lines);
     Ok(1)
 }
 
 fn layer_panel(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
-    let (player, prefs) = player_guard(shared, host)?;
+    let (player, prefs) = player_guard(shared, host, cmd)?;
     apply_layer(shared, host, player, prefs, |s, _, _| Ok(s.layer_mode))
 }
 
 fn layer_set(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
-    let (player, prefs) = player_guard(shared, host)?;
+    let (player, prefs) = player_guard(shared, host, cmd)?;
     let raw = arg_str(cmd, "mode").unwrap_or("").to_string();
     apply_layer(shared, host, player, prefs, |session, py, prefs| {
         let anchor = current_anchor_y(session, py);
@@ -1222,13 +1235,13 @@ fn layer_set(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvoc
 }
 
 fn layer_at(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
-    let (player, prefs) = player_guard(shared, host)?;
+    let (player, prefs) = player_guard(shared, host, cmd)?;
     let y = arg_int(cmd, "y").ok_or_else(|| fail(tr1("msg.bad_arg", "Invalid value: %s", s("y"))))?;
     apply_layer(shared, host, player, prefs, |_, _, _| Ok(LayerMode::Single(y)))
 }
 
 fn layer_step(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
-    let (player, prefs) = player_guard(shared, host)?;
+    let (player, prefs) = player_guard(shared, host, cmd)?;
     let delta = arg_int(cmd, "delta").unwrap_or(1);
     apply_layer(shared, host, player, prefs, |session, py, prefs| {
         let base = if session.layer_mode == LayerMode::All {
@@ -1243,7 +1256,7 @@ fn layer_step(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvo
 }
 
 fn layer_range(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
-    let (player, prefs) = player_guard(shared, host)?;
+    let (player, prefs) = player_guard(shared, host, cmd)?;
     let a = arg_int(cmd, "min").ok_or_else(|| fail(tr1("msg.bad_arg", "Invalid value: %s", s("min"))))?;
     let b = arg_int(cmd, "max").ok_or_else(|| fail(tr1("msg.bad_arg", "Invalid value: %s", s("max"))))?;
     apply_layer(shared, host, player, prefs, |_, _, _| {
@@ -1271,7 +1284,7 @@ pub fn parse_hud_arg(raw: &str) -> Option<Option<u32>> {
 }
 
 fn hud(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
-    let (player, prefs) = player_guard(shared, host)?;
+    let (player, prefs) = player_guard(shared, host, cmd)?;
     let arg = arg_str(cmd, "mode").map(str::to_string);
     let uuid = player.uuid();
     let mut store = Store::lock(&shared.store);
@@ -1286,7 +1299,7 @@ fn hud(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation)
     };
     session.hud_mode_override = next;
     session.invalidate_hud();
-    update_hud(host, player, uuid, session, prefs, now, true);
+    update_hud(host, player, session, prefs, now, true);
     let effective = session.effective_hud(prefs);
     drop(store);
     send(
@@ -1298,7 +1311,7 @@ fn hud(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation)
 }
 
 fn verify(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
-    let (player, prefs) = player_guard(shared, host)?;
+    let (player, prefs) = player_guard(shared, host, cmd)?;
     let uuid = player.uuid();
     let py = player_block_pos(host, player)[1];
     let dim = player_dim(host, player);
@@ -1323,7 +1336,7 @@ fn verify(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocati
         _ => session.tracked_y(py),
     };
     if let Some(y) = y
-        && let Some(level) = host.player_level(player)
+        && let Some(level) = player.level(host)
     {
         session.progress = Some(scan_layer(
             host,
@@ -1334,7 +1347,7 @@ fn verify(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocati
         ));
         session.invalidate_hud();
     }
-    update_hud(host, player, uuid, session, prefs, now, true);
+    update_hud(host, player, session, prefs, now, true);
     let line = verify_line(session);
     drop(store);
     send(host, Some(player), vec![line]);
@@ -1351,7 +1364,7 @@ pub fn export_extension(raw: Option<&str>) -> Result<&'static str, String> {
 }
 
 fn export(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
-    let (player, prefs) = player_guard(shared, host)?;
+    let (player, prefs) = player_guard(shared, host, cmd)?;
     let ext = export_extension(arg_str(cmd, "format"))
         .map_err(|e| fail(tr1("msg.bad_arg", "Invalid value: %s", s(e))))?;
     let uuid = player.uuid();
@@ -1520,7 +1533,7 @@ pub fn restore_on_join(
     };
     let mut store = Store::lock(&shared.store);
     let now = store.tick;
-    update_hud(host, player, uuid, &mut session, prefs, now, true);
+    update_hud(host, player, &mut session, prefs, now, true);
     let o = session.placement.origin;
     let lines = vec![
         tr5(
@@ -1617,6 +1630,26 @@ mod tests {
         assert_eq!(
             shift_mode_clamped(LayerMode::Single(i32::MAX), i64::MAX),
             LayerMode::Single(i32::MAX)
+        );
+        assert_eq!(
+            shift_mode_clamped(LayerMode::Single(i32::MIN), i64::MIN),
+            LayerMode::Single(i32::MIN)
+        );
+        assert_eq!(
+            shift_mode_clamped(LayerMode::Above(i32::MAX), i64::MAX),
+            LayerMode::Above(i32::MAX)
+        );
+        assert_eq!(
+            shift_mode_clamped(LayerMode::Below(i32::MIN), i64::MIN),
+            LayerMode::Below(i32::MIN)
+        );
+        assert_eq!(
+            shift_mode_clamped(LayerMode::Range(-5, 5), i64::MAX),
+            LayerMode::Range(i32::MAX, i32::MAX)
+        );
+        assert_eq!(
+            shift_mode_clamped(LayerMode::Range(i32::MIN, i32::MAX), i64::MIN),
+            LayerMode::Range(i32::MIN, i32::MIN)
         );
         assert_eq!(
             shift_mode_clamped(LayerMode::All, -999),

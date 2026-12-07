@@ -304,18 +304,20 @@ impl Hooks for SchemPlanner {
         }
     }
 
-    fn block_changed(&self, level: &dyn LevelHost, ev: &mut BlockChangedEvent<'_>) {
+    fn block_changed(&self, level: &dyn LevelHost, ev: &mut BlockChangedEvent) {
         let mut store = Store::lock(&self.shared.store);
         if store.sessions.is_empty() {
             return;
         }
         let pos = [ev.pos.x, ev.pos.y, ev.pos.z];
+        // `LevelDimension` -> `LevelKey` -> canonical "namespace:path", matching `Host::player_dimension`.
+        let ev_dim = ev.dimension.key().id();
         let states = level.block_states();
         let mut touched = false;
         for session in store.sessions.values_mut() {
             // Cheap AABB + dimension gate before any palette or state work.
-            if session.dimension == ev.dimension && session.placement.in_bounds(pos) {
-                session.on_block_changed(&states, ev.dimension, pos, ev.old, ev.new);
+            if session.dimension == ev_dim && session.placement.in_bounds(pos) {
+                session.on_block_changed(&states, ev_dim, pos, ev.old, ev.new);
                 touched = true;
             }
         }
@@ -368,11 +370,11 @@ impl Hooks for SchemPlanner {
         }
 
         let dirty = self.shared.hud_dirty.swap(false, Ordering::Relaxed);
-        let periodic = now % HUD_MIN_INTERVAL == 0;
+        let periodic = now.is_multiple_of(HUD_MIN_INTERVAL);
         if !dirty && !periodic {
             return;
         }
-        let refresh_inv = now % INVENTORY_REFRESH_TICKS == 0;
+        let refresh_inv = now.is_multiple_of(INVENTORY_REFRESH_TICKS);
         let mut any_sidebar = false;
         for p in players {
             let uuid = p.uuid();
@@ -382,7 +384,7 @@ impl Hooks for SchemPlanner {
             if refresh_inv && session.effective_hud(prefs) != 0 {
                 session.inv_dirty = true;
             }
-            update_hud(host, p, uuid, session, prefs, now, false);
+            update_hud(host, p, session, prefs, now, false);
             any_sidebar |= session.sidebar_shown;
         }
         self.shared
@@ -393,14 +395,17 @@ impl Hooks for SchemPlanner {
     fn server_stopping(&self, host: &mut dyn ServerHost, _: &mut ServerStoppingEvent) {
         let mut store = Store::lock(&self.shared.store);
         let players = host.players().server_players();
+        let now = store.tick;
         for p in players {
             let uuid = p.uuid();
-            if let Some(s) = store.sessions.get(&uuid) {
-                if s.sidebar_shown {
-                    let _ = p.set_sidebar(host, None);
-                }
-                store.mark_saved(uuid, store.tick);
+            // End the shared `sessions` borrow before `Store::mark_saved` takes `&mut self`.
+            let Some(had_sidebar) = store.sessions.get(&uuid).map(|s| s.sidebar_shown) else {
+                continue;
+            };
+            if had_sidebar {
+                let _ = p.set_sidebar(host, None);
             }
+            store.mark_saved(uuid, now);
         }
         store.sessions.clear();
         let _ = store.flush_saved(host);

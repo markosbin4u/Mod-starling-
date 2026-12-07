@@ -55,3 +55,28 @@ jobs:
             dist/mods.json
           if-no-files-found: error
           retention-days: 30
+
+  native-sdk-check:
+    # Compile-check native mod sources against the exact Starling commit pinned in starling.json
+    # on a host target before packages reach on-device Compile v2. No NDK or game assets needed:
+    # sunrise-mod-api and its generator are pure Rust.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install stable Rust with Clippy
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Verify vendored schem-core before compiling native mods
+        run: python3 tools/sync_schem_core.py --check
+
+      - name: Check, unit-test & lint native mods against pinned Starling mod_api
+        run: python3 tools/native_sdk_check.py run

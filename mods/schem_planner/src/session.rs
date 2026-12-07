@@ -1,14 +1,14 @@
 //! Per-player planner sessions, live game-registry mapping, bounded layer progress and
 //! throttled personal HUD rendering. No world writes, no per-tick disk I/O, no volume scans.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use mod_api::{
-    BlockKey, BlockState as GameState, BlockStates, Host, Identifier, ItemIdLookup, ItemKey,
-    ItemStack, PlayerRef, ServerHost, Sidebar, SidebarLine, Text,
+    BlockKey, BlockState as GameState, BlockStates, Host, HostBlockStates, Identifier, ItemIdLookup,
+    ItemKey, ItemStack, PlayerRef, ServerHost, Sidebar, SidebarLine, Text,
 };
 use schem_core::materials::{items_for_state, planted_by};
 use schem_core::placement::{LayerMode, Placement};
@@ -327,13 +327,14 @@ pub fn scan_layer(
         complete: true,
     };
     let mut visited = 0usize;
-    let mut capped = false;
+    // `for_each_block` holds both closures at once: `Cell` lets the filter read the cap flag
+    // while the visitor sets it through `&self`, with no aliased `&mut` borrow (E0502).
+    let capped = Cell::new(false);
     placement.for_each_block(
-        |w| w[1] == y && !capped,
+        |w| w[1] == y && !capped.get(),
         |w, state| {
             if visited >= MAX_LAYER_PROBE {
-                capped = true;
-                out.complete = false;
+                capped.set(true);
                 return;
             }
             visited += 1;
@@ -346,6 +347,7 @@ pub fn scan_layer(
             out.bump(classify_cell(host, target, false, got), 1);
         },
     );
+    out.complete = !capped.get();
     out
 }
 
@@ -540,11 +542,11 @@ impl Session {
             }
             found
         });
-        if let Some(counts) = counts {
-            if counts != self.carried {
-                self.carried = counts;
-                self.invalidate_hud();
-            }
+        if let Some(counts) = counts
+            && counts != self.carried
+        {
+            self.carried = counts;
+            self.invalidate_hud();
         }
         self.inv_dirty = false;
     }
@@ -723,18 +725,17 @@ fn signature(text: &str) -> u64 {
 }
 
 fn progress_pct(p: &LayerProgress) -> u64 {
-    if p.total == 0 {
-        100
-    } else {
-        p.placed.saturating_mul(100) / p.total
-    }
+    // `u64::MAX.saturating_mul(100) / u64::MAX` would collapse to 1%; widening `u64 * 100` to
+    // `u128` cannot overflow, and an empty probe counts as complete (100%).
+    (u128::from(p.placed) * 100)
+        .checked_div(u128::from(p.total))
+        .map_or(100, |pct| u64::try_from(pct.min(100)).unwrap_or(100))
 }
 
 #[allow(clippy::too_many_lines)]
 pub fn update_hud(
     host: &mut dyn ServerHost,
     player: PlayerRef,
-    uuid: u128,
     session: &mut Session,
     prefs: Prefs,
     now: u64,
@@ -753,8 +754,8 @@ pub fn update_hud(
     }
 
     let read_host: &dyn Host = host;
-    let player_dim = read_host
-        .player_dimension(player)
+    let player_dim = player
+        .dimension(read_host)
         .map(|id| id.as_str().to_string());
     let same_dim = player_dim.as_deref() == Some(session.dimension.as_str());
     let player_pos = player
@@ -775,7 +776,7 @@ pub fn update_hud(
             .as_ref()
             .is_none_or(|p| p.y != y || p.revision != session.placement.revision);
         if stale
-            && let Some(level) = read_host.player_level(player)
+            && let Some(level) = player.level(read_host)
         {
             session.progress = Some(scan_layer(
                 read_host,
@@ -794,25 +795,27 @@ pub fn update_hud(
     let summary = session.summary(sort);
     let name = truncate_chars(&session.placement.file_name, 18);
     let top = summary.rows.first();
-    let mut action_plain = String::new();
-    let action = if let Some(p) = session.progress.as_ref().filter(|p| p.complete) {
+    let (action, action_plain) = if let Some(p) = session.progress.as_ref().filter(|p| p.complete) {
         let (item_name, have, left) = top.map_or_else(
             || ("-".to_string(), 0, 0),
             |r| (truncate_chars(&session.items.name_of(&r.item), 14), r.carried.min(r.total), r.to_gather),
         );
-        action_plain = format!("{} {}/{} {} {}/{}", p.y, p.placed, p.total, item_name, have, left);
-        colored(
-            tr6(
-                "actionbar",
-                "Y=%s %s/%s | %s %s/%s",
-                s(p.y),
-                s(p.placed),
-                s(p.total),
-                s(&item_name),
-                s(have),
-                s(left),
+        let plain = format!("{} {}/{} {} {}/{}", p.y, p.placed, p.total, item_name, have, left);
+        (
+            colored(
+                tr6(
+                    "actionbar",
+                    "Y=%s %s/%s | %s %s/%s",
+                    s(p.y),
+                    s(p.placed),
+                    s(p.total),
+                    s(&item_name),
+                    s(have),
+                    s(left),
+                ),
+                if p.placed >= p.total { GREEN } else { YELLOW },
             ),
-            if p.placed >= p.total { GREEN } else { YELLOW },
+            plain,
         )
     } else {
         let left = summary.to_gather_units;
@@ -820,16 +823,19 @@ pub fn update_hud(
             || ("-".to_string(), 0, 0),
             |r| (truncate_chars(&session.items.name_of(&r.item), 14), r.carried.min(r.total), r.total),
         );
-        action_plain = format!("{} {} {}/{}", name, item_name, have, need);
-        tr6(
-            "actionbar",
-            "Y=%s %s/%s | %s %s/%s",
-            layer_label(session.layer_mode),
-            s(summary.useful_carried_units),
-            s(summary.total_units),
-            s(item_name),
-            s(left),
-            s(summary.remaining_shulker_boxes),
+        let plain = format!("{} {} {}/{}", name, item_name, have, need);
+        (
+            tr6(
+                "actionbar",
+                "Y=%s %s/%s | %s %s/%s",
+                layer_label(session.layer_mode),
+                s(summary.useful_carried_units),
+                s(summary.total_units),
+                s(item_name),
+                s(left),
+                s(summary.remaining_shulker_boxes),
+            ),
+            plain,
         )
     };
     session.cached_action = Some(action);
@@ -910,8 +916,7 @@ pub fn update_hud(
         });
 
         let budget = prefs.hud_lines.clamp(1, 9);
-        let mut shown = 0usize;
-        for r in &summary.rows {
+        for (shown, r) in summary.rows.iter().enumerate() {
             if lines.len() >= 15 {
                 break;
             }
@@ -947,7 +952,6 @@ pub fn update_hud(
                 text: s(label),
                 value: Some(colored(s(value), color)),
             });
-            shown += 1;
         }
         if summary.rows.is_empty() && lines.len() < 15 {
             lines.push(SidebarLine {
@@ -968,12 +972,11 @@ pub fn update_hud(
                 title: title.clone(),
                 lines: lines.clone(),
             })
+        && player.set_sidebar(host, Some(sidebar.clone())).is_ok()
     {
-        if player.set_sidebar(host, Some(sidebar.clone())).is_ok() {
-            session.sidebar_shown = true;
-            session.last_sidebar_sig = sig;
-            session.cached_sidebar = Some(sidebar);
-        }
+        session.sidebar_shown = true;
+        session.last_sidebar_sig = sig;
+        session.cached_sidebar = Some(sidebar);
     } else if !want_sidebar && session.sidebar_shown {
         let _ = player.set_sidebar(host, None);
         session.sidebar_shown = false;
@@ -983,10 +986,9 @@ pub fn update_hud(
     if want_action
         && (force || sidebar_changed || now.saturating_sub(session.last_action_tick) >= ACTIONBAR_KEEPALIVE)
         && let Some(line) = session.cached_action.clone()
+        && player.action_bar(host, line).is_ok()
     {
-        if player.action_bar(host, line).is_ok() {
-            session.last_action_tick = now;
-        }
+        session.last_action_tick = now;
     }
     session.last_hud_tick = now;
 }
@@ -1079,6 +1081,11 @@ mod tests {
         p.bump(CellStatus::Placed, 1);
         assert_eq!((p.placed, p.missing), (1, 1));
         assert_eq!(progress_pct(&p), 50);
+        p.total = 0;
+        assert_eq!(progress_pct(&p), 100, "zero-total probe counts as complete");
+        p.total = u64::MAX;
+        p.placed = u64::MAX;
+        assert_eq!(progress_pct(&p), 100, "saturating numerator cannot wrap");
     }
 
     #[test]
@@ -1105,7 +1112,7 @@ mod tests {
             mirror: p.mirror,
             layer_mode: LayerMode::Single(64),
         };
-        let encoded = plan::encode_state(&[saved.clone()]).unwrap();
+        let encoded = plan::encode_state(std::slice::from_ref(&saved)).unwrap();
         assert_eq!(plan::decode_state(&encoded).unwrap(), vec![saved]);
     }
 
