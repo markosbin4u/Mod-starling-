@@ -5,7 +5,7 @@
 //! typed channel, and the server runs it through `commands::run_control` under the same per-player
 //! rate limit and permission-0 checks as `/schem` buttons. Touch players keep every chat button;
 //! keyboard, mouse, controller and control-socket users can rebind every action in
-//! `Options > Controls > Schematic Build Planner` (persisted by Starling in `sunrise-mods.txt`)
+//! `Options > Controls > Litematica for Starling` (persisted by Starling in `sunrise-mods.txt`)
 //! or with `/schemkeys bind <action> <key> [modifiers]`.
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -418,18 +418,18 @@ fn run_keys_command(
     match mode {
         KeyCmd::List => {
             let mut lines = vec![
-                heading(tr0("msg.keys_header", "Schematic Build Planner - quick keys")),
+                heading(tr0("msg.keys_header", "Litematica for Starling - quick keys")),
                 colored(
                     tr0(
                         "msg.keys_hint",
-                        "Rebind in Options > Controls > Schematic Build Planner (saved in sunrise-mods.txt), or /schemkeys bind <action> <key> [shift|ctrl|alt+...]; 'none' unbinds.",
+                        "Rebind in Options > Controls > Litematica for Starling (saved in sunrise-mods.txt), or /schemkeys bind <action> <key> [shift|ctrl|alt+...]; 'none' unbinds.",
                     ),
                     GRAY,
                 ),
                 tr1(
                     "msg.keys_category_line",
                     "Controls category: %s (every action also works via /schem and chat buttons).",
-                    tr0("keys.category", "Schematic Build Planner"),
+                    tr0("keys.category", "Litematica for Starling"),
                 ),
             ];
             for (i, spec) in KEY_SPECS.iter().enumerate() {

@@ -1,16 +1,18 @@
-# Schematic Build Planner
+# Litematica for Starling
 
-`schem_planner` · `native` · v`0.3.3` · `side = "both"` · **[Arabic guide](README_AR.md)**
+`schem_planner` · `native` · v`0.3.4` · `side = "both"` · **[Arabic guide](README_AR.md)**
 
-Touch-first, English/Arabic build planner and **Litematica-style world hologram** for Starling Preview on Android: true-colour block-state ghost models, **Models / Balanced / Full** five-color verification, a single-layer floor ring, feet & ground alignment, a unified `/schem` touch panel, a compact 15-line HUD, rebindable vanilla **Controls** (`/schemkeys`), **opt-in (default OFF) Easy Place** that puts the exact needed block + facing straight onto the aimed ghost cell on Use without placing your held block first, and an **opt-in (default OFF per player) Survival-fair auto-placer** with **wrong-block replacement (default ON)** that uses real plain carried items — even with an empty hand — mines wrong blocks at real vanilla speed, and commits each placement in one rollback-safe transaction.
+> **Unofficial Starling Preview port inspired by Litematica — not affiliated with masa.** Formerly titled *Litematica for Starling*. Since v`0.3.4` the mod shows as **Litematica for Starling** with an **LM** icon and every `/schem …` usage also works as **`/litematica …`**, while the package id stays **`schem_planner`** (`schem_planner.smod`, `libschem_planner.so`, `schem_planner:*` channels) so it updates **in place** over v0.3.1–v0.3.3 without installing a duplicate mod or losing saved placements.
+
+Touch-first, English/Arabic build planner and **Litematica-style world hologram** for Starling Preview on Android: true-colour block-state ghost models, **Models / Balanced / Full** five-color verification, a single-layer floor ring, feet & ground alignment, a unified `/litematica` (`/schem`) touch panel, a compact 15-line HUD, rebindable vanilla **Controls** (`/schemkeys`), **opt-in (default OFF) Easy Place** that puts the exact needed block + facing straight onto the aimed ghost cell on Use without placing your held block first, and an **opt-in (default OFF per player) Survival-fair auto-placer** with **wrong-block replacement (default ON)** that uses real plain carried items — even with an empty hand — mines wrong blocks at real vanilla speed, and commits each placement in one rollback-safe transaction.
 
 | Field | Value |
 | --- | --- |
 | **Target** | Starling Preview 8 (`preview-2026.12.05`) · Minecraft Java `26.3` · Sunrise `7a34d592` |
-| **Status** | `experimental` (v0.2.1 planner verified via Compile v2 on Android ARM64; v0.3.1 hologram/Controls/auto-placer + v0.3.2 wrong-block replacement & no-blink hologram + v0.3.3 Easy Place packaged + host-SDK CI-gated, pending on-device verification) |
+| **Status** | `experimental` (v0.2.1 planner + v0.3.2 import/hologram/HUD exercised on Android ARM64; v0.3.3 Easy Place + v0.3.4 display rename & `/litematica` alias packaged + host-SDK CI-gated, Easy Place pending on-device verification) |
 | **Package** | [`dist/schem_planner.smod`](../../dist/schem_planner.smod) |
 | **Runtime dependencies** | `sunrise-mod-api` + vendored `schem-core` (safe Rust, **zero crates.io packages**) |
-| **Localization / tests** | **368** paired `en_us` / `ar_sa` keys · **76** mod unit tests + **37** tooling tests (`SchemPlannerGateTests`) |
+| **Localization / tests** | **369** paired `en_us` / `ar_sa` keys · **77** mod unit tests + **38** tooling tests (`SchemPlannerGateTests`) |
 | **License / credits** | [MIT](../../LICENSE) · [NOTICE](NOTICE) |
 
 ## What it does
@@ -27,7 +29,7 @@ Touch-first, English/Arabic build planner and **Litematica-style world hologram*
 - **No hologram blink on block placement:** auto-place and Easy Place mark only touching `16³` sections dirty (no full-cache epoch wipe), small edit batches (≤ 8 positions) flush on the next server tick, dirty sections rebuild **first** within the 4-section / 4,096-read tick budget, and `submit` keeps drawing matching-key cached batches until the rebuilt section swaps in atomically (stale-while-revalidate). Remote-client local rebuilds suppress the server's coalesced dirty echo for 30 ticks; integrated singleplayer / LAN worlds update directly from `HoloSync.dirty`.
 - **Easy Place — one click places the needed block (opt-in, default OFF):** enable with **`/schem easy on`** or **`[Easy: Off]`** in `/schem` (hologram must be visible). Aim at a missing ghost cell and press **Use / touch Place** — or hold it (`Easy Place: hold Place to keep building`, default On) — and the **closest missing wanted cell along your look ray** is placed directly with its **exact schematic `BlockState`** (stairs facing/half, slabs, logs axis, doors, beds) from plain items anywhere in hotbar / offhand / main inventory (**empty hand OK**), never placing the wrong held block first and **never breaking** an existing wrong block (see [Easy Place](#easy-place-one-click-opt-in)).
 - **Opt-in Survival-fair auto-placer (default OFF) + wrong-block replacement (default ON):** `/schem auto on`, `/schem auto replace [on|off|toggle|default]`, `/schem place once`, bounded per-tick work, real pristine inventory items from anywhere in `0..35` / `40` (empty main hand is fine), vanilla dig progress / cracks / harvest-tool / drop / reach / veto checks, and **one atomic `host.transaction` per placement** (see [Survival-fair auto-placer](#survival-fair-auto-placer-opt-in)).
-- **Customizable Controls + full touch parity:** 14 quick actions registered under **Options > Controls > Schematic Build Planner**, editable there or with **`/schemkeys`**, sent as closed, rate-limited `schem_planner:control` v2 actions — every action also has a `/schem` command and chat button.
+- **Customizable Controls + full touch parity:** 14 quick actions registered under **Options > Controls > Litematica for Starling**, editable there or with **`/schemkeys`**, sent as closed, rate-limited `schem_planner:control` v2 actions — every action also has a `/schem` command and chat button.
 - **Remembers your placement (never auto-place):** per-player origin, rotation, mirror, dimension and layer mode are saved to `config/schematics/schem_planner.state.tsv` (`schem_planner.state.v1`, debounced + atomic rename) and restored on join when the file is still present in the same dimension. Auto-place `enabled` is deliberately never persisted.
 - **Exports build plans:** `/schem export [json|md|tsv]` writes canonical **`schem.plan.v1`** JSON, Markdown, or spreadsheet TSV to `config/schematics/exports/<name>.plan.<ext>` with a tap-to-copy path button.
 
@@ -45,7 +47,7 @@ Touch-first, English/Arabic build planner and **Litematica-style world hologram*
 
 1. Download [`dist/schem_planner.smod`](../../dist/schem_planner.smod) (or build it from source below).
 2. Open it from **Downloads** / your file manager with **Starling Preview**.
-3. In **Options > Mods**, enable **Schematic Build Planner**, tap **Compile**, and wait for `libschem_planner.so` (Android **ARM64** + internet required). Because the crate uses only the game SDK and its vendored `schem-core`, Compile v2 stages no third-party crates.
+3. In **Options > Mods**, enable **Litematica for Starling**, tap **Compile**, and wait for `libschem_planner.so` (Android **ARM64** + internet required). Because the crate uses only the game SDK and its vendored `schem-core`, Compile v2 stages no third-party crates.
 4. **Restart Starling Preview**, then re-enter your world. Re-run **Compile** after every Starling Preview APK update.
 
 ### Copy schematics onto the phone
@@ -62,7 +64,9 @@ Run **`/schem folder`** in-game to see the exact path for your setup and tap **`
 2. Copy `.litematic`, `.schem`, `.schematic` or `.nbt` files directly into that folder (not into `exports/`; subfolders are not scanned). File names must be plain names without `/`, `\`, `:` or leading `.`, at most 255 bytes and **16 MiB** compressed (64 MiB unpacked cap).
 3. In chat run **`/schem list`** and tap **`[Load]`** next to a file, or type **`/schem load "my house.litematic"`**. With no coordinates, the origin is your current block position; use `/schem load <file> <x> <y> <z>` (including `~ ~ ~`) to place it elsewhere, then **`[On ground]`** in `/schem` to sit its lowest non-empty layer on the terrain.
 
-## `/schem` commands
+## `/schem` / `/litematica` commands
+
+Every `/schem …` row below is also registered under **`/litematica …`** (for example `/litematica list`, `/litematica easy on`, `/litematica auto replace off`, `/litematica origin ground`) through the same handlers at permission level **0**. Generated chat buttons intentionally keep `/schem …` so v0.3.3 and v0.3.4 players can click each other's panels.
 
 | Usage | Action |
 | --- | --- |
@@ -199,7 +203,7 @@ For each accepted candidate, `commit_one` opens **one `host.transaction`** that 
 
 ## Controls & `/schemkeys`
 
-All 14 quick actions appear in **Options > Controls > Schematic Build Planner** (and as a Key Binds row on the generated mod Config page). Starling saves your choices in `sunrise-mods.txt`; `/schemkeys` lists, rebinds and resets the exact same mappings.
+All 14 quick actions appear in **Options > Controls > Litematica for Starling** (and as a Key Binds row on the generated mod Config page). Starling saves your choices in `sunrise-mods.txt`; `/schemkeys` lists, rebinds and resets the exact same mappings.
 
 | Action ID | Default key | Equivalent `/schem` / chat action |
 | --- | --- | --- |
@@ -222,7 +226,7 @@ All 14 quick actions appear in **Options > Controls > Schematic Build Planner** 
 - Client polling (`client_tick_pre` → `ModKeyMappingRef::consume_click`) spaces sends by ≥2 client ticks and backs off calmly when disconnected or talking to a server without the optional channel. On a vanilla-only server, `/schemkeys` still works locally and chat buttons / `/schem` remain unchanged.
 - Each press sends **one closed `ControlAction`** over `.optional()` typed `schem_planner:control` v2 — never a free-form command string. The server enforces `control_allowed` (≥2 server ticks between control packets per player, first press at tick 0 allowed) and runs `commands::run_control` with the same `Prefs` guard, HUD invalidation, save debounce, lock-free holo sync / `wake_auto` / `auto_place::run` ordering as the chat buttons.
 
-## Live settings (Options > Mods > Schematic Build Planner)
+## Live settings (Options > Mods > Litematica for Starling)
 
 | Setting | Default | Notes |
 | --- | --- | --- |
@@ -287,14 +291,14 @@ All 14 quick actions appear in **Options > Controls > Schematic Build Planner** 
 - **Touch key `M` overlaps the sidebar title:** keep **Compact phone sidebar** On (default; `/schem hud compact on`): v0.3.2 caps compact file names at 12 chars, material labels at 13 chars and uses a short `+N more` row so the narrower box keeps its centered title left of Starling's top-right touch key. You can also drag mod touch buttons in Starling's touch-control layout or unbind `open_panel` in Controls / `/schemkeys`.
 - **Auto-place paused:** read the reason in `/schem auto status` or the `Auto` HUD row (`Mine N%` while digging): `out of reach` → move closer / `[At feet]`; `missing in inventory` / `only renamed / NBT …` → bring plain unrenamed stacks into hotbar/offhand/main; `needs support` / `no adjacent block face` / `entity obstructs` → place the supporting block or step aside; `outside world border` / `protected` / `vetoed` → move inside bounds or ask the region owner (vetoes roll back with zero item loss); `wrong block in the way` → `/schem auto replace on`; `needs a harvesting hotbar tool` → put a pickaxe/axe/shovel that harvests the block into hotbar `0..8`; `refused unsafe break` → bedrock/barrier, block entity (chest/sign/spawner), held debug stick or zero dig progress (break it manually). Moving/rotating/mirroring the schematic intentionally stops auto-place; re-enable with `/schem auto on` after aligning.
 - **Easy Place click does nothing / places normally:** check `/schem easy` shows **On** (policy allows it), `[Holo: …]` is not `Off`, the file matches on your device (`/schemholo`), you aim at a **missing** cell within reach in the active layer, and on multiplayer the server runs `schem_planner` ≥ v0.3.3 so `schem_planner:easy` is negotiated. An action-bar `Easy Place: …` line names a server refusal (`missing in inventory`, `out of reach`, `wrong block already placed`, `needs support`, `entity obstructs`, `protected`, `vetoed`, …). Upgrade + **Compile** + restart when moving from ≤ v0.3.2 (holo v3 / control v2 / easy v1).
-- **Key does not fire:** run `/schemkeys list` (`Unbound` means no key assigned), close any open screen, and check for a conflicting binding in **Options > Controls > Schematic Build Planner**. Server actions are rate-limited to one per 2 ticks.
+- **Key does not fire:** run `/schemkeys list` (`Unbound` means no key assigned), close any open screen, and check for a conflicting binding in **Options > Controls > Litematica for Starling**. Server actions are rate-limited to one per 2 ticks.
 - **Low FPS on a huge schematic:** switch `/schem holo layer` (or `Single` layer mode), `[Tint: Models]` or `Balanced`, `[Frame: Layer ring]`, reduce `Hologram radius` to `48–64`, `Max ghost copies` to `1,024–2,048` and `Max cached sections` to `16–32`; `/schemholo` shows whether the per-frame cap was hit.
 - **Personal sidebar missing:** another world scoreboard packet can reclaim the ordinary sidebar slot; run `/schem hud` or `/schem` to re-send your personal sidebar.
 - **Compile v2 error after upgrading:** tap **Close** (not **Restart now**), re-import the latest `schem_planner.smod`, tap **Compile**, and restart Starling Preview after a successful build.
 
 ## Architecture & development
 
-`rust/schem-core` is the single source of truth (`0.2.0`, unchanged in v0.3.3). Starling's native builder refuses path dependencies that escape the `.smod`, so [`tools/sync_schem_core.py`](../../tools/sync_schem_core.py) copies the core sources, `LICENSE` and `NOTICE` into `src/schem_core/` and generates a concrete, `[workspace]`-free, **dependency-free** `src/schem_core/Cargo.toml` (`default = []`, `flate2-backend = []`).
+`rust/schem-core` is the single source of truth (`0.2.0`, unchanged in v0.3.4). Starling's native builder refuses path dependencies that escape the `.smod`, so [`tools/sync_schem_core.py`](../../tools/sync_schem_core.py) copies the core sources, `LICENSE` and `NOTICE` into `src/schem_core/` and generates a concrete, `[workspace]`-free, **dependency-free** `src/schem_core/Cargo.toml` (`default = []`, `flate2-backend = []`).
 
 - Desktop `schem-core` defaults to `flate2-backend` (`flate2` with `rust_backend`); the `.smod` build disables default features and decodes RFC 1950 / 1951 / 1952 through `schem_core::inflate` (safe Rust, `#![forbid(unsafe_code)]`).
 - `schem_core::plan` owns game-independent placement plans, stack/shulker math, gather summaries, `schem.plan.v1` exporters and bounded TSV state encoding.
@@ -307,7 +311,7 @@ All 14 quick actions appear in **Options > Controls > Schematic Build Planner** 
 - `src/easy_place.rs` owns `EasyPlaceHub`: `.optional()` typed `schem_planner:easy` v1, client `interaction_key_mapping_triggered` (Use + main hand) with lock-free-before-send `pick_request` over `HoloSync` v3 + `SectionPlan::slot_at` + `classify_with`, accept-only `Flow::Cancel`, and server `handle_request` (gate under `Store` → unlocked reach/aim/live-`Missing` checks → `place_missing_candidate` → targeted `mark_holo_pos` / throttled action-bar `refuse`).
 - `src/auto_place.rs` also exposes the shared single-cell `place_missing_candidate` / `MissingCtx` / `candidate_for` pipeline used by both `execute` (auto-place) and `easy_place`.
 - `src/controls.rs` owns `ControlsHub`: 14 `KeyRegistration`s (rows `1..=13` stable, `14` = `toggle_easy`), client `consume_click` polling with backoff, `.optional()` typed `schem_planner:control` v2 (`ControlAction`), and `/schemkeys list | bind | reset`.
-- `src/commands.rs` owns `/schem` handlers, feet/`~±N` layer resolution, `ground_surface_y` / `apply_ground_origin`, `unified_panel_lines`, auto/`easy`/place-once commands, and rate-limited `run_control`; `src/text.rs` centralizes EN/AR `Text` builders with English fallbacks across **368** paired `en_us` / `ar_sa` keys.
+- `src/commands.rs` owns `/schem` handlers plus the full `/litematica` mirror (`alias_usage`), feet/`~±N` layer resolution, `ground_surface_y` / `apply_ground_origin`, `unified_panel_lines`, auto/`easy`/place-once commands, and rate-limited `run_control`; `src/text.rs` centralizes EN/AR `Text` builders with English fallbacks across **369** paired `en_us` / `ar_sa` keys.
 
 ```bash
 # After editing rust/schem-core (never edit mods/schem_planner/src/schem_core directly):

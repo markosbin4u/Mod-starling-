@@ -1434,7 +1434,7 @@ fn client_command(
         .unwrap_or_else(|| schematics_dir(host).display().to_string());
     let mut lines = vec![heading(tr0(
         "msg.client_holo_header",
-        "Schematic Hologram - client diagnostics",
+        "Litematica Hologram - client diagnostics",
     ))];
     let state = match st.sync.as_ref().filter(|s| s.active) {
         Some(sync) => tr6(
