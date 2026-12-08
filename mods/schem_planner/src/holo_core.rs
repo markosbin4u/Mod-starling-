@@ -456,11 +456,8 @@ pub fn layer_edges(lo: [i32; 3], hi: [i32; 3], mode: LayerMode) -> Vec<([f64; 3]
         LayerMode::Range(a, b) => {
             let low = i64::from(a.min(b));
             let high = i64::from(a.max(b));
-            [plane(low), (high != low).then_some(plane(high))]
-                .into_iter()
-                .flatten()
-                .flatten()
-                .collect()
+            let second = (high != low).then_some(high).and_then(plane);
+            [plane(low), second].into_iter().flatten().flatten().collect()
         }
     }
 }
