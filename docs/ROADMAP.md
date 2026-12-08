@@ -39,7 +39,7 @@ Adapted from the MIT-licensed [Horizonmatica](https://github.com/horizon-rust/ho
 - [x] Automated tooling tests, English issue forms, PR checklist, Mods CI
 - [x] Merge workshop baseline to `main` and switch `download_branch` / badge to `main`
 - [x] Publish `infinite_trades` v0.1.0 &amp; **Litematica** (`schem_planner`) GitHub releases with verified SHA-256 packages
-- [ ] Complete on-device **Litematica** Easy Place &amp; Survival auto-place verification with screenshots / short clip
+- [ ] Complete on-device **Litematica** Easy Place &amp; Survival auto-place verification with screenshots / short clip ([Android hologram/HUD captures &amp; clip linked](SCHEMATICS.md#on-device-captures-android); Easy Place / auto-place pass still open)
 - [ ] **Sunrise registry readiness (optional):** add `page.toml` + screenshots per package, commit matching `Cargo.lock` for native mods, add the shared registry release workflow caller (`<id>/v<version>` tags), then register the public repository once at `playsunrise.net/mods` / `sunrise-org/sunrise-mods`
 
 Have a request or want to help? Open a **[mod idea](https://github.com/markosbin4u/Mod-starling-/issues/new?template=mod_idea.yml)**.

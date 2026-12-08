@@ -100,7 +100,8 @@ cargo sunrise-mod build
 
 1. Open `dist/<id>.smod` with **Starling Preview**; for native mods run **Compile** and restart.
 2. Test single-player (and LAN where relevant), settings toggles, English and Arabic UI, edge cases, and ~10 minutes alongside a baseline world (watch **Stats overlay**).
-3. Capture 1–2 screenshots or a short clip; update `status = "tested"` and `tested_on` in `mod.json`.
+3. Capture 1–2 screenshots or a short clip; update `status = "tested"` and `tested_on` in `mod.json` only for what the on-device run actually verified.
+   - Keep repo-hosted stills in `docs/assets/<id>/`: re-encode with `-strip` so EXIF/XMP device metadata is removed and stay within the size budget (≤ 400 KiB where guarded in `test_tooling.py`). Stage connected-app downloads under gitignored `/google_drive/`. Editing `mods/<id>/README*` repacks `dist/<id>.smod` (new digest); media-only updates belong in root `README.md` / `docs/*.md`. Link clips above ~100 MiB (view-only Drive link or browser-uploaded release asset) instead of adding them to Git history.
 4. Run `python3 tools/smod.py build --all && python3 tools/smod.py catalog` and commit `mods/`, `dist/`, `README.md`, `MODS.md`, and `CHANGELOG.md`.
 5. For Discord (`#mods` / `#p-mods`): state what it does, **Native vs Content**, exact Starling build, tested phone, balance notes, download + source links, license, attribution for any inspiration, and screenshots.
 

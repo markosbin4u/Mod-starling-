@@ -314,6 +314,41 @@ class RepoDocsTests(unittest.TestCase):
             self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n", rel)
             self.assertEqual(struct.unpack(">II", data[16:24]), expected, rel)
 
+        captures = {
+            "android-all-layers-hud.jpg": (1600, 720),
+            "android-single-layer-box.jpg": (1600, 720),
+        }
+        capture_dir = ROOT / "docs" / "assets" / "schem_planner"
+        self.assertEqual({p.name for p in capture_dir.glob("*.jpg")}, set(captures))
+        for name, expected in captures.items():
+            data = (capture_dir / name).read_bytes()
+            with self.subTest(capture=name):
+                self.assertEqual(data[:3], b"\xff\xd8\xff", name)
+                self.assertLessEqual(len(data), 400 * 1024, name)
+                self.assertNotIn(b"Exif\x00\x00", data, name)
+                self.assertNotIn(b"http://ns.adobe.com/xap/1.0/", data, name)
+                offset = 2
+                dims = None
+                while offset + 4 <= len(data):
+                    if data[offset] != 0xFF:
+                        break
+                    marker = data[offset + 1]
+                    if marker in (0xD9, 0xDA):  # EOI / start of scan
+                        break
+                    if marker == 0xFF:  # fill byte
+                        offset += 1
+                        continue
+                    if marker == 0x01 or 0xD0 <= marker <= 0xD7:  # standalone marker
+                        offset += 2
+                        continue
+                    seg_len = struct.unpack(">H", data[offset + 2 : offset + 4])[0]
+                    if marker in (0xC0, 0xC1, 0xC2):  # baseline / extended / progressive SOF
+                        height, width = struct.unpack(">HH", data[offset + 5 : offset + 9])
+                        dims = (width, height)
+                        break
+                    offset += 2 + seg_len
+                self.assertEqual(dims, expected, name)
+
     def test_checkout_catalog_and_packages_are_fresh(self) -> None:
         proc = subprocess.run(
             [sys.executable, str(ROOT / "tools" / "smod.py"), "catalog", "--check"],

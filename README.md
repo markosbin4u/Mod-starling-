@@ -13,7 +13,7 @@
   [![Tooling: Python 3.11+ stdlib](https://img.shields.io/badge/tooling-Python_3.11%2B_stdlib-3776ab?style=flat-square)](#build-the-next-mod)
   [![License: MIT](https://img.shields.io/badge/license-MIT-d4a72c?style=flat-square)](LICENSE)
 
-  **[Mods](#mods)** · **[Schematic toolkit](#schematic-toolkit)** · **[Install](#install-on-android)** · **[Build a mod](#build-the-next-mod)** · **[Contribute](CONTRIBUTING.md)** · **[Changelog](CHANGELOG.md)**
+  **[Mods](#mods)** · **[Preview](#litematica-on-android)** · **[Schematic toolkit](#schematic-toolkit)** · **[Install](#install-on-android)** · **[Build a mod](#build-the-next-mod)** · **[Contribute](CONTRIBUTING.md)** · **[Changelog](CHANGELOG.md)**
 
 </div>
 
@@ -45,6 +45,17 @@ Each mod lives in its own `mods/<id>/` folder with its source, icon, locales, me
 
 > [!IMPORTANT]
 > These packages target **Starling Preview** (Sunrise engine, `.smod`, API `0.2`), currently pinned to **Preview 8** (`preview-2026.12.05`, Sunrise `7a34d592`, MC `26.3`) in [`starling.json`](starling.json). They are **not** built for stable **Starling 0.9.0** (Horizon `.hmod`).
+
+### Litematica on Android
+
+Captured in-game on **Starling Preview 8** (MC `26.3`, Android ARM64) with the `mansin-medieval` sample build; EXIF/XMP metadata is stripped. Easy Place & Survival auto-place on-device verification stays tracked in **[docs/ROADMAP.md](docs/ROADMAP.md)**.
+
+| True-colour hologram + all-layer HUD | Single-layer floor + full placement box |
+| :---: | :---: |
+| [<img src="docs/assets/schem_planner/android-all-layers-hud.jpg" alt="Litematica true-colour ghost hologram of a medieval mansion with the compact Android HUD showing all-layer items and shulkers left" width="100%">](docs/assets/schem_planner/android-all-layers-hud.jpg) | [<img src="docs/assets/schem_planner/android-single-layer-box.jpg" alt="Litematica single-layer foundation hologram at Y=-60 with full placement box and layer-scoped Android material HUD" width="100%">](docs/assets/schem_planner/android-single-layer-box.jpg) |
+| `Layer Y=-51` · `Items: All` (`10,517`) · `Shulk left: 80` | `Layer Y=-60` (`920`) · `Items: Y=-60` · `Shulk left: 11` |
+
+▶ **[Watch the Android screen recording (Google Drive · MP4 · ~106.8 MiB)](https://drive.google.com/file/d/1uo7RdScjHcAzNt9530n94Fcy6idlkiP7/view)** — view-only link so the large recording stays out of Git history; [`dist/schem_planner.smod`](dist/schem_planner.smod) v0.3.5 is unchanged. Media notes: **[docs/SCHEMATICS.md](docs/SCHEMATICS.md#on-device-captures-android)**.
 
 ## Install on Android
 

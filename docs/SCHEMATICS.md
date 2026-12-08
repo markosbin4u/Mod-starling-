@@ -204,11 +204,23 @@ Files are capped at 16 MiB compressed / 64 MiB inflated; directory listing is no
 | **1 — Core &amp; reports** | Standalone `schem-core`, `schem-cli`, stdlib `schem.py`, canonical `schem.report.v1`, 8 cross-checked fixtures, real-sample golden, CI | ✅ Complete |
 | **2 — Preview 8 native `.smod`** | Safe `mod_api` build planner in EN/AR: all 4 formats via std-only `inflate`, live items &amp; stack sizes, `Total / Carried / To gather` + shulkers, origin / rotation / mirror / `LayerMode`, touch buttons, personal HUD, atomic state restore, `schem.plan.v1` export | 🧪 Packaged &amp; CI-gated (`experimental`; awaiting on-device ARM64 verification) |
 | **3 — Verifier &amp; progress polish** | On-device ARM64 tuning of bounded layer scans / live deltas (`Correct`, `Missing`, `Extra`, `WrongBlock`, `WrongState` via `verify::classify`), multi-region tallies, large-build stress tests | 📋 Planned |
-| **4 — Hologram &amp; verifier (`v0.3.0`)** | Translucent `ModelInstance` copies, five-color verifier shells, section cache &amp; budgets, typed `schem_planner:holo` sync, `/schemholo` | ✅ Shipped &amp; host-SDK CI-gated (`experimental`; on-device visual check pending) |
+| **4 — Hologram &amp; verifier (`v0.3.0`)** | Translucent `ModelInstance` copies, five-color verifier shells, section cache &amp; budgets, typed `schem_planner:holo` sync, `/schemholo` | ✅ Shipped &amp; host-SDK CI-gated (`experimental`; Android hologram + HUD captured in [On-device captures](#on-device-captures-android)) |
 | **6 — One-click Easy Place (`v0.3.3`; `v0.3.5` exact Litematica name + `/litematica` alias)** | `easy_core.rs` (DDA `trace_ray`, `look_direction`, `aim_consistent`, `EasyPlaceRequest`, `EasyState`), `easy_place.rs` (`interaction_key_mapping_triggered` → optional `schem_planner:easy` v1 → lock-free server gate → shared `place_missing_candidate`), `SectionPlan::slot_at`, `HoloSync` v3 Easy fields (no geometry rebuild), `/schem easy` + `[Easy: …]` + `toggle_easy` (`schem_planner:control` v2) | 🧪 Packaged &amp; host-SDK CI-gated (`experimental`; on-device verification pending) |
 | **5 — Readability, ground, Controls &amp; fair place (`v0.3.1`)** | Models / Balanced / Full tint + equal-status face culling, single-floor layer ring, feet / `~±N` / `[On ground]` alignment, one-screen `/schem` panel + compact ≤ 15-line HUD, 13 rebindable Controls + `/schemkeys` + closed `schem_planner:control`, opt-in default-OFF transactional Survival-fair auto-placer | 🧪 Packaged &amp; host-SDK CI-gated (`experimental`; on-device verification pending) |
 
 Client-side printer cheats, reach extension beyond vanilla caps, block breaking / wrong-block overwriting, item fabrication, NBT stripping and world-edit commands remain **out of scope**. Automated placement is confined to the opt-in, default-OFF, server-journalled single-block transactions above so Survival cost, reach, protection and other mods' vetoes are always preserved.
+
+## On-device captures (Android)
+
+Two landscape captures (`1600×720`, EXIF/XMP-stripped, ≤ 400 KiB each, enforced by `RepoDocsTests.test_brand_assets_dimensions`) of [`mansin-medieval-ub7ndx24.litematic`](#real-sample-mansin-medieval-ub7ndx24litematic) on **Starling Preview 8** (MC `26.3`, Android ARM64):
+
+| Capture | What it shows |
+| --- | --- |
+| <img src="assets/schem_planner/android-all-layers-hud.jpg" alt="True-colour mansion hologram with all-layer Android HUD" width="100%"> | **All layers (`190557`):** translucent true-colour ghosts and compact touch HUD — `Layer Y=-51` (`0/223`), `Items: All` (`0/10517`), `Shulk left` `80`, stack + remainder rows. |
+| <img src="assets/schem_planner/android-single-layer-box.jpg" alt="Single-layer foundation hologram with full placement box and layer-scoped Android HUD" width="100%"> | **Single layer + `Box` frame (`190326`):** foundation footprint with yellow placement box — `Layer Y=-60` (`0/920`), `Items: Y=-60` (`0/920`), `Shulk left` `11`. |
+
+- **Screen recording:** [▶ `XRecorder_20261208_02.mp4` on Google Drive](https://drive.google.com/file/d/1uo7RdScjHcAzNt9530n94Fcy6idlkiP7/view) (view-only link, `111,942,011` bytes / ~`106.8 MiB`) — linked rather than committed because it exceeds both the Drive connector's `100 MiB` download cap and GitHub's `100 MB` non-LFS file limit. For inline GitHub playback, attach a trimmed `< 100 MB` clip to a PR / issue / release description (`user-attachments`), or attach the original MP4 as a release asset from the browser.
+- **Scope:** the stills exercise Android touch play with hologram rendering, layer scoping, `Box` framing and the compact HUD. `schem_planner` remains **`experimental`**, `dist/schem_planner.smod` v0.3.5 (`05d16bcf…`) is byte-identical, and Easy Place / Survival auto-place on-device verification stays open in [ROADMAP.md](ROADMAP.md).
 
 ## Attribution &amp; licensing
 
