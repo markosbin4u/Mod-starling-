@@ -5,7 +5,7 @@
 //! reasons and rate limits) lives here with no `Host`, world or file access so it is exhaustively
 //! unit-testable. Only `auto_place.rs` turns an accepted plan into a journalled host transaction.
 
-use mod_api::{BlockFace, ItemKey};
+use mod_api::{BlockFace, BlockState as GameState, ItemKey};
 use schem_core::plan::MappedState;
 
 /// Default ticks between automatic placement runs (10 blocks/s at burst 1 on a 20 TPS server).
@@ -31,6 +31,16 @@ pub const MAX_AUTO_PROBES: usize = 24;
 pub const CONTROL_MIN_INTERVAL: u64 = 2;
 /// Minimum ticks before an unchanged pause reason may be repeated in chat (HUD updates freely).
 pub const PAUSE_CHAT_INTERVAL: u64 = 100;
+/// Full block mined (`destroy_progress` sums to `1.0`), tracked in integer millionths so `AutoState`
+/// stays `Eq` and accumulates without float drift.
+pub const MINE_DONE_MICRO: u64 = 1_000_000;
+/// Hard cap on continuous mining of one wrong block (30 s at 20 TPS: covers vanilla diamond-pick
+/// obsidian ~9.4 s and wooden-pick ender chest ~16.9 s, while never AFK-grinding near-unbreakables).
+pub const MAX_MINE_TICKS: u32 = 600;
+/// Arm-swing cadence while mining (vanilla swings roughly every 4 ticks).
+pub const MINE_SWING_INTERVAL: u32 = 4;
+/// Vanilla Creative `MultiPlayerGameMode.destroyDelay` between block breaks.
+pub const CREATIVE_BREAK_INTERVAL: u64 = 5;
 
 /// Cached item cost of one `(region, palette_index)` entry, mirroring `Session::targets`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -118,6 +128,12 @@ pub enum PlacePause {
     Vetoed,
     Unloaded,
     Busy,
+    /// Wrong blocks remain in reach, but wrong-block replacement is switched off.
+    WrongOff,
+    /// Wrong block needs a harvest tool in hand or hotbar so Survival drops are not lost.
+    NeedsTool,
+    /// Wrong block is unbreakable, a block entity, or refused normal mining; left untouched.
+    UnsafeBreak,
 }
 
 impl PlacePause {
@@ -143,8 +159,153 @@ impl PlacePause {
             Self::Vetoed => "veto",
             Self::Unloaded => "chunk",
             Self::Busy => "busy",
+            Self::WrongOff => "wrong-off",
+            Self::NeedsTool => "tool",
+            Self::UnsafeBreak => "no-break",
         }
     }
+}
+
+/// One in-progress fair dig of a wrong block. At most one exists per player: like holding LMB on a
+/// single block, each server tick adds that tick's `PlayerRef::destroy_progress` share until `1.0`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MineTarget {
+    pub pos: [i32; 3],
+    pub revision: u64,
+    /// Exact live wrong state when digging started; any change cancels or completes the dig.
+    pub wrong: GameState,
+    /// Hotbar slot `0..=8` auto-selected for harvesting (`None` = player's own slot was kept).
+    pub tool_slot: Option<u32>,
+    /// Player's selected hotbar slot before `tool_slot` was chosen; restored when still on ours.
+    pub restore_slot: Option<u32>,
+    pub progress_micro: u64,
+    pub ticks: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MineStep {
+    Continue { stage: i32, swing: bool },
+    Ready,
+    NoProgress,
+    TimedOut,
+}
+
+/// Quantize one tick's `destroy_progress` share to millionths (`0` for non-finite / `<= 0`).
+pub fn mine_step_micro(step: f32) -> u32 {
+    if !step.is_finite() || step <= 0.0 {
+        return 0;
+    }
+    if step >= 1.0 {
+        return MINE_DONE_MICRO as u32;
+    }
+    ((f64::from(step) * f64::from(MINE_DONE_MICRO)).round() as u64)
+        .clamp(1, MINE_DONE_MICRO) as u32
+}
+
+/// Vanilla `ServerLevel.destroyBlockProgress` crack stage `0..=9` for accumulated progress.
+pub fn crack_stage(progress_micro: u64) -> i32 {
+    ((progress_micro.min(MINE_DONE_MICRO) * 10) / MINE_DONE_MICRO).min(9) as i32
+}
+
+impl MineTarget {
+    pub fn start(
+        pos: [i32; 3],
+        revision: u64,
+        wrong: GameState,
+        tool_slot: Option<u32>,
+        restore_slot: Option<u32>,
+    ) -> Self {
+        Self {
+            pos,
+            revision,
+            wrong,
+            tool_slot,
+            restore_slot,
+            progress_micro: 0,
+            ticks: 0,
+        }
+    }
+
+    pub fn percent(&self) -> u32 {
+        ((self.progress_micro.min(MINE_DONE_MICRO) * 100) / MINE_DONE_MICRO) as u32
+    }
+
+    pub fn advance(&mut self, step: f32) -> MineStep {
+        advance_progress(&mut self.progress_micro, &mut self.ticks, step)
+    }
+}
+
+/// Host-free dig accumulator shared by [`MineTarget::advance`] and unit tests.
+pub fn advance_progress(progress_micro: &mut u64, ticks: &mut u32, step: f32) -> MineStep {
+    *ticks = ticks.saturating_add(1);
+    if *ticks > MAX_MINE_TICKS {
+        return MineStep::TimedOut;
+    }
+    let add = mine_step_micro(step);
+    if add == 0 {
+        return MineStep::NoProgress;
+    }
+    *progress_micro = progress_micro.saturating_add(u64::from(add));
+    if *progress_micro >= MINE_DONE_MICRO {
+        MineStep::Ready
+    } else {
+        MineStep::Continue {
+            stage: crack_stage(*progress_micro),
+            swing: *ticks == 1 || ticks.is_multiple_of(MINE_SWING_INTERVAL),
+        }
+    }
+}
+
+/// Stable negative breaker id (`i32::MIN + 1..=-2`) for this player's crack packets, never `-1`
+/// (clear) and never colliding with live non-negative entity ids.
+pub fn breaker_id(uuid: u128) -> i32 {
+    let folded = (uuid as u64) ^ ((uuid >> 64) as u64);
+    -(((folded as i32) & 0x3FFF_FFFF) + 2)
+}
+
+/// Cap configured reach by the player's live `minecraft:block_interaction_range` attribute when
+/// readable (Survival 4.5, Creative 5.0, or reduced by modifiers); never widens configured reach.
+pub fn effective_break_reach(configured: f64, attribute: Option<f64>) -> f64 {
+    match attribute {
+        Some(v) if v.is_finite() && v > 0.0 => configured.min(v),
+        _ => configured,
+    }
+}
+
+/// Conservative single-block dig reach: eye within `reach` of the wrong block's AABB and within
+/// `reach + 0.75` of its centre (same centre cap as [`within_reach`]).
+pub fn within_break_reach(eye: [f64; 3], pos: [i32; 3], reach: f64) -> bool {
+    if !reach.is_finite() || reach <= 0.0 || !eye.iter().all(|v| v.is_finite()) {
+        return false;
+    }
+    let center = pos.map(|c| f64::from(c) + 0.5);
+    let cd2: f64 = (0..3).map(|i| (eye[i] - center[i]).powi(2)).sum();
+    block_aabb_dist2(eye, pos) <= reach * reach && cd2 <= (reach + 0.75) * (reach + 0.75)
+}
+
+/// Decide whether to keep the held slot (`Ok(None)`), switch to a harvesting hotbar slot
+/// (`Ok(Some(0..=8))`), or refuse because Survival loot needs a tool no hotbar slot provides.
+/// `hotbar_correct` lists `(slot, is_correct_tool_for_drops)` for hotbar slots `0..=8` only.
+pub fn choose_tool_slot(
+    held_harvests: bool,
+    requires_tool: bool,
+    hotbar_correct: &[(u32, bool)],
+) -> Result<Option<u32>, PlacePause> {
+    if held_harvests || !requires_tool {
+        return Ok(None);
+    }
+    hotbar_correct
+        .iter()
+        .find(|&&(slot, ok)| slot < 9 && ok)
+        .map(|&(slot, _)| Some(slot))
+        .ok_or(PlacePause::NeedsTool)
+}
+
+/// Creative wrong-block breaks respect vanilla's 5-tick break delay; Survival uses dig progress.
+pub fn creative_break_ready(infinite: bool, now: u64, last_break_tick: u64) -> bool {
+    !infinite
+        || last_break_tick == 0
+        || now.saturating_sub(last_break_tick) >= CREATIVE_BREAK_INTERVAL
 }
 
 /// Per-session auto-placer state. Deliberately **not** part of `SavedPlacement`: rejoining or
@@ -165,6 +326,10 @@ pub struct AutoState {
     pub last_notice_tick: u64,
     pub interval_override: Option<u32>,
     pub burst_override: Option<u32>,
+    /// Active fair dig of one wrong block (`None` when placing missing cells or idle).
+    pub mining: Option<MineTarget>,
+    pub replaced_total: u64,
+    pub last_break_tick: u64,
 }
 
 impl AutoState {
@@ -174,6 +339,7 @@ impl AutoState {
         self.placed_last_pass = false;
         self.pause = None;
         self.pause_item = None;
+        self.mining = None;
     }
 
     pub fn mark_run(&mut self, now: u64) {
@@ -203,6 +369,17 @@ impl AutoState {
         }
         self.placed_total = self.placed_total.saturating_add(count as u64);
         self.last_placed_tick = now;
+        self.placed_last_pass = true;
+        self.pause = None;
+        self.pause_item = None;
+    }
+
+    pub fn record_replaced(&mut self, count: usize, now: u64) {
+        if count == 0 {
+            return;
+        }
+        self.replaced_total = self.replaced_total.saturating_add(count as u64);
+        self.last_break_tick = now;
         self.placed_last_pass = true;
         self.pause = None;
         self.pause_item = None;
@@ -653,5 +830,119 @@ mod tests {
         seen.sort_unstable();
         assert_eq!(seen, vec![0, 0, 1, 1, 2, 2, 3, 3, 4, 4]);
         assert_eq!(rotating_window(0, &mut cursor, 4), (0, 0));
+    }
+
+    #[test]
+    fn mining_quantization_stages_and_timeouts_follow_vanilla_progress() {
+        assert_eq!(mine_step_micro(f32::NAN), 0);
+        assert_eq!(mine_step_micro(f32::INFINITY), 0);
+        assert_eq!(mine_step_micro(0.0), 0);
+        assert_eq!(mine_step_micro(-0.5), 0);
+        assert_eq!(mine_step_micro(1.0), MINE_DONE_MICRO as u32);
+        assert_eq!(mine_step_micro(12.0), MINE_DONE_MICRO as u32);
+        assert_eq!(mine_step_micro(1.0e-9), 1, "tiny positive modded progress never stalls at 0");
+        assert_eq!(crack_stage(0), 0);
+        assert_eq!(crack_stage(99_999), 0);
+        assert_eq!(crack_stage(100_000), 1);
+        assert_eq!(crack_stage(550_000), 5);
+        assert_eq!(crack_stage(999_999), 9);
+        assert_eq!(crack_stage(MINE_DONE_MICRO), 9);
+        assert_eq!(crack_stage(u64::MAX), 9);
+
+        // Torch / flower / tall plant instant break: >= 1.0 on the first hit is Ready at tick 1.
+        let mut acc = 0u64;
+        let mut ticks = 0u32;
+        assert_eq!(advance_progress(&mut acc, &mut ticks, 1.5), MineStep::Ready);
+        assert_eq!(ticks, 1);
+
+        // Dirt by hand: hardness 0.5 -> 1 / (0.5 * 30) = 1/15 per tick -> 15 ticks (0.75 s).
+        let mut acc = 0u64;
+        let mut ticks = 0u32;
+        let mut swings = 0u32;
+        let mut last_stage = -1;
+        let final_step = loop {
+            let step = advance_progress(&mut acc, &mut ticks, 1.0 / 15.0);
+            match step {
+                MineStep::Continue { stage, swing } => {
+                    assert!((0..=9).contains(&stage) && stage >= last_stage);
+                    last_stage = stage;
+                    swings += u32::from(swing);
+                    assert!(ticks < 15, "dirt by hand must not finish early");
+                }
+                done => break done,
+            }
+        };
+        assert_eq!(final_step, MineStep::Ready);
+        assert_eq!(ticks, 15);
+        assert!(swings >= 4 && swings <= 5, "initial swing + every 4th tick");
+        assert_eq!(advance_progress(&mut acc, &mut ticks, 0.0), MineStep::NoProgress);
+
+        let mut acc = 0u64;
+        let mut ticks = MAX_MINE_TICKS;
+        assert_eq!(
+            advance_progress(&mut acc, &mut ticks, 0.001),
+            MineStep::TimedOut,
+            "beyond the 30 s cap aborts safely instead of grinding forever"
+        );
+    }
+
+    #[test]
+    fn tool_selection_reach_caps_and_creative_delay_are_conservative() {
+        assert_eq!(choose_tool_slot(true, true, &[]), Ok(None));
+        assert_eq!(
+            choose_tool_slot(false, false, &[]),
+            Ok(None),
+            "empty hand may mine blocks that need no tool (dirt, wood) at vanilla speed"
+        );
+        assert_eq!(choose_tool_slot(false, true, &[]), Err(PlacePause::NeedsTool));
+        assert_eq!(
+            choose_tool_slot(false, true, &[(0, false), (3, true), (4, true), (12, true)]),
+            Ok(Some(3)),
+            "first correct hotbar tool wins; main-grid slot 12 is never auto-moved"
+        );
+        assert_eq!(
+            choose_tool_slot(false, true, &[(12, true)]),
+            Err(PlacePause::NeedsTool)
+        );
+
+        assert_eq!(effective_break_reach(4.5, Some(4.5)), 4.5);
+        assert_eq!(effective_break_reach(5.0, Some(4.5)), 4.5);
+        assert_eq!(effective_break_reach(4.5, Some(2.0)), 2.0);
+        assert_eq!(effective_break_reach(4.5, Some(6.0)), 4.5);
+        assert_eq!(effective_break_reach(4.5, Some(f64::NAN)), 4.5);
+        assert_eq!(effective_break_reach(4.5, Some(0.0)), 4.5);
+        assert_eq!(effective_break_reach(4.5, None), 4.5);
+        let eye = [0.5, 1.62, 0.5];
+        assert!(within_break_reach(eye, [2, 1, 0], 4.5));
+        assert!(!within_break_reach(eye, [2, 1, 0], 1.5));
+        assert!(!within_break_reach(eye, [8, 1, 0], 4.5));
+
+        assert!(creative_break_ready(false, 11, 10), "Survival ignores creative delay");
+        assert!(creative_break_ready(true, 10, 0));
+        assert!(!creative_break_ready(true, 14, 10));
+        assert!(creative_break_ready(true, 15, 10));
+    }
+
+    #[test]
+    fn breaker_ids_are_stable_negative_and_never_clear_sentinel() {
+        for uuid in [0u128, 1, u128::MAX, 0x0123_4567_89ab_cdef_fedc_ba98_7654_3210] {
+            let id = breaker_id(uuid);
+            assert_eq!(id, breaker_id(uuid));
+            assert!((-0x4000_0001..=-2).contains(&id));
+            assert_ne!(id, -1);
+            assert!(id < 0);
+        }
+        let mut st = AutoState::default();
+        st.enabled = true;
+        st.record_replaced(2, 50);
+        assert_eq!(st.replaced_total, 2);
+        assert_eq!(st.last_break_tick, 50);
+        assert!(st.placed_last_pass);
+        st.record_replaced(0, 60);
+        assert_eq!(st.last_break_tick, 50);
+        st.stop();
+        assert!(!st.enabled);
+        assert!(st.mining.is_none());
+        assert_eq!(st.replaced_total, 2);
     }
 }

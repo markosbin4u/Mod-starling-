@@ -7,7 +7,7 @@ Every package below targets **Starling Preview 8** (`preview-2026.12.05`) · Min
 | Mod | ID | Type | Version | Status | Package |
 | --- | --- | :---: | :---: | :---: | :---: |
 | [Infinite Villager Trades](mods/infinite_trades/README.md) | `infinite_trades` | ⚙️ `Native` | `0.1.0` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/infinite_trades.smod) |
-| [Schematic Build Planner](mods/schem_planner/README.md) | `schem_planner` | ⚙️ `Native` | `0.3.1` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
+| [Schematic Build Planner](mods/schem_planner/README.md) | `schem_planner` | ⚙️ `Native` | `0.3.2` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
 
 ---
 
@@ -37,25 +37,25 @@ Unlimited villager and wandering trader trades: never out of stock, no demand pr
 
 ## <img src="mods/schem_planner/icon.png" width="48" height="48" alt="Schematic Build Planner icon"> Schematic Build Planner
 
-`schem_planner` · v`0.3.1` · ⚙️ `Native` · `side = "both"` · MIT
+`schem_planner` · v`0.3.2` · ⚙️ `Native` · `side = "both"` · MIT
 
-Touch-first EN/AR schematic build planner with true-colour Litematica-style holograms, Balanced five-color verification, a single-layer floor ring, feet/ground alignment, a unified touch panel, a compact 15-line HUD, rebindable Controls (/schemkeys), and an opt-in (default OFF) Survival-fair auto-placer using real plain items in atomic per-block transactions.
+Touch-first EN/AR schematic build planner with flicker-free true-colour Litematica-style holograms, Balanced five-color verification, a single-layer floor ring, feet/ground alignment, a unified touch panel, a compact 15-line HUD, rebindable Controls (/schemkeys), and an opt-in (default OFF) Survival-fair auto-placer with fair wrong-block replacement (default ON) from real plain items, even with an empty hand.
 
 **Highlights**
 
 - Readable holograms: true-colour block-state ghost models (60% default opacity) with Models / Balanced (default) / Full tint; Balanced omits the cyan missing-shell wash while keeping wrong-block, wrong-state and extra shells, and equal-status shared shell faces are culled.
 - Single-layer floor guide by default: Off / Layer ring / Full box (one 4-edge ring at block floor Y + RGB origin axes instead of a Y+1 plane; /schem holo box remains as a compatibility alias).
 - Feet & ground alignment: /schem layer here uses your feet Y, accepts ~ / ~+N / ~-N offsets, and [At feet] / [On ground] (/schem origin ground [-16..16]) aligns the lowest non-empty layer with the nearby walkable surface.
-- Unified /schem touch panel + compact phone HUD (default ON): Layer Y progress is labeled separately from Items: <scope> (with an All-vs-tracked-layer material toggle), always within vanilla's 15-line sidebar.
-- Opt-in Survival-fair auto-placer (OFF per player, never persisted): /schem auto [on|off], /schem auto interval <1..20>, /schem auto burst <1..4> and /schem place once; consumes only pristine carried items within vanilla reach (2.0-5.0 blocks), never breaks or overwrites wrong blocks, and stages each block + exact stack shrink in one rollback-safe host.transaction.
+- Unified /schem touch panel + compact phone HUD (default ON): Layer Y progress is labeled separately from Items: <scope> (with an All-vs-tracked-layer material toggle), narrow phone-safe width caps that keep the centered title clear of top-right touch keys, always within vanilla's 15-line sidebar.
+- Opt-in Survival-fair auto-placer (OFF per player, never persisted): /schem auto [on|off], /schem auto replace [on|off|toggle|default] (plus Settings > Auto-place > Replace wrong blocks, default ON), interval, burst and /schem place once; spends pristine carried items within vanilla reach even with an empty hand, mines wrong blocks at real vanilla speed with crack stages, hotbar harvest-tool switch/restore, drops, reach, border, protection and veto gates (block entities and unbreakable states are never broken; Creative respects the 5-tick break delay), and commits each placement + exact stack shrink in one rollback-safe host.transaction.
 - Rebindable vanilla Controls + /schemkeys [list|bind|reset]: 13 quick actions (panel, holo, tint, frame, auto, place once, layer prev/next/at-feet, origin feet/ground, rotate 90, compact HUD) sent as closed, rate-limited schem_planner:control v1 actions with full /schem command and chat-button parity.
-- Imports .litematic v1-v7, Sponge .schem v1-v3, structure .nbt and MCEdit .schematic via a zero-dependency safe-Rust inflater; live stack / shulker / double-chest math, phone-bounded 16x16x16 section cache with zero world reads in submit, and 339 paired en_us / ar_sa strings.
+- Imports .litematic v1-v7, Sponge .schem v1-v3, structure .nbt and MCEdit .schematic via a zero-dependency safe-Rust inflater; live stack / shulker / double-chest math; phone-bounded 16x16x16 section cache with dirty-first rebuilds, stale-while-revalidate swaps (no blank-frame blink on block placement), next-tick small edit flushes and zero world reads in submit; 353 paired en_us / ar_sa strings.
 
 | Field | Details |
 | --- | --- |
 | **Status** | 🧪 Experimental |
 | **Tags** | `utility`, `building`, `schematics`, `touch`, `bilingual` |
-| **Package** | [`dist/schem_planner.smod`](dist/schem_planner.smod) (244,042 bytes) |
+| **Package** | [`dist/schem_planner.smod`](dist/schem_planner.smod) (265,748 bytes) |
 | **Direct download** | [⬇️ `schem_planner.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
-| **SHA-256** | `06595cb9faddefe6383435ab7fab880265a2525386637ca95314a271ff212d7a` |
+| **SHA-256** | `a922081d0a5b2484bdd77fc5eefb074ef26d6b9ad37bc565b94f04ab4afcc823` |
 | **Guide & source** | [`mods/schem_planner/README.md`](mods/schem_planner/README.md) · [`mods/schem_planner/`](mods/schem_planner/) |

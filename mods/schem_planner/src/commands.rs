@@ -117,6 +117,8 @@ pub fn register(shared: &Arc<Shared>, ev: &mut RegisterCommandsEvent<'_>) {
         ("schem holo refresh", holo_refresh),
         ("schem auto", auto_cmd),
         ("schem auto [state:word]", auto_cmd),
+        ("schem auto replace", auto_replace_cmd),
+        ("schem auto replace [mode:word]", auto_replace_cmd),
         ("schem auto interval [ticks:integer(1,20)]", auto_interval_cmd),
         ("schem auto burst [blocks:integer(1,4)]", auto_burst_cmd),
         ("schem place once", place_once),
@@ -238,12 +240,12 @@ fn help_lines() -> Vec<Text> {
         ),
         tr0(
             "msg.help_export",
-            "7. /schem auto [on|off] (default OFF), /schem place once, /schem hud compact|items, /schem export [json|md|tsv]; rebind keys in Controls or /schemkeys.",
+            "7. /schem auto [on|off] (default OFF), /schem auto replace [on|off|default], /schem place once, /schem hud compact|items, /schem export [json|md|tsv].",
         ),
         colored(
             tr0(
                 "msg.help_noncheat",
-                "Fair-play safe: auto-place is opt-in, consumes only your real plain items within reach, never breaks blocks or creates items, and commits block + item cost in one transaction.",
+                "Fair-play safe: auto-place is opt-in and uses real plain items within reach (empty hand OK). Replace wrong mines at vanilla speed with tool/drop, reach, protection and veto checks; block entities are never broken; each placement commits block + item cost in one transaction.",
             ),
             GRAY,
         ),
@@ -263,6 +265,12 @@ fn controls_lines(session: &Session, prefs: Prefs) -> Vec<Text> {
 fn auto_state_text(session: &Session, prefs: Prefs) -> (Text, &'static str) {
     if !prefs.auto_place_allow {
         return (tr0("msg.auto_state_blocked", "Off (policy)"), GRAY);
+    }
+    if let Some(mine) = &session.auto.mining {
+        return (
+            tr1("sidebar.auto_mining", "Mine %s%%", s(mine.percent())),
+            GOLD,
+        );
     }
     if let Some(pause) = session.auto.pause {
         let item = session
@@ -2038,6 +2046,7 @@ fn set_auto_enabled(
         return Err(fail(no_placement()));
     };
     let next = want.unwrap_or(!session.auto.enabled);
+    let mut stopped_mine = None;
     if next {
         session.auto.enabled = true;
         session.auto.pause = None;
@@ -2045,12 +2054,15 @@ fn set_auto_enabled(
         // Run on the next server tick immediately.
         session.auto.mark_run(now.saturating_sub(20));
     } else {
-        session.stop_auto();
+        stopped_mine = session.stop_auto();
     }
     let (state_text, _) = auto_state_text(session, prefs);
     session.invalidate_hud();
     update_hud(host, player, session, prefs, now, true);
     drop(store);
+    if let Some(mine) = stopped_mine {
+        crate::auto_place::clear_mining_host(host, player, mine);
+    }
     if next {
         shared.wake_auto();
     } else {
@@ -2059,7 +2071,7 @@ fn set_auto_enabled(
     let note = if next {
         tr0(
             "msg.auto_on_hint",
-            "Survival-fair: real plain carried items within reach only; never breaks blocks or creates items. Default OFF.",
+            "Survival-fair: real plain carried items within reach (empty hand OK); Replace wrong mines at vanilla speed and never breaks block entities or creates items. Auto-place default OFF.",
         )
     } else {
         tr0("msg.auto_off_hint", "Auto-place stopped; no further blocks or items will be touched.")
@@ -2112,8 +2124,18 @@ fn auto_cmd(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvoca
     Ok(i32::from(on))
 }
 
+fn replace_state_text(on: bool) -> (Text, u32) {
+    if on {
+        (tr0("msg.state_on", "On"), GREEN)
+    } else {
+        (tr0("msg.state_off", "Off"), GRAY)
+    }
+}
+
 fn auto_panel_lines(session: &Session, prefs: Prefs) -> Vec<Text> {
     let (state, color) = auto_state_text(session, prefs);
+    let replace_on = session.effective_replace_wrong(prefs);
+    let (replace_label, replace_color) = replace_state_text(replace_on);
     let interval = session.auto.interval(prefs.auto_interval);
     let burst = session.auto.burst(prefs.auto_burst);
     let next_interval = if interval >= 20 { 1 } else { interval + 1 };
@@ -2127,14 +2149,32 @@ fn auto_panel_lines(session: &Session, prefs: Prefs) -> Vec<Text> {
             s(burst),
             s(session.auto.placed_total),
         ),
+        tr2(
+            "msg.auto_replace_line",
+            "Replace wrong: %s | replaced %s",
+            colored(replace_label.clone(), replace_color),
+            s(session.auto.replaced_total),
+        ),
         colored(
             tr1(
                 "msg.auto_rules_line",
-                "Reach <= %s blocks; plain real items only; fluids / block entities / wrong blocks skipped; 1 tx per block.",
+                "Reach <= %s blocks; plain real items (empty hand OK); fair vanilla dig for wrong blocks; fluids / block entities skipped; 1 tx per place.",
                 s(prefs.auto_reach_tenths as f64 / 10.0),
             ),
             GRAY,
         ),
+        row(vec![
+            run_button(
+                tr1("msg.auto_btn_replace", "[Replace: %s]", colored(replace_label, replace_color)),
+                "/schem auto replace toggle".into(),
+                if replace_on { GREEN } else { YELLOW },
+            ),
+            run_button(
+                tr0("msg.auto_btn_replace_default", "[Follow Settings]"),
+                "/schem auto replace default".into(),
+                if session.auto_replace_wrong_override.is_some() { AQUA } else { GRAY },
+            ),
+        ]),
         row(vec![
             run_button(tr0("msg.auto_btn_on", "[Turn ON]"), "/schem auto on".into(), GREEN),
             run_button(tr0("msg.auto_btn_off", "[Turn OFF]"), "/schem auto off".into(), RED),
@@ -2156,6 +2196,45 @@ fn auto_panel_lines(session: &Session, prefs: Prefs) -> Vec<Text> {
             run_button(tr0("msg.ctl_info", "[Panel]"), "/schem".into(), WHITE),
         ]),
     ]
+}
+
+/// `/schem auto replace [on|off|toggle|default]`: per-session override of the Settings default (ON).
+/// Turning replacement off cancels any active dig after releasing `Store` (crack cleared, slot restored).
+fn auto_replace_cmd(
+    shared: &Arc<Shared>,
+    host: &mut dyn ServerHost,
+    cmd: &CommandInvocation,
+) -> CmdResult {
+    let (player, prefs) = player_guard(shared, host, cmd)?;
+    let raw = arg_str(cmd, "mode").map(str::to_string);
+    let mut cancelled = None;
+    let lines = with_session(shared, host, player, prefs, |session, _| {
+        let current = session.effective_replace_wrong(prefs);
+        let next_override: Option<Option<bool>> = match raw.as_deref() {
+            None | Some("status" | "?") => None,
+            Some("default" | "reset" | "settings") => Some(None),
+            Some("toggle") => Some(Some(!current)),
+            Some(v) => {
+                let parsed = parse_toggle_arg(v)
+                    .ok_or_else(|| fail(tr1("msg.bad_arg", "Invalid value: %s", s(v))))?;
+                Some(Some(parsed.unwrap_or(!current)))
+            }
+        };
+        if let Some(ov) = next_override {
+            session.auto_replace_wrong_override = ov;
+            if !session.effective_replace_wrong(prefs) {
+                cancelled = session.cancel_mining();
+            }
+            session.invalidate_hud();
+        }
+        Ok(auto_panel_lines(session, prefs))
+    })?;
+    if let Some(mine) = cancelled {
+        crate::auto_place::clear_mining_host(host, player, mine);
+    }
+    shared.wake_auto();
+    send(host, Some(player), lines);
+    Ok(1)
 }
 
 fn auto_interval_cmd(
@@ -2298,6 +2377,7 @@ pub fn run_control(
     let uuid = player.uuid();
     let mut sync = false;
     let mut wake = false;
+    let mut stopped_mine = None;
 
     let outcome: Result<ControlOut, Box<Text>> = {
         let mut store = Store::lock(&shared.store);
@@ -2367,7 +2447,7 @@ pub fn run_control(
                         session.auto.mark_run(now.saturating_sub(20));
                         wake = true;
                     } else {
-                        session.stop_auto();
+                        stopped_mine = session.stop_auto();
                     }
                     let state = if next {
                         tr0("msg.state_on", "On")
@@ -2505,6 +2585,9 @@ pub fn run_control(
         }
     };
     // `store` guard dropped at block end in every path above.
+    if let Some(mine) = stopped_mine {
+        crate::auto_place::clear_mining_host(host, player, mine);
+    }
 
     match outcome {
         Err(err) => {

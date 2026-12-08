@@ -270,7 +270,19 @@ pub fn auto_pause_label(pause: crate::auto_core::PlacePause, item: Option<&str>)
         PlacePause::Protected => tr0("msg.auto_pause.protected", "spawn protection / region refused"),
         PlacePause::Vetoed => tr0("msg.auto_pause.veto", "placement vetoed (rolled back, no items lost)"),
         PlacePause::Unloaded => tr0("msg.auto_pause.chunk", "chunk not loaded"),
-        PlacePause::Busy => tr0("msg.auto_pause.busy", "retrying safely (transaction busy)"),
+        PlacePause::Busy => tr0("msg.auto_pause.busy", "retrying safely (transaction busy / break cooldown)"),
+        PlacePause::WrongOff => tr0(
+            "msg.auto_pause.wrong_off",
+            "wrong block in the way - enable Replace wrong in Settings or /schem auto replace on",
+        ),
+        PlacePause::NeedsTool => tr0(
+            "msg.auto_pause.needs_tool",
+            "needs a harvesting hotbar tool so drops are kept",
+        ),
+        PlacePause::UnsafeBreak => tr0(
+            "msg.auto_pause.unsafe_break",
+            "refused unsafe break (unbreakable / block entity / protected / no progress)",
+        ),
     }
 }
 
@@ -298,6 +310,9 @@ pub fn auto_pause_short(pause: crate::auto_core::PlacePause, item: Option<&str>)
             tr0("msg.auto_short.mode", "Mode/Dim")
         }
         PlacePause::Busy => tr0("msg.auto_short.busy", "Retry"),
+        PlacePause::WrongOff => tr0("msg.auto_short.wrong_off", "Wrong block"),
+        PlacePause::NeedsTool => tr0("msg.auto_short.needs_tool", "Need tool"),
+        PlacePause::UnsafeBreak => tr0("msg.auto_short.unsafe_break", "No break"),
     }
 }
 
