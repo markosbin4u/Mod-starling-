@@ -7,22 +7,32 @@
 //! - maps transformed palette states through the live game registry (`Block.asItem`,
 //!   `Item.maxStackSize`, localized `hoverName`), then caches a `PlacementPlan` keyed by
 //!   `Placement::revision`;
-//! - renders true block-state ghost copies and five-color verifier shells (`Follow layer` / `All`
-//!   / `Off`), placement/layer guides, and an optional typed `schem_planner:holo` sync whose client
-//!   extraction is tick-budgeted and whose render hook performs zero world or file reads;
-//! - answers `/schem` and `/schem holo` with tappable load / move / rotate / mirror / layer /
-//!   hologram / material / export controls and shows a personal (≤15-line) `Sidebar`/action bar;
+//! - renders true-colour block-state ghost models plus `Models` / `Balanced` / `Full` verifier
+//!   tint (shared same-status shell faces are drawn once, never double-blended) and an
+//!   `Off` / `Layer` (single floor-`Y` ring) / `Box` guide over typed `schem_planner:holo` v2 whose
+//!   client extraction is tick-budgeted and whose render hook performs zero world or file reads;
+//! - answers `/schem` (and `/schem holo`) with one unified, touch-friendly panel covering load,
+//!   feet-Y / ground anchors, layer, hologram, auto-place, materials and export, plus a compact
+//!   (≤15-line) `Sidebar`/action bar separating layer progress from whole-scope material totals;
+//! - provides rebindable vanilla Controls (`/schemkeys`) backed by a rate-limited, closed typed
+//!   `schem_planner:control` C2S enum, with full `/schem` command + tappable chat-button parity;
 //! - scans at most `MAX_LAYER_PROBE` non-air cells once per entered layer, then updates counts
-//!   in O(1) from `BlockChangedEvent.old` / `.new` when the edit is inside the placement AABB.
+//!   in O(1) from `BlockChangedEvent.old` / `.new` when the edit is inside the placement AABB;
+//! - offers an **opt-in (default OFF)** Survival-fair auto-placer in `auto_place`: real pristine
+//!   inventory only, reach / dimension / game-mode / build-permission / world-border / survival /
+//!   obstruction checks, bounded per-tick probes, and one `host.transaction` per block combining
+//!   `player.place_block` with stack decrements so refusals roll back block and items together.
 //!
-//! Public/community-build safe: never places, breaks, rotates or gives blocks in the world, never
-//! runs world-edit commands or sends world-changing packets, performs no per-tick file I/O or
-//! full-volume scans, and ships no automated block placement.
+//! Community-build safe: no world-edit commands, no client world-mutation packets, no item
+//! fabrication, never breaks or overwrites wrong blocks, no per-tick file I/O or full-volume scans.
 
 // `deny` (not `forbid`) so Starling's prebuilt entry wrapper can attach its export shims.
 #![deny(unsafe_code)]
 
+mod auto_core;
+mod auto_place;
 mod commands;
+mod controls;
 mod holo;
 mod holo_core;
 mod session;
@@ -42,8 +52,9 @@ use mod_api::{
     SettingKey, SettingSpec, SubmitCustomGeometryEvent,
 };
 
+use controls::ControlsHub;
 use holo::HoloHub;
-use holo_core::{HoloColors, HoloMode, PlacedStyle};
+use holo_core::{FrameMode, HoloColors, HoloMode, PlacedStyle, TintMode};
 use session::{
     HOLO_FLUSH_INTERVAL, HUD_MIN_INTERVAL, Prefs, SAVE_DEBOUNCE_TICKS, Store, holo_sig, update_hud,
 };
@@ -53,6 +64,7 @@ const CAT_GENERAL: &str = "schem_planner.settings.general";
 const CAT_HUD: &str = "schem_planner.settings.hud";
 const CAT_PLANNER: &str = "schem_planner.settings.planner";
 const CAT_HOLO: &str = "schem_planner.settings.hologram";
+const CAT_AUTO: &str = "schem_planner.settings.auto_place";
 /// Refresh carried counts once per second for players whose personal HUD is visible
 /// (item pickups and inventory moves do not fire `block_changed`).
 const INVENTORY_REFRESH_TICKS: u64 = 20;
@@ -64,13 +76,15 @@ pub struct Settings {
     restore_on_join: OnceLock<SettingKey>,
     hud_mode: OnceLock<SettingKey>,
     hud_lines: OnceLock<SettingKey>,
+    hud_compact: OnceLock<SettingKey>,
     layer_scope: OnceLock<SettingKey>,
     range_span: OnceLock<SettingKey>,
     skip_empty_layers: OnceLock<SettingKey>,
     material_sort: OnceLock<SettingKey>,
     holo_mode: OnceLock<SettingKey>,
     holo_placed: OnceLock<SettingKey>,
-    holo_box: OnceLock<SettingKey>,
+    holo_tint: OnceLock<SettingKey>,
+    holo_frame: OnceLock<SettingKey>,
     holo_alpha: OnceLock<SettingKey>,
     holo_overlay_alpha: OnceLock<SettingKey>,
     holo_radius: OnceLock<SettingKey>,
@@ -84,14 +98,21 @@ pub struct Settings {
     holo_color_wrong_state: OnceLock<SettingKey>,
     holo_color_extra: OnceLock<SettingKey>,
     holo_color_placed: OnceLock<SettingKey>,
+    auto_place_allow: OnceLock<SettingKey>,
+    auto_interval: OnceLock<SettingKey>,
+    auto_burst: OnceLock<SettingKey>,
+    auto_reach: OnceLock<SettingKey>,
+    auto_sound: OnceLock<SettingKey>,
 }
 
 pub struct Shared {
     settings: Settings,
     pub store: Mutex<Store>,
     pub holo: HoloHub,
+    pub controls: ControlsHub,
     hud_dirty: AtomicBool,
     sidebars_active: AtomicBool,
+    auto_active: AtomicBool,
 }
 
 impl Default for Shared {
@@ -100,8 +121,10 @@ impl Default for Shared {
             settings: Settings::default(),
             store: Mutex::new(Store::default()),
             holo: HoloHub::default(),
+            controls: ControlsHub::default(),
             hud_dirty: AtomicBool::new(true),
             sidebars_active: AtomicBool::new(false),
+            auto_active: AtomicBool::new(false),
         }
     }
 }
@@ -140,6 +163,15 @@ fn number(host: &dyn Host, slot: &OnceLock<SettingKey>, default: f64) -> f64 {
 }
 
 impl Shared {
+    pub(crate) fn mark_hud_dirty(&self) {
+        self.hud_dirty.store(true, Ordering::Relaxed);
+    }
+
+    pub(crate) fn wake_auto(&self) {
+        self.auto_active.store(true, Ordering::Relaxed);
+        self.mark_hud_dirty();
+    }
+
     pub fn prefs(&self, host: &dyn Host) -> Prefs {
         let d = Prefs::default();
         let span = number(host, &self.settings.range_span, f64::from(d.range_span));
@@ -151,12 +183,16 @@ impl Shared {
         let max_models = number(host, &st.holo_max_models, d.holo_max_models as f64);
         let max_quads = number(host, &st.holo_max_quads, d.holo_max_quads as f64);
         let max_sections = number(host, &st.holo_max_sections, d.holo_max_sections as f64);
+        let auto_interval = number(host, &st.auto_interval, f64::from(d.auto_interval));
+        let auto_burst = number(host, &st.auto_burst, f64::from(d.auto_burst));
+        let auto_reach = number(host, &st.auto_reach, f64::from(d.auto_reach_tenths) / 10.0);
         Prefs {
             enabled: flag(host, &self.settings.enabled, d.enabled),
             include_fluids: flag(host, &self.settings.include_fluids, d.include_fluids),
             restore_on_join: flag(host, &self.settings.restore_on_join, d.restore_on_join),
             hud_mode: choice(host, &self.settings.hud_mode, d.hud_mode).min(3),
             hud_lines: (lines.round() as usize).clamp(1, 9),
+            hud_compact: flag(host, &st.hud_compact, d.hud_compact),
             layer_scope: choice(host, &self.settings.layer_scope, d.layer_scope).min(4),
             range_span: (span.round() as i32).clamp(2, 16),
             skip_empty_layers: flag(
@@ -175,7 +211,16 @@ impl Shared {
                 &st.holo_placed,
                 d.holo_placed as u32,
             )),
-            holo_box: flag(host, &st.holo_box, d.holo_box),
+            holo_tint: match choice(host, &st.holo_tint, d.holo_tint as u32) {
+                0 => TintMode::Models,
+                2 => TintMode::Full,
+                _ => TintMode::Balanced,
+            },
+            holo_frame: match choice(host, &st.holo_frame, d.holo_frame as u32) {
+                0 => FrameMode::Off,
+                2 => FrameMode::Box,
+                _ => FrameMode::Layer,
+            },
             holo_alpha: (alpha.round() as u32).clamp(12, 90),
             holo_overlay_alpha: (overlay.round() as u32).min(80),
             holo_radius: (radius.round() as u32).clamp(16, 192),
@@ -191,6 +236,16 @@ impl Shared {
                 extra: rgb(host, &st.holo_color_extra, d.holo_colors.extra),
                 placed: rgb(host, &st.holo_color_placed, d.holo_colors.placed),
             },
+            auto_place_allow: flag(host, &st.auto_place_allow, d.auto_place_allow),
+            auto_interval: (auto_interval.round() as u32).clamp(
+                auto_core::MIN_AUTO_INTERVAL,
+                auto_core::MAX_AUTO_INTERVAL,
+            ),
+            auto_burst: (auto_burst.round() as u32)
+                .clamp(auto_core::MIN_AUTO_BURST, auto_core::MAX_AUTO_BURST),
+            auto_reach_tenths: ((auto_reach * 10.0).round() as u32)
+                .clamp(auto_core::MIN_REACH_TENTHS, auto_core::MAX_REACH_TENTHS),
+            auto_sound: flag(host, &st.auto_sound, d.auto_sound),
         }
     }
 }
@@ -261,6 +316,18 @@ impl Hooks for SchemPlanner {
         );
         let _ = r.categorize_setting("hud_lines", CAT_HUD);
         let _ = r.show_setting_when_choice("hud_lines", "hud_mode", 1);
+        remember(
+            &s.hud_compact,
+            r.register_setting(
+                SettingSpec::toggle(
+                    "hud_compact",
+                    "schem_planner.settings.hud_compact",
+                    d.hud_compact,
+                )
+                .tooltip("schem_planner.settings.hud_compact.tooltip"),
+            ),
+        );
+        let _ = r.categorize_setting("hud_compact", CAT_HUD);
 
         remember(
             &s.include_fluids,
@@ -373,13 +440,39 @@ impl Hooks for SchemPlanner {
         );
         let _ = r.categorize_setting("holo_placed", CAT_HOLO);
         remember(
-            &s.holo_box,
+            &s.holo_tint,
             r.register_setting(
-                SettingSpec::toggle("holo_box", "schem_planner.settings.holo_box", d.holo_box)
-                    .tooltip("schem_planner.settings.holo_box.tooltip"),
+                SettingSpec::choice(
+                    "holo_tint",
+                    "schem_planner.settings.holo_tint",
+                    [
+                        "schem_planner.settings.holo_tint.models",
+                        "schem_planner.settings.holo_tint.balanced",
+                        "schem_planner.settings.holo_tint.full",
+                    ],
+                    d.holo_tint as usize,
+                )
+                .tooltip("schem_planner.settings.holo_tint.tooltip"),
             ),
         );
-        let _ = r.categorize_setting("holo_box", CAT_HOLO);
+        let _ = r.categorize_setting("holo_tint", CAT_HOLO);
+        remember(
+            &s.holo_frame,
+            r.register_setting(
+                SettingSpec::choice(
+                    "holo_frame",
+                    "schem_planner.settings.holo_frame",
+                    [
+                        "schem_planner.settings.holo_frame.off",
+                        "schem_planner.settings.holo_frame.layer",
+                        "schem_planner.settings.holo_frame.box",
+                    ],
+                    d.holo_frame as usize,
+                )
+                .tooltip("schem_planner.settings.holo_frame.tooltip"),
+            ),
+        );
+        let _ = r.categorize_setting("holo_frame", CAT_HOLO);
         remember(
             &s.holo_alpha,
             r.register_setting(
@@ -525,12 +618,84 @@ impl Hooks for SchemPlanner {
             );
             let _ = r.categorize_setting(key, CAT_HOLO);
         }
+        remember(
+            &s.auto_place_allow,
+            r.register_setting(
+                SettingSpec::toggle(
+                    "auto_place_allow",
+                    "schem_planner.settings.auto_place_allow",
+                    d.auto_place_allow,
+                )
+                .tooltip("schem_planner.settings.auto_place_allow.tooltip"),
+            ),
+        );
+        let _ = r.categorize_setting("auto_place_allow", CAT_AUTO);
+        remember(
+            &s.auto_interval,
+            r.register_setting(
+                SettingSpec::range(
+                    "auto_interval",
+                    "schem_planner.settings.auto_interval",
+                    f64::from(auto_core::MIN_AUTO_INTERVAL),
+                    f64::from(auto_core::MAX_AUTO_INTERVAL),
+                    1.0,
+                    f64::from(d.auto_interval),
+                )
+                .tooltip("schem_planner.settings.auto_interval.tooltip"),
+            ),
+        );
+        let _ = r.categorize_setting("auto_interval", CAT_AUTO);
+        remember(
+            &s.auto_burst,
+            r.register_setting(
+                SettingSpec::range(
+                    "auto_burst",
+                    "schem_planner.settings.auto_burst",
+                    f64::from(auto_core::MIN_AUTO_BURST),
+                    f64::from(auto_core::MAX_AUTO_BURST),
+                    1.0,
+                    f64::from(d.auto_burst),
+                )
+                .tooltip("schem_planner.settings.auto_burst.tooltip"),
+            ),
+        );
+        let _ = r.categorize_setting("auto_burst", CAT_AUTO);
+        remember(
+            &s.auto_reach,
+            r.register_setting(
+                SettingSpec::range(
+                    "auto_reach",
+                    "schem_planner.settings.auto_reach",
+                    f64::from(auto_core::MIN_REACH_TENTHS) / 10.0,
+                    f64::from(auto_core::MAX_REACH_TENTHS) / 10.0,
+                    0.5,
+                    f64::from(d.auto_reach_tenths) / 10.0,
+                )
+                .tooltip("schem_planner.settings.auto_reach.tooltip"),
+            ),
+        );
+        let _ = r.categorize_setting("auto_reach", CAT_AUTO);
+        remember(
+            &s.auto_sound,
+            r.register_setting(
+                SettingSpec::toggle(
+                    "auto_sound",
+                    "schem_planner.settings.auto_sound",
+                    d.auto_sound,
+                )
+                .tooltip("schem_planner.settings.auto_sound.tooltip"),
+            ),
+        );
+        let _ = r.categorize_setting("auto_sound", CAT_AUTO);
+
         self.shared.holo.register_payload(r);
+        self.shared.controls.register(r, &self.shared);
     }
 
     // ANCHOR: client hooks -----------------------------------------------------
     fn client_setup(&self, ctx: &mut dyn ClientSetupContext, _: &mut ClientSetupEvent) {
         self.shared.holo.client_setup(ctx);
+        self.shared.controls.client_setup(ctx);
     }
 
     fn client_resources_reloaded(
@@ -547,6 +712,7 @@ impl Hooks for SchemPlanner {
 
     fn client_level_unload(&self, _: &mut dyn ClientHost, ev: &mut ClientLevelUnloadEvent<'_>) {
         self.shared.holo.level_unload(ev.dimension);
+        self.shared.controls.level_unload();
     }
 
     fn client_block_changed(&self, _: &dyn ClientHost, ev: &mut ClientBlockChangedEvent<'_>) {
@@ -561,10 +727,12 @@ impl Hooks for SchemPlanner {
 
     fn client_tick_pre(&self, host: &mut dyn ClientHost, _: &mut ClientTickPreEvent) {
         self.shared.holo.tick(&self.shared, host);
+        self.shared.controls.tick(host);
     }
 
     fn register_client_commands(&self, _: &mut dyn ClientHost, ev: &mut RegisterClientCommandsEvent<'_>) {
         self.shared.holo.register_client_commands(ev);
+        self.shared.controls.register_client_commands(ev);
     }
 
     fn submit_custom_geometry(&self, host: &dyn ClientHost, ev: &mut SubmitCustomGeometryEvent<'_>) {
@@ -602,6 +770,12 @@ impl Hooks for SchemPlanner {
             return;
         }
         let prefs = self.shared.prefs(host);
+        {
+            let mut store = Store::lock(&self.shared.store);
+            if let Some(s) = store.sessions.get_mut(&ev.player) {
+                s.stop_auto();
+            }
+        }
         if prefs.enabled && let Some(player) = host.player(ev.player) {
             self.shared
                 .holo
@@ -614,6 +788,19 @@ impl Hooks for SchemPlanner {
             return;
         }
         let prefs = self.shared.prefs(host);
+        // Respawning moves the player to their spawn point (new body): never keep placing from the
+        // pre-death opt-in; require an explicit `/schem auto on` again.
+        let stopped = {
+            let mut store = Store::lock(&self.shared.store);
+            store.sessions.get_mut(&ev.player).is_some_and(|s| {
+                let was_active = s.auto.enabled || s.auto.pause.is_some();
+                s.stop_auto();
+                was_active
+            })
+        };
+        if stopped {
+            self.shared.mark_hud_dirty();
+        }
         if prefs.enabled && let Some(player) = host.player(ev.player) {
             self.shared
                 .holo
@@ -689,7 +876,10 @@ impl Hooks for SchemPlanner {
         }
         let prefs = self.shared.prefs(host);
         let enabled = host.on(MOD_ID) && prefs.enabled;
-        let players = if enabled || self.shared.sidebars_active.load(Ordering::Relaxed) {
+        let players = if enabled
+            || self.shared.sidebars_active.load(Ordering::Relaxed)
+            || self.shared.auto_active.load(Ordering::Relaxed)
+        {
             host.players().server_players()
         } else {
             Vec::new()
@@ -705,9 +895,11 @@ impl Hooks for SchemPlanner {
 
         if !enabled {
             let clear_holo = self.shared.sidebars_active.swap(false, Ordering::Relaxed);
+            self.shared.auto_active.store(false, Ordering::Relaxed);
             let mut holo_offline = Vec::new();
             for p in players {
                 if let Some(s) = store.sessions.get_mut(&p.uuid()) {
+                    s.stop_auto();
                     if clear_holo && s.sidebar_shown {
                         let _ = p.set_sidebar(host, None);
                         s.sidebar_shown = false;
@@ -724,14 +916,22 @@ impl Hooks for SchemPlanner {
             return;
         }
         if store.sessions.is_empty() {
+            self.shared.auto_active.store(false, Ordering::Relaxed);
             return;
+        }
+
+        // Auto-placer work is collected first so an enabled placer never starves behind the HUD /
+        // hologram idle fast path. Every `auto_place::run` call happens after `store` is dropped.
+        let mut auto_due = Vec::new();
+        let mut any_auto = false;
+        if !prefs.auto_place_allow {
+            for s in store.sessions.values_mut() {
+                s.stop_auto();
+            }
         }
 
         let dirty = self.shared.hud_dirty.swap(false, Ordering::Relaxed);
         let periodic = now.is_multiple_of(HUD_MIN_INTERVAL);
-        if !dirty && !periodic && !now.is_multiple_of(HOLO_FLUSH_INTERVAL) {
-            return;
-        }
         let refresh_inv = now.is_multiple_of(INVENTORY_REFRESH_TICKS);
         let flush_holo = now.is_multiple_of(HOLO_FLUSH_INTERVAL);
         let mut any_sidebar = false;
@@ -741,6 +941,12 @@ impl Hooks for SchemPlanner {
             let Some(session) = store.sessions.get_mut(&uuid) else {
                 continue;
             };
+            if session.auto.enabled && prefs.auto_place_allow {
+                any_auto = true;
+                if session.auto.due(now, prefs.auto_interval) {
+                    auto_due.push(p);
+                }
+            }
             if refresh_inv && session.effective_hud(prefs) != 0 {
                 session.inv_dirty = true;
             }
@@ -758,7 +964,11 @@ impl Hooks for SchemPlanner {
         self.shared
             .sidebars_active
             .store(any_sidebar, Ordering::Relaxed);
+        self.shared.auto_active.store(any_auto, Ordering::Relaxed);
         drop(store);
+        for p in auto_due {
+            auto_place::run(&self.shared, host, p, now, false);
+        }
         for p in holo_players {
             self.shared
                 .holo
@@ -784,6 +994,7 @@ impl Hooks for SchemPlanner {
         store.sessions.clear();
         let _ = store.flush_saved(host);
         self.shared.sidebars_active.store(false, Ordering::Relaxed);
+        self.shared.auto_active.store(false, Ordering::Relaxed);
     }
 
     fn setting_changed(&self, host: &dyn Host, ev: &mut SettingChangedEvent<'_>) {
@@ -793,6 +1004,9 @@ impl Hooks for SchemPlanner {
         }
         let mut store = Store::lock(&self.shared.store);
         for session in store.sessions.values_mut() {
+            if !prefs.enabled || !prefs.auto_place_allow {
+                session.stop_auto();
+            }
             // Only fluid inclusion changes plan contents; other settings take effect on next HUD read.
             if session.plan.include_fluids != prefs.include_fluids {
                 session.rebuild(host, prefs.include_fluids);
@@ -821,7 +1035,15 @@ mod tests {
         assert!(5 + p.hud_lines <= 15);
         assert!((2..=16).contains(&p.range_span));
         assert_eq!(p.holo_mode, HoloMode::Layer);
-        assert_eq!(p.holo_placed, PlacedStyle::Faint);
+        assert_eq!(p.holo_placed, PlacedStyle::Hidden);
+        assert_eq!(p.holo_tint, TintMode::Balanced);
+        assert_eq!(p.holo_frame, FrameMode::Layer);
+        assert!(p.hud_compact);
+        // Auto-place permission gate is configurable, but every player's `AutoState` starts OFF.
+        assert!(!crate::auto_core::AutoState::default().enabled);
+        assert!((1..=20).contains(&p.auto_interval));
+        assert!((1..=4).contains(&p.auto_burst));
+        assert!((20..=50).contains(&p.auto_reach_tenths));
         assert!((12..=90).contains(&p.holo_alpha));
         assert!((16..=192).contains(&p.holo_radius));
         assert!(p.holo_max_models <= 16_384);

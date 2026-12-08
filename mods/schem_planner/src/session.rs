@@ -19,14 +19,15 @@ use schem_core::report::item_for_state;
 use schem_core::schematic::BlockState as SchemState;
 use schem_core::transform::Mirror;
 
+use crate::auto_core::{AutoState, PlaceCost};
 use crate::holo_core::{
-    HoloColors, HoloMode, HoloSync, MAX_DIRTY_CHUNKS, MAX_DIRTY_POSITIONS, PlacedStyle,
-    encode_layer, fnv1a64,
+    FrameMode, HoloColors, HoloMode, HoloSync, MAX_DIRTY_CHUNKS, MAX_DIRTY_POSITIONS, PlacedStyle,
+    TintMode, encode_layer, fnv1a64,
 };
 
 use crate::text::{
-    AQUA, GOLD, GRAY, GREEN, RED, WHITE, YELLOW, colored, layer_label, s, tr0, tr1, tr2, tr5,
-    tr6, truncate_chars,
+    AQUA, GOLD, GRAY, GREEN, RED, WHITE, YELLOW, auto_pause_short, colored, layer_label, s,
+    short_layer_label, tr0, tr1, tr2, tr5, tr6, truncate_chars,
 };
 
 /// One layer entry scans at most this many non-air schematic cells against loaded chunks.
@@ -42,10 +43,11 @@ pub const SAVE_DEBOUNCE_TICKS: u64 = 40;
 pub const STATE_FILE: &str = "schem_planner.state.tsv";
 /// Minimum server ticks between coalesced hologram dirty flushes (0.2 s at 20 TPS).
 pub const HOLO_FLUSH_INTERVAL: u64 = 4;
-/// Default ghost model opacity percentage (`12..=90`).
-pub const DEFAULT_HOLO_ALPHA: u32 = 45;
-/// Default verifier face overlay opacity percentage (`0..=80`), Litematica's `0x4C` at 30%.
-pub const DEFAULT_HOLO_OVERLAY_ALPHA: u32 = 30;
+/// Default ghost model opacity percentage (`12..=90`): clearer true block models than v0.3.0's 45%.
+pub const DEFAULT_HOLO_ALPHA: u32 = 60;
+/// Default verifier face overlay opacity percentage (`0..=80`) for wrong/extra/optional shells.
+/// Litematica's `0x4C` is 30%; 35% keeps red/orange/magenta shells readable without cyan wash.
+pub const DEFAULT_HOLO_OVERLAY_ALPHA: u32 = 35;
 pub const DEFAULT_HOLO_RADIUS: u32 = 96;
 pub const DEFAULT_HOLO_MAX_MODELS: usize = 4_096;
 pub const DEFAULT_HOLO_MAX_QUADS: usize = 4_096;
@@ -58,13 +60,15 @@ pub struct Prefs {
     pub restore_on_join: bool,
     pub hud_mode: u32,
     pub hud_lines: usize,
+    pub hud_compact: bool,
     pub layer_scope: u32,
     pub range_span: i32,
     pub skip_empty_layers: bool,
     pub material_sort: MaterialSort,
     pub holo_mode: HoloMode,
     pub holo_placed: PlacedStyle,
-    pub holo_box: bool,
+    pub holo_tint: TintMode,
+    pub holo_frame: FrameMode,
     pub holo_alpha: u32,
     pub holo_overlay_alpha: u32,
     pub holo_radius: u32,
@@ -74,6 +78,14 @@ pub struct Prefs {
     pub holo_cull_inner: bool,
     pub holo_show_extra: bool,
     pub holo_colors: HoloColors,
+    /// Whether players may opt in per session (`/schem auto on`); auto-place itself is always OFF
+    /// by default and never restored on join.
+    pub auto_place_allow: bool,
+    pub auto_interval: u32,
+    pub auto_burst: u32,
+    /// Tenths of a block (`45` = 4.5 blocks).
+    pub auto_reach_tenths: u32,
+    pub auto_sound: bool,
 }
 
 impl Default for Prefs {
@@ -84,13 +96,15 @@ impl Default for Prefs {
             restore_on_join: true,
             hud_mode: 1,
             hud_lines: 6,
+            hud_compact: true,
             layer_scope: 0,
             range_span: 5,
             skip_empty_layers: true,
             material_sort: MaterialSort::ToGather,
             holo_mode: HoloMode::Layer,
-            holo_placed: PlacedStyle::Faint,
-            holo_box: true,
+            holo_placed: PlacedStyle::Hidden,
+            holo_tint: TintMode::Balanced,
+            holo_frame: FrameMode::Layer,
             holo_alpha: DEFAULT_HOLO_ALPHA,
             holo_overlay_alpha: DEFAULT_HOLO_OVERLAY_ALPHA,
             holo_radius: DEFAULT_HOLO_RADIUS,
@@ -100,6 +114,11 @@ impl Default for Prefs {
             holo_cull_inner: true,
             holo_show_extra: true,
             holo_colors: HoloColors::default(),
+            auto_place_allow: true,
+            auto_interval: crate::auto_core::DEFAULT_AUTO_INTERVAL,
+            auto_burst: crate::auto_core::DEFAULT_AUTO_BURST,
+            auto_reach_tenths: crate::auto_core::DEFAULT_REACH_TENTHS,
+            auto_sound: true,
         }
     }
 }
@@ -112,7 +131,7 @@ impl Prefs {
     /// Fields that change already-extracted section batches (radius and draw caps do not).
     pub fn holo_render_sig(self) -> u64 {
         let c = self.holo_colors;
-        let mut bytes = [0u8; 25];
+        let mut bytes = [0u8; 26];
         bytes[0] = u8::from(self.holo_cull_inner);
         bytes[1] = u8::from(self.holo_show_extra);
         bytes[2..6].copy_from_slice(&self.holo_alpha.to_le_bytes());
@@ -126,6 +145,7 @@ impl Prefs {
             let v = (rgb & 0x00FF_FFFF).to_le_bytes();
             bytes[at..at + 3].copy_from_slice(&v[..3]);
         }
+        bytes[25] = self.holo_tint as u8;
         fnv1a64(&bytes)
     }
 }
@@ -177,6 +197,10 @@ impl ItemTable {
 
     pub fn stack_of(&self, id: &str) -> u64 {
         self.by_id.get(id).map_or(64, |m| m.stack_size)
+    }
+
+    pub fn key_of(&self, id: &str) -> Option<ItemKey> {
+        self.by_id.get(id).and_then(|m| m.key)
     }
 
     pub fn name_of(&self, id: &str) -> String {
@@ -420,17 +444,25 @@ pub struct Session {
     pub layer_mode: LayerMode,
     pub plan: PlacementPlan,
     pub targets: Vec<Vec<TargetState>>,
+    /// Item cost per `(region, palette_index)` parallel to `targets` (O(1) auto-place lookup).
+    pub place_costs: Vec<Vec<PlaceCost>>,
     pub items: ItemTable,
     pub carried: BTreeMap<String, u64>,
     pub inv_dirty: bool,
     pub progress: Option<LayerProgress>,
+    pub last_tracked_y: Option<i32>,
     pub hud_mode_override: Option<u32>,
+    pub hud_compact_override: Option<bool>,
+    /// In `All` layer mode, show tracked-layer materials instead of whole-build totals.
+    pub hud_items_layer: bool,
+    pub panel_compact: bool,
     pub sort_override: Option<MaterialSort>,
     pub source_hash: u64,
     pub load_id: u32,
     pub holo_mode_override: Option<HoloMode>,
     pub holo_placed_override: Option<PlacedStyle>,
-    pub holo_box_override: Option<bool>,
+    pub holo_tint_override: Option<TintMode>,
+    pub holo_frame_override: Option<FrameMode>,
     pub holo_alpha_override: Option<u32>,
     pub holo_radius_override: Option<u32>,
     pub holo_refresh: u32,
@@ -440,6 +472,9 @@ pub struct Session {
     pub last_holo_sig: Option<u64>,
     pub last_holo_flush_tick: u64,
     pub move_step: i32,
+    /// Opt-in Survival auto-placer state (always starts OFF; never persisted).
+    pub auto: AutoState,
+    pub last_control_tick: Option<u64>,
     pub sidebar_shown: bool,
     pub last_hud_tick: u64,
     pub last_action_tick: u64,
@@ -468,6 +503,8 @@ impl Session {
         };
         let plan = PlacementPlan::build(&placement, &mapping, include_fluids);
         let targets = resolve_targets(host, &placement);
+        let items = items.into_inner();
+        let place_costs = resolve_place_costs(host, &placement, &items, include_fluids);
         Ok(Self {
             placement,
             format_name,
@@ -476,17 +513,23 @@ impl Session {
             layer_mode,
             plan,
             targets,
-            items: items.into_inner(),
+            place_costs,
+            items,
             carried: BTreeMap::new(),
             inv_dirty: true,
             progress: None,
+            last_tracked_y: None,
             hud_mode_override: None,
+            hud_compact_override: None,
+            hud_items_layer: false,
+            panel_compact: true,
             sort_override: None,
             source_hash: 0,
             load_id: 0,
             holo_mode_override: None,
             holo_placed_override: None,
-            holo_box_override: None,
+            holo_tint_override: None,
+            holo_frame_override: None,
             holo_alpha_override: None,
             holo_radius_override: None,
             holo_refresh: 0,
@@ -496,6 +539,8 @@ impl Session {
             last_holo_sig: None,
             last_holo_flush_tick: 0,
             move_step: 1,
+            auto: AutoState::default(),
+            last_control_tick: None,
             sidebar_shown: false,
             last_hud_tick: 0,
             last_action_tick: 0,
@@ -507,6 +552,9 @@ impl Session {
 
     /// Rebuild plan + state handles after any transform / fluid-setting change, keyed by `revision`.
     pub fn rebuild(&mut self, host: &dyn Host, include_fluids: bool) {
+        // Moving / rotating / mirroring changes world targets: pause auto-place so the player
+        // explicitly re-arms it for the new transform instead of writing into shifted cells.
+        self.auto.stop();
         let items = RefCell::new(std::mem::take(&mut self.items));
         let mapping = LiveMapping {
             host,
@@ -515,10 +563,19 @@ impl Session {
         self.plan = PlacementPlan::build(&self.placement, &mapping, include_fluids);
         self.targets = resolve_targets(host, &self.placement);
         self.items = items.into_inner();
+        self.place_costs = resolve_place_costs(host, &self.placement, &self.items, include_fluids);
         self.progress = None;
+        self.last_tracked_y = None;
         self.inv_dirty = true;
         self.request_holo_full();
         self.invalidate_hud();
+    }
+
+    pub fn stop_auto(&mut self) {
+        if self.auto.enabled || self.auto.pause.is_some() {
+            self.auto.stop();
+            self.invalidate_hud();
+        }
     }
 
     pub fn invalidate_hud(&mut self) {
@@ -536,6 +593,10 @@ impl Session {
         self.hud_mode_override.unwrap_or(prefs.hud_mode).min(3)
     }
 
+    pub fn effective_hud_compact(&self, prefs: Prefs) -> bool {
+        self.hud_compact_override.unwrap_or(prefs.hud_compact)
+    }
+
     pub fn effective_holo_mode(&self, prefs: Prefs) -> HoloMode {
         self.holo_mode_override.unwrap_or(prefs.holo_mode)
     }
@@ -544,8 +605,27 @@ impl Session {
         self.holo_placed_override.unwrap_or(prefs.holo_placed)
     }
 
-    pub fn effective_holo_box(&self, prefs: Prefs) -> bool {
-        self.holo_box_override.unwrap_or(prefs.holo_box)
+    pub fn effective_holo_tint(&self, prefs: Prefs) -> TintMode {
+        self.holo_tint_override.unwrap_or(prefs.holo_tint)
+    }
+
+    pub fn effective_holo_frame(&self, prefs: Prefs) -> FrameMode {
+        self.holo_frame_override.unwrap_or(prefs.holo_frame)
+    }
+
+    /// Layer `Y` highlighted by the single guide ring when `layer_mode` is `All`.
+    pub fn focus_y(&self) -> i32 {
+        match self.layer_mode {
+            LayerMode::Single(y) | LayerMode::Above(y) | LayerMode::Below(y) => y,
+            LayerMode::Range(a, _) => a,
+            LayerMode::All => self
+                .progress
+                .as_ref()
+                .map(|p| p.y)
+                .or(self.last_tracked_y)
+                .or_else(|| self.plan.non_empty_y().map(|(lo, _)| lo))
+                .unwrap_or(self.placement.origin[1]),
+        }
     }
 
     pub fn effective_holo_alpha(&self, prefs: Prefs) -> u32 {
@@ -654,7 +734,9 @@ impl Session {
             layer_b,
             holo_mode: self.effective_holo_mode(prefs) as u8,
             placed_mode: self.effective_holo_placed(prefs) as u8,
-            show_box: self.effective_holo_box(prefs),
+            tint_mode: self.effective_holo_tint(prefs) as u8,
+            frame_mode: self.effective_holo_frame(prefs) as u8,
+            focus_y: self.focus_y(),
             alpha_override: self
                 .holo_alpha_override
                 .map_or(0, |v| v.clamp(12, 95) as u8),
@@ -672,14 +754,27 @@ impl Session {
         self.plan.scope(self.layer_mode)
     }
 
-    pub fn summary(&self, sort: MaterialSort) -> GatherSummary {
-        let scope = self.scope();
+    pub fn summary_for(&self, mode: LayerMode, sort: MaterialSort) -> GatherSummary {
+        let scope = self.plan.scope(mode);
         plan::gather(
             &scope.items,
             &self.carried,
             &|id| self.items.stack_of(id),
             sort,
         )
+    }
+
+    pub fn summary(&self, sort: MaterialSort) -> GatherSummary {
+        self.summary_for(self.layer_mode, sort)
+    }
+
+    /// Material scope shown beside live layer progress: normally `layer_mode`; in `All` mode the
+    /// player can switch `[Items: All|Layer]` to gather only for the tracked `Y` layer.
+    pub fn hud_material_mode(&self, tracked: Option<i32>) -> LayerMode {
+        match (self.layer_mode, self.hud_items_layer, tracked) {
+            (LayerMode::All, true, Some(y)) => LayerMode::Single(y),
+            _ => self.layer_mode,
+        }
     }
 
     /// World `Y` tracked by the live HUD: explicit for `Single`, else the player's feet Y clamped
@@ -788,6 +883,45 @@ fn resolve_targets(host: &dyn Host, placement: &Placement) -> Vec<Vec<TargetStat
         .palettes()
         .iter()
         .map(|pal| pal.iter().map(|s| TargetState::resolve(host, s)).collect())
+        .collect()
+}
+
+/// Cached per-palette item costs matching `LiveMapping` + `PlacementPlan::build`'s fluid filter.
+/// Runs once per distinct palette entry on load / transform, never on the server tick hot path.
+fn resolve_place_costs(
+    host: &dyn Host,
+    placement: &Placement,
+    items: &ItemTable,
+    include_fluids: bool,
+) -> Vec<Vec<PlaceCost>> {
+    placement
+        .palettes()
+        .iter()
+        .map(|pal| {
+            pal.iter()
+                .map(|state| {
+                    let per = u64::from(items_for_state(state));
+                    if per == 0 || state.is_air() || state.is_void() {
+                        return PlaceCost::from_mapped(&MappedState::Skip, None);
+                    }
+                    let fluid = plan::is_fluid_state(state);
+                    if fluid && !include_fluids {
+                        return PlaceCost::from_mapped(&MappedState::Skip, None);
+                    }
+                    match live_item_id(host, state) {
+                        Some(id) => {
+                            let key = items.key_of(&id).or_else(|| {
+                                Identifier::parse(&id)
+                                    .ok()
+                                    .and_then(|ident| ItemIdLookup::item_key_of(host, &ident))
+                            });
+                            PlaceCost::from_mapped(&MappedState::Item { id, per, fluid }, key)
+                        }
+                        None => PlaceCost::from_mapped(&MappedState::Unresolved { per, fluid }, None),
+                    }
+                })
+                .collect()
+        })
         .collect()
 }
 
@@ -962,11 +1096,13 @@ pub fn holo_sig(msg: &HoloSync) -> u64 {
             msg.layer_kind,
             msg.holo_mode,
             msg.placed_mode,
-            u8::from(msg.show_box),
+            msg.tint_mode,
+            msg.frame_mode,
             msg.alpha_override,
             u8::from(msg.active),
         ],
     );
+    let h = mix(h, &msg.focus_y.to_le_bytes());
     mix(h, &msg.radius_override.to_le_bytes())
 }
 
@@ -980,12 +1116,52 @@ fn signature(text: &str) -> u64 {
     h
 }
 
-fn progress_pct(p: &LayerProgress) -> u64 {
+pub fn progress_pct(p: &LayerProgress) -> u64 {
     // `u64::MAX.saturating_mul(100) / u64::MAX` would collapse to 1%; widening `u64 * 100` to
     // `u128` cannot overflow, and an empty probe counts as complete (100%).
     (u128::from(p.placed) * 100)
         .checked_div(u128::from(p.total))
         .map_or(100, |pct| u64::try_from(pct.min(100)).unwrap_or(100))
+}
+
+/// Compact auto-placer status `(label, color, signature)` when enabled, paused or recently active.
+pub fn auto_hud_status(session: &Session, now: u64) -> Option<(Text, &'static str, String)> {
+    let recent = session.auto.last_placed_tick > 0
+        && now.saturating_sub(session.auto.last_placed_tick) < 100;
+    if !session.auto.enabled && session.auto.pause.is_none() && !recent {
+        return None;
+    }
+    let fresh_place = now.saturating_sub(session.auto.last_placed_tick) < 2;
+    if let Some(pause) = session
+        .auto
+        .pause
+        .filter(|_| !session.auto.enabled || !fresh_place)
+    {
+        let item = session
+            .auto
+            .pause_item
+            .as_deref()
+            .map(|id| session.items.name_of(id));
+        let raw_item = session.auto.pause_item.clone().unwrap_or_default();
+        return Some((
+            auto_pause_short(pause, item.as_deref()),
+            YELLOW,
+            format!("p:{}:{raw_item}", pause.code()),
+        ));
+    }
+    if session.auto.enabled {
+        Some((
+            tr1("sidebar.auto_on", "On +%s", s(session.auto.placed_total)),
+            GREEN,
+            format!("on:{}", session.auto.placed_total),
+        ))
+    } else {
+        Some((
+            tr1("sidebar.auto_idle", "Idle +%s", s(session.auto.placed_total)),
+            GRAY,
+            format!("idle:{}", session.auto.placed_total),
+        ))
+    }
 }
 
 #[allow(clippy::too_many_lines)]
@@ -1023,7 +1199,12 @@ pub fn update_hud(
         session.refresh_carried(read_host, player);
     }
 
-    let tracked = player_pos.and_then(|p| session.tracked_y(p[1]));
+    let tracked = if same_dim {
+        player_pos.and_then(|p| session.tracked_y(p[1]))
+    } else {
+        None
+    };
+    session.last_tracked_y = tracked;
     if same_dim
         && let Some(y) = tracked
     {
@@ -1047,72 +1228,123 @@ pub fn update_hud(
         session.progress = None;
     }
 
+    let compact = session.effective_hud_compact(prefs);
     let sort = session.effective_sort(prefs);
-    let summary = session.summary(sort);
-    let name = truncate_chars(&session.placement.file_name, 18);
-    let top = summary.rows.first();
-    let (action, action_plain) = if let Some(p) = session.progress.as_ref().filter(|p| p.complete) {
+    let mat_mode = session.hud_material_mode(tracked);
+    let summary = session.summary_for(mat_mode, sort);
+    let complete_progress = session
+        .progress
+        .as_ref()
+        .filter(|p| same_dim && p.complete);
+    // Action bar's item pair follows the displayed layer itself, never an unlabeled whole-build row.
+    let layer_summary = complete_progress.and_then(|p| {
+        (mat_mode != LayerMode::Single(p.y))
+            .then(|| session.summary_for(LayerMode::Single(p.y), sort))
+    });
+    let bar_summary = layer_summary.as_ref().unwrap_or(&summary);
+    let name = truncate_chars(&session.placement.file_name, if compact { 15 } else { 18 });
+    let top = bar_summary.rows.first();
+    let auto_status = auto_hud_status(session, now);
+
+    let (base_action, mut action_plain) = if let Some(p) = complete_progress {
         let (item_name, have, left) = top.map_or_else(
             || ("-".to_string(), 0, 0),
-            |r| (truncate_chars(&session.items.name_of(&r.item), 14), r.carried.min(r.total), r.to_gather),
+            |r| {
+                (
+                    truncate_chars(&session.items.name_of(&r.item), if compact { 10 } else { 14 }),
+                    r.carried.min(r.total),
+                    r.to_gather,
+                )
+            },
         );
-        let plain = format!("{} {}/{} {} {}/{}", p.y, p.placed, p.total, item_name, have, left);
+        let plain = format!("Y={} {}/{} {} {}/{}", p.y, p.placed, p.total, item_name, have, left);
+        let line = tr6(
+            "actionbar",
+            "Y=%s %s/%s | %s %s/%s",
+            s(p.y),
+            s(p.placed),
+            s(p.total),
+            s(&item_name),
+            s(have),
+            s(left),
+        );
         (
-            colored(
-                tr6(
-                    "actionbar",
-                    "Y=%s %s/%s | %s %s/%s",
-                    s(p.y),
-                    s(p.placed),
-                    s(p.total),
-                    s(&item_name),
-                    s(have),
-                    s(left),
-                ),
-                if p.placed >= p.total { GREEN } else { YELLOW },
-            ),
+            colored(line, if p.placed >= p.total { GREEN } else { YELLOW }),
             plain,
         )
     } else {
-        let left = summary.to_gather_units;
-        let (item_name, have, need) = top.map_or_else(
-            || ("-".to_string(), 0, 0),
-            |r| (truncate_chars(&session.items.name_of(&r.item), 14), r.carried.min(r.total), r.total),
+        let (item_name, left) = top.map_or_else(
+            || ("-".to_string(), 0),
+            |r| {
+                (
+                    truncate_chars(&session.items.name_of(&r.item), if compact { 10 } else { 14 }),
+                    r.to_gather,
+                )
+            },
         );
-        let plain = format!("{} {} {}/{}", name, item_name, have, need);
-        (
-            tr6(
-                "actionbar",
-                "Y=%s %s/%s | %s %s/%s",
-                layer_label(session.layer_mode),
-                s(summary.useful_carried_units),
-                s(summary.total_units),
-                s(item_name),
-                s(left),
-                s(summary.remaining_shulker_boxes),
-            ),
-            plain,
-        )
+        let plain = format!(
+            "{:?} {}/{} shulk {} {} left {}",
+            mat_mode,
+            summary.useful_carried_units,
+            summary.total_units,
+            summary.remaining_shulker_boxes,
+            item_name,
+            left
+        );
+        let line = tr6(
+            "actionbar_scope",
+            "%s %s/%s | Shulk %s | %s -%s",
+            short_layer_label(mat_mode),
+            s(summary.useful_carried_units),
+            s(summary.total_units),
+            s(summary.remaining_shulker_boxes),
+            s(&item_name),
+            s(left),
+        );
+        (colored(line, AQUA), plain)
+    };
+    let action = if let Some((auto_text, auto_color, auto_sig)) = &auto_status {
+        action_plain.push_str(&format!(" | auto:{auto_sig}"));
+        base_action.append(colored(
+            tr1("actionbar_auto_suffix", " | A:%s", auto_text.clone()),
+            auto_color,
+        ))
+    } else {
+        base_action
     };
     session.cached_action = Some(action);
 
     let want_sidebar = mode == 1 || mode == 3;
     let want_action = mode == 2 || mode == 3;
 
+    let (mk, ma, mb) = encode_layer(mat_mode);
+    let prog_sig = complete_progress.map_or_else(
+        || {
+            session
+                .progress
+                .as_ref()
+                .filter(|_| same_dim)
+                .map_or_else(|| "-".to_string(), |p| format!("part:{}:{}", p.y, p.placed))
+        },
+        |p| format!("full:{}:{}:{}", p.y, p.placed, p.total),
+    );
+    let auto_sig = auto_status.as_ref().map_or("", |(_, _, sg)| sg.as_str());
     let mut sig = signature(&action_plain);
     if want_sidebar {
         sig ^= signature(&format!(
-            "{}:{}:{}:{}:{}",
+            "{}:{compact}:{same_dim}:{}:{mk}:{ma}:{mb}:{prog_sig}:{}:{}:{}:{}:{auto_sig}",
             session.placement.revision,
+            u8::from(session.hud_items_layer),
             summary.useful_carried_units,
+            summary.total_units,
             summary.to_gather_units,
             summary.remaining_shulker_boxes,
-            same_dim
         ));
-        for r in summary.rows.iter().take(prefs.hud_lines) {
-            sig = sig
-                .wrapping_mul(31)
-                .wrapping_add(signature(&format!("{}:{}:{}", r.item, r.carried, r.to_gather)));
+        for r in summary.rows.iter().take(prefs.hud_lines + 1) {
+            sig = sig.wrapping_mul(31).wrapping_add(signature(&format!(
+                "{}:{}:{}:{}",
+                r.item, r.carried, r.total, r.to_gather
+            )));
         }
     }
 
@@ -1127,51 +1359,81 @@ pub fn update_hud(
         }
         match (same_dim, session.progress.as_ref()) {
             (true, Some(p)) if p.complete => {
-                lines.push(SidebarLine {
-                    text: tr0("sidebar.layer", "Layer"),
-                    value: Some(s(format!("Y={}", p.y))),
-                });
                 let pct = progress_pct(p);
                 let color = if pct == 100 { GREEN } else if p.wrong > 0 { RED } else { AQUA };
-                lines.push(SidebarLine {
-                    text: tr0("sidebar.placed", "Placed"),
-                    value: Some(colored(
-                        s(format!("{}/{} {pct}%", p.placed, p.total)),
-                        color,
-                    )),
-                });
+                let val = colored(s(format!("{}/{} {pct}%", p.placed, p.total)), color);
+                if compact {
+                    lines.push(SidebarLine {
+                        text: tr1("sidebar.layer_y", "Layer Y=%s", s(p.y)),
+                        value: Some(val),
+                    });
+                } else {
+                    lines.push(SidebarLine {
+                        text: tr0("sidebar.layer", "Layer"),
+                        value: Some(s(format!("Y={}", p.y))),
+                    });
+                    lines.push(SidebarLine {
+                        text: tr0("sidebar.placed", "Placed"),
+                        value: Some(val),
+                    });
+                }
             }
             (true, Some(p)) => {
                 lines.push(SidebarLine {
-                    text: tr0("sidebar.layer", "Layer"),
-                    value: Some(s(format!("Y={}", p.y))),
+                    text: tr1("sidebar.layer_y", "Layer Y=%s", s(p.y)),
+                    value: Some(colored(s(format!("+{}", p.placed)), YELLOW)),
                 });
-                lines.push(SidebarLine {
-                    text: colored(tr0("sidebar.partial", "Large layer: live delta"), YELLOW),
-                    value: Some(s(format!("+{}", p.placed))),
-                });
+                if !compact {
+                    lines.push(SidebarLine {
+                        text: colored(tr0("sidebar.partial", "Large layer: live delta"), YELLOW),
+                        value: None,
+                    });
+                }
             }
-            (true, None) => {
-                lines.push(SidebarLine {
-                    text: tr0("sidebar.scope", "Scope"),
-                    value: Some(layer_label(session.layer_mode)),
-                });
-            }
-            (false, _) => {}
+            _ => {}
         }
+
+        // Unify layer progress and material math: `Items: <scope>` (or `Scope` + `Carried / need`
+        // in full mode) names the exact scope that `have/need`, shulkers and rows below use.
+        if compact {
+            lines.push(SidebarLine {
+                text: tr1("sidebar.items_scope", "Items: %s", short_layer_label(mat_mode)),
+                value: Some(s(format!(
+                    "{}/{}",
+                    summary.useful_carried_units, summary.total_units
+                ))),
+            });
+        } else {
+            lines.push(SidebarLine {
+                text: tr0("sidebar.scope", "Scope"),
+                value: Some(layer_label(mat_mode)),
+            });
+            lines.push(SidebarLine {
+                text: tr0("sidebar.carried", "Carried / need"),
+                value: Some(s(format!(
+                    "{}/{}",
+                    summary.useful_carried_units, summary.total_units
+                ))),
+            });
+        }
+        let shulk_label = if compact {
+            tr0("sidebar.shulk_short", "Shulk left")
+        } else {
+            tr0("sidebar.shulkers", "Shulkers left")
+        };
         lines.push(SidebarLine {
-            text: tr0("sidebar.carried", "Carried / need"),
-            value: Some(s(format!(
-                "{}/{}",
-                summary.useful_carried_units, summary.total_units
-            ))),
-        });
-        lines.push(SidebarLine {
-            text: tr0("sidebar.shulkers", "Shulkers left"),
+            text: shulk_label,
             value: Some(colored(s(summary.remaining_shulker_boxes), GOLD)),
         });
+        if let Some((auto_text, auto_color, _)) = &auto_status {
+            lines.push(SidebarLine {
+                text: tr0("sidebar.auto", "Auto"),
+                value: Some(colored(auto_text.clone(), auto_color)),
+            });
+        }
 
-        let budget = prefs.hud_lines.clamp(1, 9);
+        let slots_left = 15usize.saturating_sub(lines.len());
+        let budget = prefs.hud_lines.clamp(1, 9).min(slots_left);
         for (shown, r) in summary.rows.iter().enumerate() {
             if lines.len() >= 15 {
                 break;
@@ -1189,7 +1451,7 @@ pub fn update_hud(
                 }
                 break;
             }
-            let label = truncate_chars(&session.items.name_of(&r.item), 22);
+            let label = truncate_chars(&session.items.name_of(&r.item), if compact { 16 } else { 22 });
             let (color, value) = if r.to_gather == 0 {
                 (GREEN, format!("{} ✓", plan::compact_stacks(r.total, r.need.stack_size)))
             } else {
@@ -1211,7 +1473,7 @@ pub fn update_hud(
         }
         if summary.rows.is_empty() && lines.len() < 15 {
             lines.push(SidebarLine {
-                text: colored(tr0("sidebar.done", "Layer complete"), GREEN),
+                text: colored(tr0("sidebar.done", "All gathered in scope"), GREEN),
                 value: None,
             });
         }
@@ -1386,8 +1648,11 @@ mod tests {
             ..base
         };
         assert_ne!(colors.holo_render_sig(), sig);
+        let tint = Prefs { holo_tint: TintMode::Full, ..base };
+        assert_ne!(tint.holo_render_sig(), sig, "tint changes cached shell faces");
         assert!((12..=95).contains(&base.holo_alpha));
-        assert_eq!(base.holo_overlay_alpha, 30);
+        assert_eq!(base.holo_overlay_alpha, DEFAULT_HOLO_OVERLAY_ALPHA);
+        assert_eq!(base.holo_overlay_alpha, 35);
     }
 
     #[test]

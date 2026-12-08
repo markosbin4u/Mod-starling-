@@ -1,37 +1,41 @@
 # Schematic Build Planner
 
-`schem_planner` · `native` · v`0.3.0` · `side = "both"` · **[Arabic guide](README_AR.md)**
+`schem_planner` · `native` · v`0.3.1` · `side = "both"` · **[Arabic guide](README_AR.md)**
 
-Touch-first, English/Arabic build planner and **Litematica-style world hologram** for Starling Preview on Android: true block-state ghost models, five-color live verification, layer guides, material math and placement transforms — with **no automated block placement in public/community builds** and no world-editing shortcut.
+Touch-first, English/Arabic build planner and **Litematica-style world hologram** for Starling Preview on Android: true-colour block-state ghost models, **Models / Balanced / Full** five-color verification, a single-layer floor ring, feet & ground alignment, a unified `/schem` touch panel, a compact 15-line HUD, rebindable vanilla **Controls** (`/schemkeys`), and an **opt-in (default OFF per player) Survival-fair auto-placer** that spends real carried items in one rollback-safe transaction per block.
 
 | Field | Value |
 | --- | --- |
 | **Target** | Starling Preview 8 (`preview-2026.12.05`) · Minecraft Java `26.3` · Sunrise `7a34d592` |
-| **Status** | `experimental` (v0.2.x planner verified via Compile v2 on Android ARM64; v0.3.0 hologram packaged + host-SDK CI-gated, pending on-device visual verification) |
+| **Status** | `experimental` (v0.2.1 planner verified via Compile v2 on Android ARM64; v0.3.1 hologram, Controls & transactional auto-placer packaged + host-SDK CI-gated, pending on-device visual verification) |
 | **Package** | [`dist/schem_planner.smod`](../../dist/schem_planner.smod) |
 | **Runtime dependencies** | `sunrise-mod-api` + vendored `schem-core` (safe Rust, **zero crates.io packages**) |
+| **Localization / tests** | **339** paired `en_us` / `ar_sa` keys · **58** mod unit tests + `SchemPlannerGateTests` |
 | **License / credits** | [MIT](../../LICENSE) · [NOTICE](NOTICE) |
 
 ## What it does
 
 - **Imports four schematic formats** from `config/schematics/`: Litematica `.litematic` v1–v7 (straddling palettes, negative region sizes, multi-region), Sponge `.schem` v1–v3, vanilla structure `.nbt`, and MCEdit 1.12 `.schematic`, whether gzip, zlib, or uncompressed NBT.
 - **Counts what you actually bring:** live game-registry item resolution (`Block.asItem`, crop/stem seed mapping, standing/wall variants, fluid buckets), real `Item.maxStackSize` (16 for ender pearls, 1 for water buckets, modded overrides), localized `hoverName` labels, `stacks + remainder`, **27-slot shulker boxes**, and **54-slot double chests**.
-- **Separates Total / Carried / To gather:** reads main inventory + hotbar + offhand (read-only), caps useful carried items at what the scope needs, and computes remaining shulkers after what you already carry.
-- **Guides layer by layer:** `All`, `Single`, `Above`, `Below` and `Range` in world `Y`, non-empty layer stepping, clickable per-`Y` layer list, and overlap-exact multi-region counting (union-find over touching region boxes; later non-air regions win, matching Litematica).
-- **Personal HUD:** private per-player `Sidebar` (never more than 15 lines) and/or action bar showing layer progress (`placed / total`, percent) and top materials. One bounded scan of at most **8,192 non-air cells** runs when entering a layer; afterwards `block_changed` updates counts in **O(1)** from `old` / `new` states inside the placement AABB — no per-tick world scans.
-- **Touch placement controls:** tappable chat buttons for loading files, nudging origin (`1 / 4 / 8 / 16` block steps or `/schem origin set ~ ~ ~`), 90-degree rotation, X/Z mirroring, layer stepping, sort order, HUD mode, exporting and unloading.
-- **Remembers your placement:** per-player origin, rotation, mirror, dimension and layer mode are saved to `config/schematics/schem_planner.state.tsv` (`schem_planner.state.v1`, debounced + atomic rename) and restored on join when the file is still present in the same dimension.
-- **Renders a Litematica-style hologram in the world:** real game `ModelRef`s for each transformed palette state drawn as translucent copies (`Follow layer` / `All layers` / `Off`), block-emission-aware light, conservative interior face culling only between full opaque non-block-entity cubes, plus a 12-edge placement box, single-layer plane guides and RGB origin axes (at most 23 depth-tested lines).
-- **Verifies as you build with Litematica's five colors:** **missing** (`#33B3E6`), **wrong block** (`#FF3333`), **wrong state** (`#FF9010`), **extra** (`#FF4CE6`) and **correctly placed** (`#11FF11` as a faint `0x20`-alpha shell at the default 30% overlay opacity, or `Hidden`). Build properties such as `facing`, `half` and slab `type` are checked through `schem_core::verify::classify_power`, while neighbor-driven / redstone-on-off properties (`waterlogged`, fence/pane/wall connections, stair `shape`, `lit`, `powered`, `power`) do not create false mismatches; `structure_void` cells are ignored.
-- **Built for phone budgets:** `16³` section cache (default 64 sections), at most **4 sections / 4,096 world reads / 512 detailed checks per client tick**, **zero world reads or file I/O inside the render hook**, nearest-first radius (96 blocks), model (4,096) and quad (4,096) frame caps, ≤150,000 unique indexed cells, and coalesced block/chunk invalidation for singleplayer, LAN and remote clients.
+- **Separates Total / Carried / To gather:** reads main inventory + hotbar + offhand, caps useful carried items at what the scope needs, and computes remaining shulkers after what you already carry.
+- **Readable true-colour holograms:** real game `ModelRef`s for each transformed palette state drawn as translucent copies (`Follow layer` / `All layers` / `Off`, **60%** default opacity), block-emission-aware light, conservative interior model-face culling only between full opaque non-block-entity cubes, and **three tint modes** (`Models`, **`Balanced` default**, `Full`) so unbuilt walls keep their true block colours instead of drowning in cyan.
+- **Single-layer floor ring instead of a `Y+1` box:** `Off` / **`Layer` ring (default)** / `Box`. The default draws one 4-edge ring on the active layer's block-floor `Y` plus 3 RGB origin axes (7 lines, or 11 for a two-plane range; in `All` mode it follows your tracked/focus `Y`). `Box` adds the 12-edge placement box (at most 23 depth-tested lines).
+- **Feet- & ground-aware placement:** `/schem layer here`, `~`, `~+N` and `~-N` use your **feet block `Y`**; **`[At feet]`** jumps to your layer, **`[Origin feet]`** moves the origin to your feet, and **`[On ground]`** (`/schem origin ground [-16..16]`) finds the walkable surface within `+2 / -16` blocks and aligns the schematic's **lowest non-empty layer** onto it (empty bottom layers included).
+- **One-screen `/schem` touch panel:** shared by `/schem` and `/schem holo`, with tappable rows for layers, feet/ground anchors, move/rotate/mirror, hologram mode/tint/frame/placed, auto-place & place-once, HUD/compact toggle, materials, verify, export and unload (`/schem holo details` keeps alpha/radius sliders, defaults, redraw and diagnostics).
+- **Unambiguous compact HUD (default ON):** `Layer Y=<y>` (`placed/total %`) is always labelled separately from `Items: <scope>` (`carried/total`), `Shulk left`, an optional `Auto` row, and top material rows — never more than **15 sidebar lines**. In `All` layer mode, `[Items: All|Y=…]` / `/schem hud items [layer|all]` switches material math between the whole build and only your tracked `Y` layer.
+- **Fast live progress:** one bounded scan of at most **8,192 non-air cells** runs when entering a layer; afterwards `block_changed` updates counts in **O(1)** from `old` / `new` states inside the placement AABB — no per-tick world scans. Overlap-exact multi-region counting uses union-find over touching region boxes (later non-air regions win, air skips, `structure_void` removes).
+- **Opt-in Survival-fair auto-placer (default OFF):** `/schem auto on`, `/schem place once`, bounded per-tick work, real pristine inventory items only, vanilla reach & survival checks, and **one atomic `host.transaction` per block** (see [Survival-fair auto-placer](#survival-fair-auto-placer-opt-in)).
+- **Customizable Controls + full touch parity:** 13 quick actions registered under **Options > Controls > Schematic Build Planner**, editable there or with **`/schemkeys`**, sent as closed, rate-limited `schem_planner:control` v1 actions — every action also has a `/schem` command and chat button.
+- **Remembers your placement (never auto-place):** per-player origin, rotation, mirror, dimension and layer mode are saved to `config/schematics/schem_planner.state.tsv` (`schem_planner.state.v1`, debounced + atomic rename) and restored on join when the file is still present in the same dimension. Auto-place `enabled` is deliberately never persisted.
 - **Exports build plans:** `/schem export [json|md|tsv]` writes canonical **`schem.plan.v1`** JSON, Markdown, or spreadsheet TSV to `config/schematics/exports/<name>.plan.<ext>` with a tap-to-copy path button.
 
-## Public-build safety guarantee
+## Fair-play & safety guarantee
 
 - Every `/schem` usage registers at **permission level 0** and manages only the calling player's personal planner state.
-- The mod **never** places, breaks or rotates blocks in the world, never gives items, never teleports, and never invokes `/setblock`, `/fill`, `/clone` or `/give`.
-- World and inventory access is read-only (`LevelRef::block_state`, `LevelRef::brightness`, `block_changed` observation, `PlayerRef::with_inventory`). You gather and place every block yourself in Survival or Creative.
-- **No automated block placement** (no printer / easy-place) ships in public or community builds. The hologram submits only client visual geometry (`ModelInstance` copies, `WorldQuad` highlights, `WorldLine` guides) through `submit_custom_geometry`; the optional `schem_planner:holo` payload carries only file name + hash, transform, layer/display flags and capped edit coordinates — never block writes or item grants.
+- **Never breaks blocks, never overwrites wrong blocks, never gives or fabricates items, never teleports**, and never invokes `/setblock`, `/fill`, `/clone` or `/give`. No client world-mutation packets are sent: all world + inventory writes go through the **server's** journalled `host.transaction` in `auto_place.rs`.
+- **Auto-place is opt-in:** `Allow Survival auto-place` in Options is the server/host master switch (default On); each player's placer still starts **OFF**, is never restored on join, and stops on transform (origin / rotate / mirror / nudge), dimension change, unload, logout, or mod/policy disable.
+- **Only real plain items:** renamed, enchanted, damaged, filled-container or NBT-patched stacks are never consumed or stripped. Creative (`has_infinite_materials`) still requires at least one real plain matching stack and consumes zero items.
+- **The hologram is purely visual:** `submit_custom_geometry` submits only `ModelInstance` copies, `WorldQuad` highlights and `WorldLine` guides. `schem_planner:holo` v2 carries file name + hash, transform, layer/tint/frame flags and capped edit coordinates; `schem_planner:control` v1 carries only a closed `ControlAction` discriminant.
 - Unknown blocks from uninstalled mods are reported explicitly under **Unresolved** rather than silently dropped.
 
 ## Install on Android
@@ -53,85 +57,175 @@ Run **`/schem folder`** in-game to see the exact path for your setup and tap **`
 
 1. Create `config/schematics/` (running `/schem folder` creates it automatically).
 2. Copy `.litematic`, `.schem`, `.schematic` or `.nbt` files directly into that folder (not into `exports/`; subfolders are not scanned). File names must be plain names without `/`, `\`, `:` or leading `.`, at most 255 bytes and **16 MiB** compressed (64 MiB unpacked cap).
-3. In chat run **`/schem list`** and tap **`[Load]`** next to a file, or type **`/schem load "my house.litematic"`**. With no coordinates, the origin is your current block position; use `/schem load <file> <x> <y> <z>` (including `~ ~ ~`) to place it elsewhere.
+3. In chat run **`/schem list`** and tap **`[Load]`** next to a file, or type **`/schem load "my house.litematic"`**. With no coordinates, the origin is your current block position; use `/schem load <file> <x> <y> <z>` (including `~ ~ ~`) to place it elsewhere, then **`[On ground]`** in `/schem` to sit its lowest non-empty layer on the terrain.
 
 ## `/schem` commands
 
 | Usage | Action |
 | --- | --- |
-| `/schem` · `/schem info` | Placement summary (size, DataVersion, bounds, rotation, mirror, layer mode, items, shulkers, unresolved states) + touch control buttons |
-| `/schem help` | Localized quick-start guide and non-cheat note |
+| `/schem` · `/schem holo` | **Identical one-screen unified touch panel**: layer `Y` progress, scoped + all-layer material totals, and tappable layer / feet / ground / transform / holo / auto / HUD / export rows |
+| `/schem info` | Full text summary (author, format, DataVersion, bounds, transform, items, unresolved, overlaps, hologram) above the same unified panel |
+| `/schem help` | Localized quick-start guide and fair-play note |
 | `/schem folder` | Exact on-device `config/schematics` path + `[Copy path]` + Android import instructions |
 | `/schem list [page]` | Paginated files with size and tappable `[Load]` buttons |
 | `/schem load <file> [x y z]` | Load at your feet or at `block_pos` (supports `~` / `^`) |
-| `/schem unload` | Unload placement and clear your personal sidebar |
+| `/schem unload` | Stop auto-place, unload placement and clear your personal sidebar |
 | `/schem materials [all] [page]` | `Total / Carried / To gather` with real stacks and shulker counts for the current layer scope, or `all` layers |
 | `/schem sort` | Cycle material sort: most left to gather → largest total → item ID |
 | `/schem layers [page]` | Non-empty world `Y` layers with block/item totals and `[View]` buttons |
-| `/schem origin` | Nudge pad (`±X`, `±Y`, `±Z`), step-size buttons and `[Origin here]` |
-| `/schem origin here` · `/schem origin set <pos>` | Move origin to your block position or explicit `block_pos` (layer anchor shifts with `Y`) |
+| `/schem origin` | Nudge pad (`±X`, `±Y`, `±Z`), step-size buttons, `[Origin here]` and ground buttons |
+| `/schem origin here` · `/schem origin set <pos>` | Move origin to your feet block or explicit `block_pos` (layer anchor shifts with `Y`; stops auto-place) |
+| `/schem origin ground [dy]` | **`[On ground]`**: find walkable surface `Y` within `+2` up / `-16` down of your feet and align the lowest non-empty schematic layer to `surface + dy` (`dy` in `-16..16`, default `0`; `[Ground -1]` = `-1`) |
 | `/schem origin move <dx> <dy> <dz>` · `/schem step <1..64>` | Relative origin nudge / set touch-pad step size |
 | `/schem rotate [0\|90\|180\|270\|cw\|ccw\|next\|prev]` | Rotate property-aware block states around the origin (no argument = +90°) |
 | `/schem mirror [none\|flip-z\|flip-x]` | Mirror across Z (left/right) or X (front/back) with property updates (no argument cycles) |
-| `/schem layer` | Current layer mode, `[Prev]` / `[Next]` / `±5` stepping, mode buttons and layer check |
-| `/schem layer <all\|single\|above\|below\|range\|here\|next\|prev>` | Change layer mode anchored at the current layer (or your `Y` from `All`) |
+| `/schem layer` | Layer panel: `[Prev]`, `[At feet]`, `[Next]`, `±5`, mode buttons and layer check |
+| `/schem layer <all\|single\|above\|below\|range\|here\|~\|~+N\|~-N\|Y\|next\|prev>` | Set layer scope; `here`, `~` and `~±N` resolve against your **feet block `Y`** (quoted `"single:~+1"`, `"above:~0"`, `"range:~:~"`-style relative tokens also work) |
 | `/schem layer at <Y>` · `/schem layer range <min> <max>` · `/schem layer step <delta>` | Jump to world `Y`, set an inclusive range, or step layers (skips empty layers by default) |
 | `/schem hud [off\|sidebar\|actionbar\|both\|default]` | Cycle or set your personal HUD override (`default` follows Options > Mods) |
-| `/schem holo` | Hologram touch panel: mode, placed tint, box, alpha `−/+10`, radius `−/+16`, defaults, redraw, verify and color legend |
+| `/schem hud compact [on\|off\|default]` | Toggle compact sidebar rows (`Layer Y=…` + `Items: <scope>`) for this session |
+| `/schem hud items [layer\|all]` | In `All` layer mode, gather HUD materials for the tracked `Y` layer only or the whole build |
 | `/schem holo [layer\|all\|off\|toggle\|default]` | Set/cycle hologram mode for this session (`default` follows Options > Mods) |
-| `/schem holo placed [faint\|hidden\|default]` · `/schem holo box [on\|off\|default]` | Toggle or set correctly-placed tint / placement & layer outlines |
+| `/schem holo tint [models\|balanced\|full\|default]` | Cycle or set verifier tint (**`balanced`** by default; no argument cycles Models → Balanced → Full) |
+| `/schem holo frame [off\|layer\|box\|default]` | Cycle or set guide frame (**`layer`** ring by default; `/schem holo box [on\|off\|layer\|default]` remains a v0.3.0 compatibility alias) |
+| `/schem holo placed [faint\|hidden\|default]` | Correctly-placed shell style (**`hidden`** by default; `faint` draws green only when tint ≠ `models`) |
+| `/schem holo details` | `[Details]` / `[Less]` toggle: expands alpha `−/+10`, radius `−/+16`, defaults, redraw and `/schemholo` diagnostics (expanded `/schem` also includes the full `/schem info` summary) |
 | `/schem holo alpha <0\|12..95>` · `/schem holo radius <0\|16..256>` | Session ghost opacity (%) / draw radius in blocks (`0` = use Options > Mods default) |
 | `/schem holo reset` · `/schem holo refresh` | Clear session hologram overrides / queue a fresh live-world check of cached sections |
 | `/schemholo` · `/schemholo reload` · `/schemholo clear` | Client-only diagnostics (channel, file/dimension, indexed cells, resolved models, cached sections, last-frame counts, client folder), re-read client file/cache, or clear section cache |
+| `/schem auto [on\|off\|toggle\|status]` | Show auto status + `[Turn ON]` / `[Turn OFF]` / `[Place once]` / interval / burst buttons, or opt in/out (**OFF** by default) |
+| `/schem auto interval <1..20>` · `/schem auto burst <1..4>` | Per-session pass spacing in ticks (default `2`) and max single-block transactions per pass (default `1`) |
+| `/schem place once` | Immediately attempt **one** fair transactional placement without enabling continuous auto-place |
+| `/schemkeys [list]` · `/schemkeys bind <action> <key> [mods]` · `/schemkeys reset <action\|all>` | Client Controls helper: list all 13 bindings with `[Reset]` buttons, rebind (`b`, `f5`, `pgup`, `mouse:left`, `none` for unbound; `shift` / `ctrl+alt` modifiers), or reset saved `sunrise-mods.txt` bindings |
 | `/schem verify` | Re-scan the current layer (bounded) and report placed / remaining counts |
 | `/schem export [json\|md\|tsv]` | Write `schem.plan.v1` JSON / Markdown / TSV to `config/schematics/exports/` |
 
-> **Brigadier note:** file names are `string` arguments, so quote names containing spaces (`/schem load "oak house.litematic"`). Colon-separated layer tokens (`"single:70"`, `"range:64:68"`) are accepted when quoted, while buttons use unquoted `/schem layer at <Y>` and `/schem layer range <min> <max>` so vanilla command parsing always succeeds.
+> **Brigadier note:** file names are `string` arguments, so quote names containing spaces (`/schem load "oak house.litematic"`). Colon-separated layer tokens (`"single:70"`, `"range:64:68"`, `"single:~+1"`) are accepted when quoted; buttons use unquoted `/schem layer at <Y>`, `/schem layer range <min> <max>` and `/schem layer here` so vanilla parsing always succeeds.
 
+## Hologram tint, guide frame & five-color verifier
 
-## Hologram & five-color verifier
+Loading a schematic (`/schem load …` or join restore) sends a typed `HoloSync` **v2** snapshot (`tint_mode`, `frame_mode`, `focus_y`) to your client and turns the hologram on in **Follow layer** + **Balanced** tint + **Layer ring** frame. `/schem` and `/schem holo` open the same one-screen panel; **`[Details]`** (`/schem holo details`) expands opacity/radius sliders and diagnostics, and **`[Less]`** collapses back.
 
-Loading a schematic (`/schem load …` or join restore) immediately sends a typed `HoloSync` snapshot to your client and turns the hologram on in **Follow layer** mode. The `/schem` info panel and `/schem layer` / `/schem origin` panels include a **`[Hologram]`** button.
+### Tint modes (`/schem holo tint`)
 
-| Verifier state | Default RGB | Overlay alpha (at 30%) | Meaning |
+| Tint | Ghost models | Missing cyan shell | Wrong block / state & extra shells | Placed shell |
+| --- | --- | --- | --- | --- |
+| `models` | True colour | None | None | None |
+| **`balanced` (default)** | True colour | **None** (no cyan wash over unbuilt walls) | Red / orange / magenta | Only if `Placed = Faint` |
+| `full` | True colour | Cyan (`44/76` of slider alpha, e.g. `0x2C33B3E6` at 30%) | Red / orange / magenta | Only if `Placed = Faint` |
+
+Two-pass section extraction classifies each active wanted cell once, stores drawn statuses in `vis_by_pos`, and culls **shared faces between equal-status neighbours** (`tint_shell_faces`) with zero extra world reads, so translucent shells no longer double-darken interior faces between e.g. two wrong blocks.
+
+### Verifier colours
+
+Slider defaults in v0.3.1 are **Ghost model opacity `60%`** and **Verifier face overlay `35%`**; the `ARGB` column below also shows Litematica's **30%** reference values for comparison.
+
+| Verifier state | Default RGB | ARGB at 30% reference | Meaning |
 | --- | --- | --- | --- |
-| Missing | `#33B3E6` | `0x4C33B3E6` | Wanted block is absent (air or a replaceable block such as short grass); ghost model + blue shell |
-| Wrong block | `#FF3333` | `0x4CFF3333` | A different non-replaceable block occupies the cell; wanted ghost model + red shell |
-| Wrong state | `#FF9010` | `0x4CFF9010` | Right block, different build property (for example `facing`, `half`, slab `type`, axis); wanted ghost model + orange shell |
-| Extra | `#FF4CE6` | `0x4CFF4CE6` | Non-replaceable world block where region precedence explicitly wants air (`structure_void` is never flagged) |
-| Placed | `#11FF11` | `0x2011FF11` | Exact wanted state (or matching block when the state is unknown to this game); faint green shell in `Faint` mode, untouched in `Hidden` mode |
+| Missing | `#33B3E6` | `0x2C33B3E6` | Wanted block is absent (air or a replaceable block such as short grass); true-colour ghost model in every tint, cyan shell in `Full` only |
+| Wrong block | `#FF3333` | `0x4CFF3333` | A different non-replaceable block occupies the cell; wanted ghost model + red shell in `Balanced` / `Full` |
+| Wrong state | `#FF9010` | `0x4CFF9010` | Right block, different build property (`facing`, `half`, slab `type`, `axis`); wanted ghost model + orange shell in `Balanced` / `Full` |
+| Extra | `#FF4CE6` | `0x4CFF4CE6` | Non-replaceable world block where region precedence explicitly wants air (`structure_void` is never flagged); `Balanced` / `Full` |
+| Placed | `#11FF11` | `0x2011FF11` | Exact wanted state (or matching block when unknown to this game); faint shell (`32/76` alpha) only with `Placed = Faint` and tint ≠ `models`; **`Hidden` by default** |
+
+Build properties are checked through `schem_core::verify::classify_power`: neighbor-driven / redstone-on-off properties (`waterlogged`, fence/pane/wall connections, stair `shape`, `open`, `lit`, `powered`, `power`) do not create false mismatches.
+
+### Multiplayer, reloads & known model limits
 
 - **Singleplayer / LAN host:** the integrated server and your client share the same `config/schematics/` directory, so loading once is enough. Block edits and chunk loads are observed server-side, coalesced for up to 4 ticks, and sent as at most 48 positions / 12 chunks (or one `full` flag on overflow).
-- **Dedicated / remote server:** keep an identical copy of the `.litematic` / `.schem` / `.nbt` / `.schematic` file in **your own device's** `config/schematics/`. The server sends only the file name, FNV-1a hash and placement state, so no schematic bytes stream over the wire on every edit. If the client file is missing or its bytes differ, you get one localized chat notice (HUD and materials keep working); run `/schemholo` for the exact client folder, then `/schemholo reload` after copying.
+- **Dedicated / remote server:** keep an identical copy of the `.litematic` / `.schem` / `.nbt` / `.schematic` file in **your own device's** `config/schematics/`. The server sends only the file name, FNV-1a hash and placement state, so no schematic bytes stream over the wire on every edit. If the client file is missing or its bytes differ, you get one localized chat notice (HUD, materials and server-side auto-place keep working); run `/schemholo` for the exact client folder, then `/schemholo reload` after copying.
 - **Reloading the same file at the same origin** allocates a new `load_id`, so the client re-reads the file once even if its name and coordinates did not change.
 - **Dimension changes & resource reloads:** models re-resolve on `client_setup` and `client_resources_reloaded`; cached sections re-key on level load. Starling fires `level_load(new)` before `level_unload(old)` during dimension travel, so only unloading the *active* level drops the synced placement; returning to the placement's dimension re-validates nearby sections.
 - **Known game-model limits:** block entities with special render sub-parts (chests, signs, beds, …) ignore per-copy tint/hidden-face masks inside those sub-parts; their verifier face quads still show exact status. Unloaded chunks never load just for the hologram: wanted non-air cells there render with fallback light until the chunk arrives, then `chunk_load` dirties resident sections.
+
+## Survival-fair auto-placer (opt-in)
+
+`/schem auto on` (or `/schem` → **`[Auto: Off]`**) opts **your player only** into bounded, server-side placement assistance. `/schem place once` (or **`[Place once]`**) runs a single-block pass without turning continuous mode on. It is **OFF by default**, never saved, and never breaks blocks or creates items.
+
+### What must hold before anything is staged
+
+1. **Policy & session:** planner enabled, `Allow Survival auto-place` enabled, active placement in your current dimension; transform changes stop auto-place until you re-enable it.
+2. **Player & mode:** alive, **Survival or Creative** (`Spectator` and `Adventure` are refused) and `may_build` true.
+3. **Layer window:** at most **4 non-empty layers** bottom-up (`Single` = that layer; `Range` / `Above` = lowest layers in scope; `Below(y)` = up to 4 layers ending at `y`; `All` starts at your tracked/focus `Y`).
+4. **Border & reach:** target inside the vanilla world border; eye within `reach` (**default `4.5` blocks**, slider `2.0–5.0`) of **both** the target block AABB and the clicked support block AABB, and within `reach + 0.75` of the target centre. Neighbouring companion cells (lower door / tall plant `+Y`, bed head along `facing`) must also be close, clear, unobstructed and conflict-free with other wanted schematic cells.
+5. **Only missing single-state blocks:** only `Missing` cells are eligible (`Placed` and `Wrong` are skipped — wrong blocks are **never** broken or overwritten). Fluids, block entities, companion halves (`half=upper`, `part=head`), unresolved items and unknown states are skipped. `update_from_neighbour_shapes`, `can_survive`, `is_unobstructed`, an adjacent non-air clicked support face, `may_use_item_at` (both target and support) and `player_place_canceled` must all pass.
+6. **Real pristine items:** slots are searched hotbar `0..8` → offhand `40` → main `9..35` (armor `36..39` never counts). Stacks must match the item and carry **no** component patch or damage (no renamed / enchanted / filled shulker or bundle NBT). Multi-unit states such as double slabs reserve the exact `units` cost across stacks or place nothing; if only special/NBT stacks exist, the placer pauses with `only renamed / NBT / container stacks …` instead of touching them. Creative still needs ≥1 real plain item and consumes `0`.
+
+### One atomic transaction per block
+
+For each accepted candidate, `commit_one` opens **one `host.transaction`** that re-reads the target, companion cell, game mode, alive/build state, every chosen inventory slot (`item`, `count >= take`, no damage, pristine projection) and protection inside the journal, then stages:
+
+- `player.place_block(tx_host, level, pos, fitted, face, true)` (vanilla `Block.setPlacedBy` + vetoable `entity_place`),
+- `player.set_inventory_slot(tx_host, slot, stack.shrink(take))` for the exact planned decrements (none in Creative),
+- the block's own deferred place sound (`LevelRef::play_sound`, when `Auto-place block sounds` is On) and `StatType::Used`.
+
+`Ok` commits block + items + deferred sound/stat together and swings the main arm once; `Aborted`, `CommitRefused`, `Unavailable` or `InvalidContext` rolls the whole block back with **no lost items and no sound**. `Store` is **never** held across world probes, `host.transaction`, chat sends or `holo.sync_player` (`block_changed` locks `Store` during commit).
+
+### Budgets & pause feedback
+
+| Knob / bound | Value |
+| --- | --- |
+| Per-player default | **OFF** (`interval_override` / `burst_override` default to Options: `2` ticks, `1` block) |
+| Work per pass | ≤ **128** ranked nearby cells (primary layer first, then in front of camera, then nearest; fair rotating window after an unproductive pass), ≤ **24** live probes, ≤ **`burst` (`1..=4`)** single-block transactions |
+| Chat throttling | New pause reason notifies immediately with `[Materials]` / `[Layers]` shortcut where useful; re-notifying the same reason within **100 ticks** is suppressed (including flap-back), then re-notifies once the window elapses; HUD updates freely |
+| Pause reasons | Wrong dimension, dead, Spectator/Adventure/build permission, out of reach, layer(s) done, nothing placeable nearby, missing item, only special/NBT stacks, entity obstructed, cannot survive, no support face, fluid/BER/companion/unresolved skipped, world border, spawn/region protection, mod veto, unloaded chunk, safe busy retry |
+
+## Controls & `/schemkeys`
+
+All 13 quick actions appear in **Options > Controls > Schematic Build Planner** (and as a Key Binds row on the generated mod Config page). Starling saves your choices in `sunrise-mods.txt`; `/schemkeys` lists, rebinds and resets the exact same mappings.
+
+| Action ID | Default key | Equivalent `/schem` / chat action |
+| --- | --- | --- |
+| `open_panel` | `M` | `/schem` unified touch panel |
+| `toggle_holo` | `H` | `/schem holo toggle` (Follow layer → All → Off) |
+| `cycle_tint` | Unbound | `/schem holo tint` (Models → Balanced → Full) |
+| `cycle_frame` | Unbound | `/schem holo frame` (Off → Layer ring → Box) |
+| `toggle_auto` | `N` | `/schem auto` (opt in / stop; respects policy) |
+| `place_once` | `V` | `/schem place once` |
+| `layer_prev` | `Page Down` | `/schem layer prev` |
+| `layer_next` | `Page Up` | `/schem layer next` |
+| `layer_at_feet` | Unbound | `/schem layer here` |
+| `origin_at_feet` | Unbound | `/schem origin here` |
+| `origin_ground` | Unbound | `/schem origin ground` |
+| `rotate_90` | Unbound | `/schem rotate` (+90°) |
+| `toggle_compact_hud` | Unbound | `/schem hud compact` |
+
+- Bindings use `KeyConflictContext::InGame`, so typing in chat or an open screen never triggers them.
+- Client polling (`client_tick_pre` → `ModKeyMappingRef::consume_click`) spaces sends by ≥2 client ticks and backs off calmly when disconnected or talking to a server without the optional channel. On a vanilla-only server, `/schemkeys` still works locally and chat buttons / `/schem` remain unchanged.
+- Each press sends **one closed `ControlAction`** over `.optional()` typed `schem_planner:control` v1 — never a free-form command string. The server enforces `control_allowed` (≥2 server ticks between control packets per player, first press at tick 0 allowed) and runs `commands::run_control` with the same `Prefs` guard, HUD invalidation, save debounce, lock-free holo sync / `wake_auto` / `auto_place::run` ordering as the chat buttons.
 
 ## Live settings (Options > Mods > Schematic Build Planner)
 
 | Setting | Default | Notes |
 | --- | --- | --- |
-| Enable planner | On | Disables commands/HUD and clears shown personal sidebars on the next tick |
-| Restore placement on join | On | Reloads your saved placement when its file exists in the same dimension; warns once if missing/corrupt |
+| Enable planner | On | Stops auto-place, disables commands/HUD and clears shown personal sidebars on the next tick |
+| Restore placement on join | On | Reloads your saved placement when its file exists in the same dimension (auto-place stays **OFF**) |
 | HUD display | Sidebar | `Off`, `Sidebar`, `Action bar`, `Sidebar + action bar` |
 | Material rows in sidebar | 6 (1–9) | Shown when HUD display is `Sidebar`; total lines always stay within vanilla's 15-line limit |
+| Compact phone sidebar | **On** | `Layer Y=…` + `Items: <scope>` + `Shulk left`; `/schem hud compact` overrides per session |
 | Count fluids as buckets | On | Rebuilds cached plans live when toggled |
 | Default layer mode | All layers | Applied to newly loaded schematics without a saved row |
 | Range height | 5 (2–16) | Shown only when Default layer mode is `Layer range` (`show_setting_when_choice`) |
 | Skip empty layers | On | Prev/Next jump between non-empty `Y` layers |
 | Material sort order | Most left to gather | `/schem sort` overrides per session |
 | **Hologram:** Hologram mode | Follow layer | `Follow layer`, `All layers`, `Off`; `/schem holo` overrides per session |
-| **Hologram:** Correctly placed blocks | Faint green | `Faint green` (`0x2011FF11` at 30% overlay) or `Hidden`; `/schem holo placed` overrides |
-| **Hologram:** Placement & layer outlines | On | Box + active-layer plane guides + RGB origin axes (≤ 23 lines); `/schem holo box` overrides |
-| **Hologram:** Ghost model opacity | 45% (12–90%) | Stays above `translucent_moving_block`'s `<0.10` alpha discard floor; `/schem holo alpha` (12–95) overrides |
-| **Hologram:** Verifier face overlay | 30% (0–80%) | Litematica default 30% → `0x4C` mismatch / `0x20` placed alpha; `0` hides face overlays |
+| **Hologram:** Verifier tint mode | **Balanced** | `Models only`, `Balanced`, `Full verifier`; `/schem holo tint` overrides |
+| **Hologram:** Placement guide frame | **Layer ring** | `Off`, `Layer ring` (single floor-`Y` ring + 3 axes), `Full box`; `/schem holo frame` overrides |
+| **Hologram:** Correctly placed blocks | **Hidden** | `Faint green` (only when tint ≠ `Models`) or `Hidden`; `/schem holo placed` overrides |
+| **Hologram:** Ghost model opacity | **60%** (12–90%) | Stays above `translucent_moving_block`'s `<0.10` alpha discard floor; `/schem holo alpha` (12–95) overrides |
+| **Hologram:** Verifier face overlay | **35%** (0–80%) | Wrong/extra use full slider alpha; `Full` missing uses `44/76`, `Faint` placed `32/76`; `0` hides face overlays |
 | **Hologram:** Hologram radius | 96 blocks (16–192) | Distance to `16³` section boxes; `/schem holo radius` (16–256) overrides; `Extra` air probes cap at 64 |
 | **Hologram:** Max ghost copies / frame | 4,096 (256–16,384) | Nearest sections submit first when capped |
 | **Hologram:** Max overlay quads / frame | 4,096 (256–32,768) | Nearest sections submit first when capped |
 | **Hologram:** Max cached sections | 64 (4–256) | Resident `16³` batches; older resident sections re-check round-robin every 40 ticks once ≥ 200 ticks old |
-| **Hologram:** Cull interior full-cube faces | On | Only between two `is_solid_render` non-block-entity ghost cubes; slabs/stairs/glass/leaves keep faces |
-| **Hologram:** Highlight extra blocks | On | Checks non-replaceable blocks where regions explicitly want air |
+| **Hologram:** Cull interior full-cube faces | On | Only between two `is_solid_render` non-block-entity ghost cubes; equal-status tint faces are always culled |
+| **Hologram:** Highlight extra blocks | On | Checks non-replaceable blocks where regions explicitly want air (not drawn in `Models` tint) |
 | **Hologram:** Five verifier colors | `#33B3E6` · `#FF3333` · `#FF9010` · `#FF4CE6` · `#11FF11` | Live RGB pickers for missing / wrong block / wrong state / extra / placed |
+| **Auto-place:** Allow Survival auto-place | On (per-player **OFF**) | Master switch for `/schem auto` and `/schem place once`; never enables a player's placer by itself |
+| **Auto-place:** Interval | 2 ticks (1–20) | Server ticks between passes; `/schem auto interval` overrides per session |
+| **Auto-place:** Max blocks per pass | 1 (1–4) | Each block commits in its own independent transaction; `/schem auto burst` overrides |
+| **Auto-place:** Reach | 4.5 blocks (2.0–5.0) | Checked against both target and clicked support AABBs plus target-centre cap |
+| **Auto-place:** Block sounds | On | Deferred inside the transaction so aborted placements never play a sound |
 
 ## Performance & safety budgets
 
@@ -139,11 +233,14 @@ Loading a schematic (`/schem load …` or join restore) immediately sends a type
 | --- | --- |
 | File I/O in ticks | **None.** Reads happen only on `list` / `load` / join restore; state writes are debounced (40 ticks after edits) or immediate on load/unload/logout/stopping, via `.tmp` + rename |
 | Directory / state / export limits | Non-recursive, regular files only (no symlinks), ≤ 2,000 listed files; ≤ 16 MiB input / 64 MiB inflated; state ≤ 1 MiB / 4,096 rows |
-| Plan rebuilds | Only on load, origin/rotation/mirror change, or fluid-setting change (`Placement::revision`-keyed); each distinct palette state maps once |
+| Plan & cost rebuilds | Only on load, origin/rotation/mirror change, or fluid-setting change (`Placement::revision`-keyed); each distinct palette state maps once into `targets` + `place_costs` |
 | Layer world reads | One pass over non-air schematic cells at the tracked `Y`, capped at **8,192** `level.block_state` reads; larger layers switch to incremental live-delta mode instead of blocking a tick |
 | Block changes | AABB + dimension check first, then O(1) bucket update from `event.old` / `event.new` with **zero** world reads |
 | HUD network sends | At most every 10 ticks per player, skipped when unchanged (action bar keepalive 40 ticks; sidebar keepalive 100 ticks); carried items re-read at most every 20 ticks while HUD is visible |
-| Unloaded chunks / other dimension | `block_state` returning `None` counts as `Unknown`, never loads chunks; HUD shows the placement's dimension when you are elsewhere |
+| Client hologram extraction / render | ≤ **4 sections / 4,096 world reads / 512 detailed checks** per client tick (first dirty section up to 8,192 / 4,096); ≤ 150,000 indexed cells; **zero** world/file/registry reads in `submit`; `Store` dropped before every `ToClient::send` |
+| Auto-place pass | Scheduled lock-free in `server_tick`; ≤ 128 candidate cells, ≤ 24 world probes, ≤ `1..=4` single-block transactions every `1..=20` ticks; `Store` dropped before probes, transactions and chat |
+| Control packets | Closed enum only; client send spacing ≥ 2 ticks; server `CONTROL_MIN_INTERVAL = 2` ticks per player |
+| Unloaded chunks / other dimension | `block_state` returning `None` counts as `Unknown` / `Unloaded`, never loads chunks; HUD shows the placement's dimension when you are elsewhere |
 
 ## Troubleshooting
 
@@ -151,21 +248,27 @@ Loading a schematic (`/schem load …` or join restore) immediately sends a type
 - **`Unresolved block states: …`:** the schematic uses blocks from a mod not installed on your Starling instance, or a block ID that changed across versions. Install the content mod or substitute those blocks manually; `/schem materials` lists the top unresolved states.
 - **Older `DataVersion` / property mismatch:** exact `BlockState` handle matching is used first; if an old property string no longer parses on `26.3`, matching falls back to the resolved block so renamed properties do not stall progress.
 - **Large layer shows `Large layer: live delta`:** the layer has more than 8,192 non-air cells; the mod refuses to stall the server tick and counts newly placed blocks incrementally from block changes.
-- **Hologram not visible:** run `/schem holo` and check mode is not `Off`, you are in the placement's dimension, and you are within `Radius` blocks of the schematic. On a remote server run `/schemholo`: `Channel: no` means the client or server rejected the optional channel; a `Client load issue` line names the client folder or file mismatch.
-- **Ghost too faint / overlays too strong:** lower `Verifier face overlay` (e.g. `15–20%`) while keeping `Ghost model opacity` around `45–60%`, or set `Correctly placed blocks` to `Hidden` so finished blocks disappear from the overlay.
-- **Low FPS on a huge schematic:** switch `/schem holo layer` (or `Single` layer mode), reduce `Hologram radius` to `48–64`, `Max ghost copies` to `1,024–2,048` and `Max cached sections` to `16–32`; `/schemholo` shows whether the per-frame cap was hit.
+- **Hologram not visible:** open `/schem` and check `[Holo: …]` is not `Off`, you are in the placement's dimension, and you are within `Radius` blocks of the schematic. On a remote server run `/schemholo`: `Channel: no` means the client or server rejected the optional channel; a `Client load issue` line names the client folder or file mismatch.
+- **Too much blue / want pure block colours:** v0.3.1 defaults to `[Tint: Balanced]` (no cyan missing wash) and `[Placed: Hidden]`. Tap `[Tint: …]` once for `Full` (classic cyan missing shells) or again for `Models` (no face tint at all), and `[Frame: …]` cycles `Layer ring` → `Full box` → `Off`.
+- **Auto-place paused:** read the reason in `/schem auto status` or the `Auto` HUD row: `out of reach` → move closer / `[At feet]`; `missing in inventory` / `only renamed / NBT …` → bring plain unrenamed stacks into hotbar/offhand/main; `needs support` / `no adjacent block face` / `entity obstructs` → place the supporting block or step aside; `outside world border` / `protected` / `vetoed` → move inside bounds or ask the region owner (vetoes roll back with zero item loss). Moving/rotating/mirroring the schematic intentionally stops auto-place; re-enable with `/schem auto on` after aligning.
+- **Key does not fire:** run `/schemkeys list` (`Unbound` means no key assigned), close any open screen, and check for a conflicting binding in **Options > Controls > Schematic Build Planner**. Server actions are rate-limited to one per 2 ticks.
+- **Low FPS on a huge schematic:** switch `/schem holo layer` (or `Single` layer mode), `[Tint: Models]` or `Balanced`, `[Frame: Layer ring]`, reduce `Hologram radius` to `48–64`, `Max ghost copies` to `1,024–2,048` and `Max cached sections` to `16–32`; `/schemholo` shows whether the per-frame cap was hit.
 - **Personal sidebar missing:** another world scoreboard packet can reclaim the ordinary sidebar slot; run `/schem hud` or `/schem` to re-send your personal sidebar.
+- **Compile v2 error after upgrading:** tap **Close** (not **Restart now**), re-import the latest `schem_planner.smod`, tap **Compile**, and restart Starling Preview after a successful build.
 
 ## Architecture & development
 
-`rust/schem-core` is the single source of truth. Starling's native builder refuses path dependencies that escape the `.smod`, so [`tools/sync_schem_core.py`](../../tools/sync_schem_core.py) copies the core sources, `LICENSE` and `NOTICE` into `src/schem_core/` and generates a concrete, `[workspace]`-free, **dependency-free** `src/schem_core/Cargo.toml` (`default = []`, `flate2-backend = []`).
+`rust/schem-core` is the single source of truth (`0.2.0`, unchanged in v0.3.1). Starling's native builder refuses path dependencies that escape the `.smod`, so [`tools/sync_schem_core.py`](../../tools/sync_schem_core.py) copies the core sources, `LICENSE` and `NOTICE` into `src/schem_core/` and generates a concrete, `[workspace]`-free, **dependency-free** `src/schem_core/Cargo.toml` (`default = []`, `flate2-backend = []`).
 
 - Desktop `schem-core` defaults to `flate2-backend` (`flate2` with `rust_backend`); the `.smod` build disables default features and decodes RFC 1950 / 1951 / 1952 through `schem_core::inflate` (safe Rust, `#![forbid(unsafe_code)]`).
 - `schem_core::plan` owns game-independent placement plans, stack/shulker math, gather summaries, `schem.plan.v1` exporters and bounded TSV state encoding.
-- `src/session.rs` bridges live `mod_api` registries, inventory reads, layer progress, personal HUD and non-draining `HoloSync` snapshots (`commit_holo_sent` clears edit queues only when `refresh` still matches).
-- `src/holo_core.rs` is game-independent: layer/display modes, verifier fact classification, exact Litematica alpha math, `SectionPlan` region-order indexing, `TickBudget` / `DrawBudget`, shell faces, guide edges, FNV-1a and the validated `Wire` `HoloSync` schema.
-- `src/holo.rs` owns `HoloHub` (frozen `ToClient<HoloSync>` token + `Arc<Mutex<ClientHolo>>`), main-thread client file/palette/section extraction and budgeted render submission, plus `/schemholo` diagnostics.
-- `src/commands.rs` owns `/schem` and `/schem holo`; `src/text.rs` centralizes EN/AR `Text` builders with English fallbacks across **215** paired `en_us` / `ar_sa` keys.
+- `src/session.rs` bridges live `mod_api` registries, per-palette `targets` + `place_costs`, inventory reads, layer progress, scope-explicit compact/full HUD (`update_hud`, ≤ 15 lines) and non-draining `HoloSync` v2 snapshots (`commit_holo_sent` clears edit queues only when `refresh` still matches).
+- `src/holo_core.rs` is game-independent: layer/display/`TintMode`/`FrameMode` parsing, verifier fact classification, `draws_status_overlay` / `status_overlay_argb` / `tint_shell_faces`, `SectionPlan` region-order indexing, `TickBudget` / `DrawBudget`, single-floor `layer_edges`, FNV-1a and the validated `Wire` `HoloSync` v2 schema.
+- `src/holo.rs` owns `HoloHub` (frozen `ToClient<HoloSync>` token + `Arc<Mutex<ClientHolo>>`), two-pass client section extraction (`vis_by_pos` status culling), budgeted render submission, `guide_lines` by `FrameMode`, `/schemholo` diagnostics and the hologram tab of `info_summary`.
+- `src/auto_core.rs` is host-free auto-place & ground policy: `PlaceCost`, `PlacePause`, non-persisted `AutoState` (anti-flap 100-tick notice throttle), AABB + centre-cap reach, border test, deterministic `CellRank`, hotbar→offhand→main pristine `plan_consumption`, `face_from_offset`, fair `rotating_window`, and `pick_ground_y` / `ground_origin_y` in `i64`.
+- `src/auto_place.rs` is the **only** world/inventory writer: lock-free `run` (`build_snapshot` under `Store` → `execute` probes unlocked → post-commit `AutoState`/HUD update), bottom-up `active_layers`, companion-cell guards, `pristine` stack filter, `#[non_exhaustive]`-safe `map_refusal`, and one scoped `commit_one` `host.transaction` per block.
+- `src/controls.rs` owns `ControlsHub`: 13 `KeyRegistration`s, client `consume_click` polling with backoff, `.optional()` typed `schem_planner:control` v1 (`ControlAction`), and `/schemkeys list | bind | reset`.
+- `src/commands.rs` owns `/schem` handlers, feet/`~±N` layer resolution, `ground_surface_y` / `apply_ground_origin`, `unified_panel_lines`, auto/place-once commands, and rate-limited `run_control`; `src/text.rs` centralizes EN/AR `Text` builders with English fallbacks across **339** paired `en_us` / `ar_sa` keys.
 
 ```bash
 # After editing rust/schem-core (never edit mods/schem_planner/src/schem_core directly):
@@ -187,4 +290,4 @@ python3 tools/native_sdk_check.py run --mod schem_planner
 
 See [Engine notes](../../docs/ENGINE_NOTES.md#how-compile-v2-stages-a-native-mod), [Schematic toolkit documentation](../../docs/SCHEMATICS.md) and [Adding a mod](../../docs/ADD_MOD.md).
 
-**Stage 4 attribution:** `src/holo.rs` and `src/holo_core.rs` are original Starling `mod_api` code (MIT). They match Litematica's documented five verifier colors, alpha conventions and property semantics via `schem_core::verify` without copying any Litematica Fabric renderer code, mixins or assets; Litematica is an official mod by **masa (maruohon)** and **Sakura-Ryoko** (see [NOTICE](NOTICE)).
+**Attribution:** `src/holo.rs`, `src/holo_core.rs`, `src/auto_core.rs`, `src/auto_place.rs` and `src/controls.rs` are original Starling `mod_api` code (MIT). Verifier colours, alpha conventions and property semantics match Litematica's documented behavior via `schem_core::verify` without copying any Litematica Fabric renderer/printer code, mixins or assets; Litematica is an official mod by **masa (maruohon)** and **Sakura-Ryoko**, with printer design credit to **aleksilassila** (see [NOTICE](NOTICE)).

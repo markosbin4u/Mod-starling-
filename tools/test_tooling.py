@@ -430,7 +430,16 @@ class SchemPlannerGateTests(unittest.TestCase):
         }
         self.assertEqual(
             choice_sizes,
-            {"hud_mode": 4, "layer_scope": 5, "material_sort": 3, "holo_mode": 3, "holo_placed": 2},
+            {
+                "hud_mode": 4,
+                "layer_scope": 5,
+                "material_sort": 3,
+                "holo_mode": 3,
+                "holo_placed": 2,
+                # v0.3.1: replaces the boolean `holo_box` toggle with 3-way tint + frame choices.
+                "holo_tint": 3,
+                "holo_frame": 3,
+            },
         )
         order = [m.group(1) for m in re.finditer(r'remember\(\s*&s\.([a-z0-9_]+)\s*,', lib)]
         conditions = re.findall(
@@ -961,8 +970,29 @@ class NativeSdkCheckTests(unittest.TestCase):
                 rf"(?:v`{re.escape(version)}`|`v{re.escape(version)}`)",
                 f"{mod.mod_id}/README.md version badge is stale",
             )
-        self.assertIn("v`0.3.0`", (ROOT / "mods" / "schem_planner" / "README.md").read_text(encoding="utf-8"))
-        self.assertIn("الإصدار `0.3.0`", (ROOT / "mods" / "schem_planner" / "README_AR.md").read_text(encoding="utf-8"))
+        en_guide = (ROOT / "mods" / "schem_planner" / "README.md").read_text(encoding="utf-8")
+        ar_guide = (ROOT / "mods" / "schem_planner" / "README_AR.md").read_text(encoding="utf-8")
+        self.assertIn("v`0.3.1`", en_guide)
+        self.assertIn("الإصدار `0.3.1`", ar_guide)
+        # v0.3.1 player-facing contract: opt-in default-OFF Survival-fair placer, Controls parity,
+        # Balanced tint, single-layer floor ring, feet/ground alignment, and 339 paired EN/AR keys.
+        for needle in (
+            "/schem auto on",
+            "/schem place once",
+            "/schemkeys",
+            "Balanced",
+            "OFF",
+            "339",
+            "/schem origin ground",
+        ):
+            self.assertIn(needle, en_guide, f"schem_planner/README.md missing v0.3.1 contract: {needle}")
+        for needle in ("/schem auto on", "/schem place once", "/schemkeys", "متوازن", "339", "/schem origin ground"):
+            self.assertIn(needle, ar_guide, f"schem_planner/README_AR.md missing v0.3.1 contract: {needle}")
+        manifest = (ROOT / "mods" / "schem_planner" / "sunrise-mod.toml").read_text(encoding="utf-8")
+        catalog_meta = (ROOT / "mods" / "schem_planner" / "mod.json").read_text(encoding="utf-8")
+        for text in (manifest, catalog_meta, en_guide, ar_guide):
+            self.assertNotIn("No automated block placement in public", text)
+            self.assertNotIn("لا يشمل وضعاً تلقائياً للبلوكات", text)
 
 
 if __name__ == "__main__":

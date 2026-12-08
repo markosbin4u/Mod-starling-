@@ -85,7 +85,7 @@ impl HoloMode {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
 pub enum PlacedStyle {
-    /// Litematica's faint green tint (`0x2011FF11` at the default overlay opacity).
+    /// Litematica's faint green tint (`0x2011FF11` at a 30% overlay opacity reference).
     #[default]
     Faint = 0,
     /// Leave correctly placed blocks untouched.
@@ -95,6 +95,54 @@ pub enum PlacedStyle {
 impl PlacedStyle {
     pub fn from_u32(v: u32) -> Self {
         if v == 1 { Self::Hidden } else { Self::Faint }
+    }
+}
+
+/// How strongly verifier colours sit on top of true block-state ghost models.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum TintMode {
+    /// True-colour translucent block models only: zero verifier face quads.
+    Models = 0,
+    /// Clear true-colour models; missing blocks are shown by the ghost model itself (no cyan
+    /// wash), while wrong block / wrong state / extra keep their distinct verifier shells.
+    #[default]
+    Balanced = 1,
+    /// Full five-colour Litematica verifier shell, including cyan missing faces.
+    Full = 2,
+}
+
+impl TintMode {
+    pub fn from_u32(v: u32) -> Self {
+        match v {
+            0 => Self::Models,
+            2 => Self::Full,
+            _ => Self::Balanced,
+        }
+    }
+}
+
+/// Which placement guide lines are drawn in the world.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum FrameMode {
+    /// No box, layer ring or origin axes.
+    Off = 0,
+    /// One horizontal ring on the active layer's block floor (no floating `y + 1` ring) plus
+    /// short RGB origin axes. This is the phone-friendly default.
+    #[default]
+    Layer = 1,
+    /// Full 12-edge placement box in addition to the active-layer ring and origin axes.
+    Box = 2,
+}
+
+impl FrameMode {
+    pub fn from_u32(v: u32) -> Self {
+        match v {
+            0 => Self::Off,
+            2 => Self::Box,
+            _ => Self::Layer,
+        }
     }
 }
 
@@ -212,6 +260,47 @@ pub fn placed_argb(rgb: u32, overlay_pct: u32) -> u32 {
     let base = overlay_pct.min(100) * 255 / 100;
     let a = (base * 32 / 76).clamp(10, 64);
     (a << 24) | (rgb & 0x00FF_FFFF)
+}
+
+/// Litematica / `schem_core::verify::Status::Missing` uses `0x2C` cyan against `0x4C` mismatch
+/// alpha (`44 / 76`), so even `Full` verifier mode keeps missing shells lighter than real errors.
+pub fn missing_argb(rgb: u32, overlay_pct: u32) -> u32 {
+    let base = overlay_pct.min(100) * 255 / 100;
+    let a = (base * 44 / 76).clamp(10, 88);
+    (a << 24) | (rgb & 0x00FF_FFFF)
+}
+
+/// Whether `vis` emits verifier face quads under `tint` / `placed` (before opacity / loaded gates).
+/// `Balanced` deliberately leaves `Missing` to the true-colour ghost model so large unbuilt walls
+/// stay readable instead of turning into a solid cyan volume.
+pub fn draws_status_overlay(tint: TintMode, placed: PlacedStyle, vis: CellVis) -> bool {
+    match vis {
+        CellVis::Missing => tint == TintMode::Full,
+        CellVis::WrongBlock | CellVis::WrongState | CellVis::Extra => tint != TintMode::Models,
+        CellVis::Correct => tint != TintMode::Models && placed == PlacedStyle::Faint,
+    }
+}
+
+/// Verifier ARGB for one classified cell, or `None` when that status draws no face shell.
+pub fn status_overlay_argb(
+    tint: TintMode,
+    placed: PlacedStyle,
+    vis: CellVis,
+    loaded: bool,
+    colors: HoloColors,
+    overlay_pct: u32,
+) -> Option<u32> {
+    if overlay_pct == 0 || !draws_status_overlay(tint, placed, vis) {
+        return None;
+    }
+    let rgb = colors.rgb_for(vis);
+    match vis {
+        CellVis::Correct => loaded.then(|| placed_argb(rgb, overlay_pct)),
+        CellVis::Missing => Some(missing_argb(rgb, overlay_pct)),
+        CellVis::Extra | CellVis::WrongBlock | CellVis::WrongState => {
+            Some(with_alpha(rgb, overlay_pct))
+        }
+    }
 }
 
 pub fn section_key(pos: [i32; 3]) -> [i32; 3] {
@@ -348,32 +437,28 @@ fn rect_ring(x0: f64, y: f64, z0: f64, x1: f64, z1: f64) -> [([f64; 3], [f64; 3]
     ]
 }
 
-/// Horizontal guide rings for non-`All` layer modes, clamped to the placement's vertical extent.
+/// Horizontal guide rings on block-floor `Y` planes (`[lo[1], hi[1]]`, never `hi[1] + 1`).
+/// `Single(y)` emits exactly one ring at `y` so the guide sits on the layer you build on instead
+/// of drawing a second ring that looks like a floating extra layer.
 pub fn layer_edges(lo: [i32; 3], hi: [i32; 3], mode: LayerMode) -> Vec<([f64; 3], [f64; 3])> {
     let x0 = f64::from(lo[0]);
     let z0 = f64::from(lo[2]);
     let x1 = f64::from(hi[0]) + 1.0;
     let z1 = f64::from(hi[2]) + 1.0;
     let y_min = i64::from(lo[1]);
-    let y_max = i64::from(hi[1]) + 1;
+    let y_max = i64::from(hi[1]);
     let plane = |y: i64| (y_min..=y_max).contains(&y).then(|| rect_ring(x0, y as f64, z0, x1, z1));
     match mode {
         LayerMode::All => Vec::new(),
-        LayerMode::Single(y) => [plane(i64::from(y)), plane(i64::from(y) + 1)]
-            .into_iter()
-            .flatten()
-            .flatten()
-            .collect(),
-        LayerMode::Above(y) => plane(i64::from(y)).into_iter().flatten().collect(),
-        LayerMode::Below(y) => plane(i64::from(y) + 1).into_iter().flatten().collect(),
-        LayerMode::Range(a, b) => [
-            plane(i64::from(a.min(b))),
-            plane(i64::from(a.max(b)) + 1),
-        ]
-        .into_iter()
-        .flatten()
-        .flatten()
-        .collect(),
+        LayerMode::Single(y) | LayerMode::Above(y) | LayerMode::Below(y) => {
+            plane(i64::from(y)).into_iter().flatten().collect()
+        }
+        LayerMode::Range(a, b) => {
+            let low = i64::from(a.min(b));
+            let high = i64::from(a.max(b));
+            let second = (high != low).then_some(high).and_then(plane);
+            [plane(low), second].into_iter().flatten().flatten().collect()
+        }
     }
 }
 
@@ -642,11 +727,18 @@ pub fn cull_pair(self_opaque: bool, neighbor_opaque: bool, cull_inner: bool) -> 
     cull_inner && self_opaque && neighbor_opaque
 }
 
-/// Draw verifier quads on the boundary of each same-wanted group: interior faces between two
-/// adjacent cells wanting the exact same palette slot are skipped (top/bottom stay visible in
-/// Single-layer mode because out-of-layer neighbours pass `in_layer = false`).
-pub fn shell_faces(same_slot: [Option<u32>; 6], own_slot: u32) -> [bool; 6] {
-    same_slot.map(|n| n != Some(own_slot))
+/// Status-aware shell culling: two adjacent cells with the *same verifier status* share an
+/// interior tint colour even when they use different blocks (e.g. stone beside deepslate), so
+/// skipping that shared face removes double-sided translucent accumulation without extra reads.
+pub fn tint_shell_faces(
+    neighbor_vis: [Option<CellVis>; 6],
+    own: CellVis,
+    draw: bool,
+) -> [bool; 6] {
+    if !draw {
+        return [false; 6];
+    }
+    neighbor_vis.map(|n| n != Some(own))
 }
 
 pub fn parse_holo_mode_arg(raw: &str) -> Option<Option<HoloMode>> {
@@ -664,6 +756,42 @@ pub fn next_holo_mode(mode: HoloMode) -> HoloMode {
         HoloMode::Layer => HoloMode::All,
         HoloMode::All => HoloMode::Off,
         HoloMode::Off => HoloMode::Layer,
+    }
+}
+
+pub fn parse_tint_arg(raw: &str) -> Option<Option<TintMode>> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "models" | "model" | "ghost" | "ghosts" | "clear" | "0" => Some(Some(TintMode::Models)),
+        "balanced" | "balance" | "subtle" | "1" => Some(Some(TintMode::Balanced)),
+        "full" | "verifier" | "all" | "2" => Some(Some(TintMode::Full)),
+        "default" | "auto" | "reset" => Some(None),
+        _ => None,
+    }
+}
+
+pub fn next_tint_mode(mode: TintMode) -> TintMode {
+    match mode {
+        TintMode::Models => TintMode::Balanced,
+        TintMode::Balanced => TintMode::Full,
+        TintMode::Full => TintMode::Models,
+    }
+}
+
+pub fn parse_frame_arg(raw: &str) -> Option<Option<FrameMode>> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "off" | "none" | "hide" | "false" | "0" => Some(Some(FrameMode::Off)),
+        "layer" | "ring" | "current" | "1" => Some(Some(FrameMode::Layer)),
+        "box" | "all" | "full" | "on" | "true" | "2" => Some(Some(FrameMode::Box)),
+        "default" | "auto" | "reset" => Some(None),
+        _ => None,
+    }
+}
+
+pub fn next_frame_mode(mode: FrameMode) -> FrameMode {
+    match mode {
+        FrameMode::Off => FrameMode::Layer,
+        FrameMode::Layer => FrameMode::Box,
+        FrameMode::Box => FrameMode::Off,
     }
 }
 
@@ -709,7 +837,12 @@ pub struct HoloSync {
     pub layer_b: i32,
     pub holo_mode: u8,
     pub placed_mode: u8,
-    pub show_box: bool,
+    /// [`TintMode`] discriminant resolved on the server (`0` models, `1` balanced, `2` full).
+    pub tint_mode: u8,
+    /// [`FrameMode`] discriminant resolved on the server (`0` off, `1` layer ring, `2` full box).
+    pub frame_mode: u8,
+    /// Current build/tracked layer `Y`, used for the single ring when `layer_kind` is `All`.
+    pub focus_y: i32,
     /// `0` follows the Options slider; `12..=95` is a per-session ghost opacity percentage.
     pub alpha_override: u8,
     /// `0` follows the Options slider; `16..=256` is a per-session horizontal/spherical radius.
@@ -737,7 +870,9 @@ impl HoloSync {
             layer_b: 0,
             holo_mode: HoloMode::Off as u8,
             placed_mode: PlacedStyle::Hidden as u8,
-            show_box: false,
+            tint_mode: TintMode::Balanced as u8,
+            frame_mode: FrameMode::Off as u8,
+            focus_y: 0,
             alpha_override: 0,
             radius_override: 0,
             refresh,
@@ -758,6 +893,8 @@ impl HoloSync {
             || self.layer_kind > 4
             || self.holo_mode > 2
             || self.placed_mode > 1
+            || self.tint_mode > 2
+            || self.frame_mode > 2
             || (self.alpha_override != 0 && !(12..=95).contains(&self.alpha_override))
             || (self.radius_override != 0 && !(16..=256).contains(&self.radius_override))
             || self.dirty.len() > MAX_DIRTY_POSITIONS
@@ -802,6 +939,27 @@ impl HoloSync {
         PlacedStyle::from_u32(u32::from(self.placed_mode))
     }
 
+    pub fn tint(&self) -> TintMode {
+        TintMode::from_u32(u32::from(self.tint_mode))
+    }
+
+    pub fn frame(&self) -> FrameMode {
+        if self.active {
+            FrameMode::from_u32(u32::from(self.frame_mode))
+        } else {
+            FrameMode::Off
+        }
+    }
+
+    /// Layer used by the single guide ring: in `All` mode this follows `focus_y` so the player
+    /// still gets one current-layer ring without enabling the full multi-storey box.
+    pub fn guide_layer(&self) -> LayerMode {
+        match self.layer() {
+            LayerMode::All => LayerMode::Single(self.focus_y),
+            other => other,
+        }
+    }
+
     pub fn transform(&self) -> (Rotation, Mirror) {
         let mirror = match self.mirror {
             1 => Mirror::LeftRight,
@@ -825,9 +983,10 @@ mod tests {
         assert_eq!(c.rgb_for(CellVis::WrongState), 0xFF9010);
         assert_eq!(c.rgb_for(CellVis::Extra), 0xFF4CE6);
         assert_eq!(c.rgb_for(CellVis::Correct), 0x11FF11);
-        // Default 30% overlay reproduces Litematica's mismatch & correct ARGB values exactly.
+        // 30% reference overlay reproduces Litematica's mismatch & correct ARGB values exactly.
         assert_eq!(with_alpha(c.wrong_block, 30), VerifyStatus::WrongBlock.overlay_argb());
         assert_eq!(with_alpha(c.extra, 30), VerifyStatus::Extra.overlay_argb());
+        assert_eq!(missing_argb(c.missing, 30), VerifyStatus::Missing.overlay_argb());
         assert_eq!(placed_argb(c.placed, 30), VerifyStatus::Correct.overlay_argb());
         assert_eq!(placed_argb(c.placed, 0) >> 24, 10);
         assert_eq!(placed_argb(c.placed, 100) >> 24, 64);
@@ -920,13 +1079,24 @@ mod tests {
         assert_eq!(edges.len(), 12);
         assert!(edges.iter().any(|&(a, b)| a == [10.0, 66.0, -2.0] && b == [13.0, 66.0, -2.0]));
         assert!(layer_edges([10, 64, -2], [12, 65, 0], LayerMode::All).is_empty());
-        assert_eq!(layer_edges([10, 64, -2], [12, 70, 0], LayerMode::Single(65)).len(), 8);
+        let single = layer_edges([10, 64, -2], [12, 70, 0], LayerMode::Single(65));
+        assert_eq!(single.len(), 4, "one ring only: no floating y+1 ring");
+        assert!(single.iter().all(|&(a, b)| a[1] == 65.0 && b[1] == 65.0));
+        let top = layer_edges([10, 64, -2], [12, 70, 0], LayerMode::Single(70));
+        assert_eq!(top.len(), 4);
+        assert!(top.iter().all(|&(a, b)| a[1] == 70.0 && b[1] == 70.0));
+        assert!(layer_edges([10, 64, -2], [12, 70, 0], LayerMode::Single(71)).is_empty());
+        let range = layer_edges([10, 64, -2], [12, 70, 0], LayerMode::Range(68, 65));
+        assert_eq!(range.len(), 8);
+        assert!(range.iter().all(|&(a, b)| a[1] == b[1] && (a[1] == 65.0 || a[1] == 68.0)));
         assert_eq!(
-            layer_edges([10, 64, -2], [12, 70, 0], LayerMode::Range(68, 65)).len(),
-            8
+            layer_edges([10, 64, -2], [12, 70, 0], LayerMode::Range(66, 66)).len(),
+            4
         );
         assert_eq!(layer_edges([10, 64, -2], [12, 70, 0], LayerMode::Above(99)).len(), 0);
-        assert_eq!(layer_edges([10, 64, -2], [12, 70, 0], LayerMode::Below(65)).len(), 4);
+        let below = layer_edges([10, 64, -2], [12, 70, 0], LayerMode::Below(65));
+        assert_eq!(below.len(), 4);
+        assert!(below.iter().all(|&(a, b)| a[1] == 65.0 && b[1] == 65.0));
         let axes = origin_axes([0, 64, 0]);
         assert_eq!(axes[0].0, [0.5, 64.5, 0.5]);
         assert_eq!(axes[1].1, [0.5, 66.25, 0.5]);
@@ -1048,7 +1218,9 @@ mod tests {
             layer_b: 64,
             holo_mode: 0,
             placed_mode: 0,
-            show_box: true,
+            tint_mode: 1,
+            frame_mode: 2,
+            focus_y: 64,
             alpha_override: 0,
             radius_override: 0,
             refresh: 3,
@@ -1073,7 +1245,9 @@ mod tests {
         display.layer_b = 68;
         display.holo_mode = 1;
         display.placed_mode = 1;
-        display.show_box = false;
+        display.frame_mode = 1;
+        display.tint_mode = 2;
+        display.focus_y = 66;
         display.refresh = 4;
         display.alpha_override = 60;
         display.radius_override = 128;
@@ -1132,14 +1306,111 @@ mod tests {
         assert!(!cull_pair(true, false, true), "glass/leaves/slab neighbour");
         assert!(!cull_pair(false, true, true), "slab/stair self");
         assert!(!cull_pair(true, true, false), "user disabled inner culling");
-        let slot = 4;
-        // All six neighbours want the same slot and are in the active layer: no shell quads.
-        assert_eq!(shell_faces([Some(slot); 6], slot), [false; 6]);
-        // Above is outside Single-layer (`None`), below wants another slot: both faces drawn.
-        let mut n = [Some(slot); 6];
-        n[0] = Some(9);
-        n[1] = None;
-        assert_eq!(shell_faces(n, slot), [true, true, false, false, false, false]);
+        // Different palette slots with the same status still share one interior tint boundary.
+        assert_eq!(
+            tint_shell_faces([Some(CellVis::Missing); 6], CellVis::Missing, true),
+            [false; 6]
+        );
+        let mut mixed = [Some(CellVis::Missing); 6];
+        mixed[0] = Some(CellVis::WrongBlock); // different status below: bottom face drawn
+        mixed[1] = None; // outside active layer above: top face drawn
+        assert_eq!(
+            tint_shell_faces(mixed, CellVis::Missing, true),
+            [true, true, false, false, false, false]
+        );
+        assert_eq!(
+            tint_shell_faces(mixed, CellVis::Missing, false),
+            [false; 6]
+        );
+    }
+
+    #[test]
+    fn tint_modes_separate_clear_models_from_verifier_shells() {
+        let c = HoloColors::default();
+        for vis in [
+            CellVis::Missing,
+            CellVis::WrongBlock,
+            CellVis::WrongState,
+            CellVis::Extra,
+            CellVis::Correct,
+        ] {
+            assert_eq!(
+                status_overlay_argb(TintMode::Models, PlacedStyle::Faint, vis, true, c, 35),
+                None
+            );
+        }
+        // Balanced: no cyan wash on missing ghosts, but every actionable mismatch stays distinct.
+        assert_eq!(
+            status_overlay_argb(TintMode::Balanced, PlacedStyle::Faint, CellVis::Missing, true, c, 35),
+            None
+        );
+        let wrong = status_overlay_argb(TintMode::Balanced, PlacedStyle::Hidden, CellVis::WrongBlock, true, c, 35);
+        let state = status_overlay_argb(TintMode::Balanced, PlacedStyle::Hidden, CellVis::WrongState, true, c, 35);
+        let extra = status_overlay_argb(TintMode::Balanced, PlacedStyle::Hidden, CellVis::Extra, true, c, 35);
+        assert!(wrong.is_some() && state.is_some() && extra.is_some());
+        assert_ne!(wrong, state);
+        assert_ne!(wrong, extra);
+        assert_ne!(state, extra);
+        assert_eq!(
+            status_overlay_argb(TintMode::Balanced, PlacedStyle::Hidden, CellVis::Correct, true, c, 35),
+            None
+        );
+        let placed = status_overlay_argb(TintMode::Balanced, PlacedStyle::Faint, CellVis::Correct, true, c, 30)
+            .expect("faint placed shell");
+        assert_eq!(placed, VerifyStatus::Correct.overlay_argb());
+        assert_ne!(Some(placed), wrong);
+        assert_eq!(
+            status_overlay_argb(TintMode::Balanced, PlacedStyle::Faint, CellVis::Correct, false, c, 30),
+            None,
+            "unloaded chunks never tint as placed"
+        );
+        // Full restores Litematica's five-colour shell including missing cyan.
+        assert_eq!(
+            status_overlay_argb(TintMode::Full, PlacedStyle::Hidden, CellVis::Missing, false, c, 30),
+            Some(VerifyStatus::Missing.overlay_argb())
+        );
+        assert_eq!(
+            status_overlay_argb(TintMode::Full, PlacedStyle::Faint, CellVis::WrongBlock, true, c, 0),
+            None
+        );
+    }
+
+    #[test]
+    fn tint_and_frame_parsers_cycles_and_sync_bounds_are_total() {
+        assert_eq!(parse_tint_arg("models"), Some(Some(TintMode::Models)));
+        assert_eq!(parse_tint_arg("Balanced"), Some(Some(TintMode::Balanced)));
+        assert_eq!(parse_tint_arg("verifier"), Some(Some(TintMode::Full)));
+        assert_eq!(parse_tint_arg("reset"), Some(None));
+        assert_eq!(parse_tint_arg("blue"), None);
+        assert_eq!(next_tint_mode(TintMode::Models), TintMode::Balanced);
+        assert_eq!(next_tint_mode(TintMode::Balanced), TintMode::Full);
+        assert_eq!(next_tint_mode(TintMode::Full), TintMode::Models);
+        assert_eq!(TintMode::from_u32(99), TintMode::Balanced);
+
+        assert_eq!(parse_frame_arg("off"), Some(Some(FrameMode::Off)));
+        assert_eq!(parse_frame_arg("layer"), Some(Some(FrameMode::Layer)));
+        assert_eq!(parse_frame_arg("on"), Some(Some(FrameMode::Box)));
+        assert_eq!(parse_frame_arg("default"), Some(None));
+        assert_eq!(parse_frame_arg("tall"), None);
+        assert_eq!(next_frame_mode(FrameMode::Off), FrameMode::Layer);
+        assert_eq!(next_frame_mode(FrameMode::Layer), FrameMode::Box);
+        assert_eq!(next_frame_mode(FrameMode::Box), FrameMode::Off);
+
+        let mut msg = HoloSync::cleared("minecraft:overworld".into(), 1);
+        msg.active = true;
+        msg.file_name = "ok.litematic".into();
+        msg.layer_kind = 0;
+        msg.focus_y = -60;
+        assert_eq!(msg.guide_layer(), LayerMode::Single(-60));
+        msg.tint_mode = 3;
+        assert!(!msg.valid());
+        msg.tint_mode = 2;
+        msg.frame_mode = 3;
+        assert!(!msg.valid());
+        msg.frame_mode = 1;
+        assert!(msg.valid());
+        assert_eq!(msg.frame(), FrameMode::Layer);
+        assert_eq!(HoloSync::cleared("minecraft:overworld".into(), 1).frame(), FrameMode::Off);
     }
 
     #[test]
