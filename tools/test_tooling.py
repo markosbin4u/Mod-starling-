@@ -1007,12 +1007,12 @@ class NativeSdkCheckTests(unittest.TestCase):
             )
         en_guide = (ROOT / "mods" / "schem_planner" / "README.md").read_text(encoding="utf-8")
         ar_guide = (ROOT / "mods" / "schem_planner" / "README_AR.md").read_text(encoding="utf-8")
-        self.assertIn("v`0.3.3`", en_guide)
-        self.assertIn("الإصدار `0.3.3`", ar_guide)
-        # v0.3.3 player-facing contract: opt-in default-OFF Easy Place (exact needed block on aimed ghosts,
-        # never placing a wrong held block first or breaking wrong blocks) + default-OFF Survival-fair placer,
-        # default-ON fair wrong-block replacement, 14-action Controls parity, Balanced tint, single-layer
-        # floor ring, and 368 paired EN/AR keys.
+        self.assertIn("v`0.3.4`", en_guide)
+        self.assertIn("الإصدار `0.3.4`", ar_guide)
+        # v0.3.3–v0.3.4 player-facing contract: opt-in default-OFF Easy Place (exact needed block on aimed
+        # ghosts, never placing a wrong held block first or breaking wrong blocks) + default-OFF Survival-fair
+        # placer, default-ON fair wrong-block replacement, 14-action Controls parity, Balanced tint,
+        # single-layer floor ring, 369 paired EN/AR keys, and Litematica for Starling + /litematica alias.
         for needle in (
             "/schem easy on",
             "/schem easy [on|off|toggle|default|status]",
@@ -1025,11 +1025,14 @@ class NativeSdkCheckTests(unittest.TestCase):
             "/schemkeys",
             "Balanced",
             "OFF",
-            "368",
+            "369",
             "/schem origin ground",
             "/schem auto replace on",
+            "Litematica for Starling",
+            "/litematica",
+            "masa",
         ):
-            self.assertIn(needle, en_guide, f"schem_planner/README.md missing v0.3.3 contract: {needle}")
+            self.assertIn(needle, en_guide, f"schem_planner/README.md missing v0.3.4 contract: {needle}")
         for needle in (
             "/schem easy on",
             "/schem easy [on|off|toggle|default|status]",
@@ -1042,16 +1045,72 @@ class NativeSdkCheckTests(unittest.TestCase):
             "/schem place once",
             "/schemkeys",
             "متوازن",
-            "368",
+            "369",
             "/schem origin ground",
             "يدك فارغة",
+            "Litematica for Starling",
+            "/litematica",
+            "masa",
         ):
-            self.assertIn(needle, ar_guide, f"schem_planner/README_AR.md missing v0.3.3 contract: {needle}")
+            self.assertIn(needle, ar_guide, f"schem_planner/README_AR.md missing v0.3.4 contract: {needle}")
         manifest = (ROOT / "mods" / "schem_planner" / "sunrise-mod.toml").read_text(encoding="utf-8")
         catalog_meta = (ROOT / "mods" / "schem_planner" / "mod.json").read_text(encoding="utf-8")
         for text in (manifest, catalog_meta, en_guide, ar_guide):
             self.assertNotIn("No automated block placement in public", text)
             self.assertNotIn("لا يشمل وضعاً تلقائياً للبلوكات", text)
+
+    def test_litematica_branding_keeps_schem_planner_identity_and_aliases(self) -> None:
+        mod = ROOT / "mods" / "schem_planner"
+        manifest = tomllib.loads((mod / "sunrise-mod.toml").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["id"], "schem_planner")
+        self.assertEqual(manifest["name"], "Litematica for Starling")
+        self.assertEqual(manifest["version"], "0.3.4")
+        self.assertIn("not affiliated with masa", manifest["description"])
+
+        meta = json.loads((mod / "mod.json").read_text(encoding="utf-8"))
+        self.assertEqual(meta["icon"]["text"], "LM")
+        self.assertIn("litematica", meta["tags"])
+        self.assertIn("masa", meta["summary_en"])
+        self.assertIn("masa", meta["summary_ar"])
+
+        lang_dir = mod / "assets" / "schem_planner" / "lang"
+        en = json.loads((lang_dir / "en_us.json").read_text(encoding="utf-8"))
+        ar = json.loads((lang_dir / "ar_sa.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(en), 369)
+        self.assertEqual(set(en), set(ar))
+        self.assertEqual(en["schem_planner.keys.category"], "Litematica for Starling")
+        self.assertEqual(ar["schem_planner.keys.category"], "Litematica for Starling")
+        for side in (en, ar):
+            self.assertIn("/litematica", side["schem_planner.msg.help_brand"])
+            self.assertIn("masa", side["schem_planner.msg.help_brand"])
+            for key, value in side.items():
+                self.assertNotIn("Schematic Build Planner", value, key)
+
+        commands = (mod / "src" / "commands.rs").read_text(encoding="utf-8")
+        self.assertIn('const COMMAND_ALIAS: &str = "litematica";', commands)
+        self.assertIn('usage.strip_prefix("schem")?', commands)
+        self.assertIn("rest.starts_with(' ')", commands)
+        self.assertIn("bind(ev, shared, &alias, f);", commands)
+        self.assertIn("usage: &str, f: Handler", commands)
+        self.assertNotIn("usage: &'static str", commands)
+        self.assertIn("fn litematica_alias_mirrors_only_schem_usages()", commands)
+        self.assertIn('tr0(\n                "msg.help_brand",', commands)
+
+        holo = (mod / "src" / "holo.rs").read_text(encoding="utf-8")
+        controls = (mod / "src" / "controls.rs").read_text(encoding="utf-8")
+        easy = (mod / "src" / "easy_place.rs").read_text(encoding="utf-8")
+        self.assertIn('HOLO_CHANNEL: &str = "schem_planner:holo"', holo)
+        self.assertIn('HOLO_WIRE_VERSION: &str = "3"', holo)
+        self.assertIn('CONTROL_CHANNEL: &str = "schem_planner:control"', controls)
+        self.assertIn('CONTROL_WIRE_VERSION: &str = "2"', controls)
+        self.assertIn('EASY_CHANNEL: &str = "schem_planner:easy"', easy)
+        self.assertIn('EASY_WIRE_VERSION: &str = "1"', easy)
+        # Compact phone sidebar title and saved-state filename stay stable for width & in-place upgrades.
+        self.assertIn('"Schem: %s"', (mod / "src" / "session.rs").read_text(encoding="utf-8"))
+        self.assertIn(
+            "schem_planner.state",
+            (mod / "src" / "session.rs").read_text(encoding="utf-8"),
+        )
 
 
 if __name__ == "__main__":

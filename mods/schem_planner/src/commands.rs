@@ -46,8 +46,16 @@ type Handler = fn(&Arc<Shared>, &mut dyn ServerHost, &CommandInvocation) -> CmdR
 const LIST_PAGE_SIZE: usize = 8;
 const MATERIAL_PAGE_SIZE: usize = 6;
 const LAYER_PAGE_SIZE: usize = 8;
+const COMMAND_ALIAS: &str = "litematica";
 
-fn bind(ev: &mut RegisterCommandsEvent<'_>, shared: &Arc<Shared>, usage: &'static str, f: Handler) {
+/// Public-name mirror of every `/schem …` usage (`/litematica …`). Chat buttons keep emitting
+/// `/schem …` so v0.3.3 and v0.3.4 peers accept the same clicks; id and wire channels stay `schem_planner`.
+fn alias_usage(usage: &str) -> Option<String> {
+    let rest = usage.strip_prefix("schem")?;
+    (rest.is_empty() || rest.starts_with(' ')).then(|| format!("{COMMAND_ALIAS}{rest}"))
+}
+
+fn bind(ev: &mut RegisterCommandsEvent<'_>, shared: &Arc<Shared>, usage: &str, f: Handler) {
     let shared = Arc::clone(shared);
     ev.commands.push(
         Command::new(usage).executes(move |host, _source, cmd| f(&shared, host, cmd)),
@@ -129,6 +137,9 @@ pub fn register(shared: &Arc<Shared>, ev: &mut RegisterCommandsEvent<'_>) {
         ("schem export [format:word]", export),
     ] {
         bind(ev, shared, usage, f);
+        if let Some(alias) = alias_usage(usage) {
+            bind(ev, shared, &alias, f);
+        }
     }
 }
 
@@ -172,7 +183,7 @@ fn guard(shared: &Shared, host: &dyn Host) -> Result<Prefs, Box<Text>> {
     if !host.on(MOD_ID) || !prefs.enabled {
         return Err(fail(tr0(
             "msg.disabled",
-            "Schematic Build Planner is disabled (Options > Mods > Schematic Build Planner).",
+            "Litematica for Starling is disabled (Options > Mods > Litematica for Starling).",
         )));
     }
     Ok(prefs)
@@ -214,8 +225,15 @@ fn help_lines() -> Vec<Text> {
     vec![
         heading(tr0(
             "msg.help_header",
-            "Schematic Build Planner - quick start",
+            "Litematica for Starling - quick start",
         )),
+        colored(
+            tr0(
+                "msg.help_brand",
+                "Unofficial Starling port inspired by Litematica (not affiliated with masa). Both /litematica and /schem work.",
+            ),
+            GRAY,
+        ),
         tr0(
             "msg.help_import",
             "1. Copy files into config/schematics (/schem folder shows your exact Android path).",
@@ -481,7 +499,7 @@ fn holo_detail_lines(session: &Session, prefs: Prefs) -> Vec<Text> {
     vec![
         tr2(
             "msg.holo_layer",
-            "Layer filter: %s | Face overlay: %s%% (Options > Mods > Schematic Build Planner > Hologram)",
+            "Layer filter: %s | Face overlay: %s%% (Options > Mods > Litematica for Starling > Hologram)",
             layer_label(session.layer_mode),
             s(prefs.holo_overlay_alpha),
         ),
@@ -2043,7 +2061,7 @@ fn set_auto_enabled(
         return Err(fail(colored(
             tr0(
                 "msg.auto_policy_off",
-                "Auto-place is disabled in Options > Mods > Schematic Build Planner > Auto-place.",
+                "Auto-place is disabled in Options > Mods > Litematica for Starling > Auto-place.",
             ),
             RED,
         )));
@@ -2137,7 +2155,7 @@ fn easy_policy_error() -> Box<Text> {
     fail(colored(
         tr0(
             "msg.easy_policy_off",
-            "Easy Place is disabled in Options > Mods > Schematic Build Planner > Auto-place.",
+            "Easy Place is disabled in Options > Mods > Litematica for Starling > Auto-place.",
         ),
         RED,
     ))
@@ -2388,7 +2406,7 @@ fn place_once(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvo
         return Err(fail(colored(
             tr0(
                 "msg.auto_policy_off",
-                "Auto-place is disabled in Options > Mods > Schematic Build Planner > Auto-place.",
+                "Auto-place is disabled in Options > Mods > Litematica for Starling > Auto-place.",
             ),
             RED,
         )));
@@ -2547,7 +2565,7 @@ pub fn run_control(
                         return Err(fail(colored(
                             tr0(
                                 "msg.auto_policy_off",
-                                "Auto-place is disabled in Options > Mods > Schematic Build Planner > Auto-place.",
+                                "Auto-place is disabled in Options > Mods > Litematica for Starling > Auto-place.",
                             ),
                             RED,
                         )));
@@ -2574,7 +2592,7 @@ pub fn run_control(
                         return Err(fail(colored(
                             tr0(
                                 "msg.auto_policy_off",
-                                "Auto-place is disabled in Options > Mods > Schematic Build Planner > Auto-place.",
+                                "Auto-place is disabled in Options > Mods > Litematica for Starling > Auto-place.",
                             ),
                             RED,
                         )));
@@ -3062,6 +3080,22 @@ mod tests {
         };
         let p = Placement::new("a.litematic".into(), schem, [0, 64, 0]).unwrap();
         plan::PlacementPlan::build(&p, &OfflineMapping, true)
+    }
+
+    #[test]
+    fn litematica_alias_mirrors_only_schem_usages() {
+        assert_eq!(alias_usage("schem").as_deref(), Some("litematica"));
+        assert_eq!(
+            alias_usage("schem easy [mode:word]").as_deref(),
+            Some("litematica easy [mode:word]")
+        );
+        assert_eq!(
+            alias_usage("schem load [file:string] [pos:block_pos]").as_deref(),
+            Some("litematica load [file:string] [pos:block_pos]")
+        );
+        assert_eq!(alias_usage("schematic"), None);
+        assert_eq!(alias_usage("schemkeys"), None);
+        assert_eq!(alias_usage("other easy"), None);
     }
 
     #[test]

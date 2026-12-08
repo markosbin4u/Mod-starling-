@@ -1,9 +1,9 @@
 [package]
 name = "mod-schem_planner"
-version = "0.3.3"
+version = "0.3.4"
 edition = "2024"
 license = "MIT"
-description = "Touch-first EN/AR schematic build planner and Litematica-style hologram for Starling Preview"
+description = "Litematica for Starling: unofficial touch-first EN/AR Litematica-style hologram, Easy Place and fair build planner for Starling Preview"
 
 [dependencies]
 # Fetched into .sunrise/sdk/ by `cargo sunrise-mod`; Compile v2 swaps in the game's own API crate.
