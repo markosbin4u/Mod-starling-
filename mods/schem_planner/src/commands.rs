@@ -469,9 +469,9 @@ fn holo_detail_lines(session: &Session, prefs: Prefs) -> Vec<Text> {
             s(prefs.holo_overlay_alpha),
         ),
         row(vec![
-            run_button(s(&format!("[Alpha {alpha}% -10]")), format!("/schem holo alpha {alpha_down}"), AQUA),
+            run_button(s(format!("[Alpha {alpha}% -10]")), format!("/schem holo alpha {alpha_down}"), AQUA),
             run_button(s("[Alpha +10]"), format!("/schem holo alpha {alpha_up}"), AQUA),
-            run_button(s(&format!("[Radius {radius} -16]")), format!("/schem holo radius {rad_down}"), AQUA),
+            run_button(s(format!("[Radius {radius} -16]")), format!("/schem holo radius {rad_down}"), AQUA),
             run_button(s("[Radius +16]"), format!("/schem holo radius {rad_up}"), AQUA),
             run_button(tr0("msg.holo_btn_reset", "[Defaults]"), "/schem holo reset".into(), WHITE),
             run_button(tr0("msg.ctl_holo_refresh", "[Redraw]"), "/schem holo refresh".into(), GOLD),

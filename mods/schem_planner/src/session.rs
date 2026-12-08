@@ -1648,8 +1648,11 @@ mod tests {
             ..base
         };
         assert_ne!(colors.holo_render_sig(), sig);
+        let tint = Prefs { holo_tint: TintMode::Full, ..base };
+        assert_ne!(tint.holo_render_sig(), sig, "tint changes cached shell faces");
         assert!((12..=95).contains(&base.holo_alpha));
-        assert_eq!(base.holo_overlay_alpha, 30);
+        assert_eq!(base.holo_overlay_alpha, DEFAULT_HOLO_OVERLAY_ALPHA);
+        assert_eq!(base.holo_overlay_alpha, 35);
     }
 
     #[test]

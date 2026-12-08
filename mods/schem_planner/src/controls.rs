@@ -254,7 +254,7 @@ impl ControlsHub {
         let server = Arc::clone(shared);
         let token = payloads.play_to_server_typed::<ControlAction>(
             payload_id(),
-            move |action, mut cx| {
+            move |action, cx| {
                 let Ok(player) = cx.player() else {
                     return Ok(());
                 };

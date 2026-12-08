@@ -292,14 +292,15 @@ pub fn within_border(pos: [i32; 3], border: [f64; 4]) -> bool {
     x >= border[0] && x < border[2] && z >= border[1] && z < border[3]
 }
 
-/// Deterministic candidate order: active primary layer first, then blocks in front of the camera,
-/// then nearest AABB distance, then world coordinates. Ties can never depend on hash order.
+/// Deterministic candidate order (derived `Ord` compares fields in declaration order): active
+/// primary layer first, then blocks in front of the camera (`behind == 0`), then nearest AABB
+/// distance, then view alignment, then world coordinates. Ties never depend on hash order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct CellRank {
     pub tier: u8,
     pub behind: u8,
-    pub neg_dot_milli: i32,
     pub dist_micro: i64,
+    pub neg_dot_milli: i32,
     pub pos: [i32; 3],
 }
 
@@ -427,7 +428,7 @@ pub fn pick_ground_y(
             y -= 1;
             continue;
         };
-        if open(cy) && i32::try_from(y - 1).is_ok_and(|below| solid_below(below)) {
+        if open(cy) && i32::try_from(y - 1).is_ok_and(&mut solid_below) {
             return cy;
         }
         y -= 1;

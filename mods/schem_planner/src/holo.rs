@@ -1179,7 +1179,7 @@ fn build_section(
             vis,
             CellVis::Missing | CellVis::WrongBlock | CellVis::WrongState | CellVis::Extra
         ) && info.model.is_some();
-        if want_model && let Some(model) = info.model {
+        if want_model {
             let mut covered = [false; 6];
             for (face, cov) in covered.iter_mut().enumerate() {
                 *cov = neighbor_slot(index, &active, pos, face, key.mode, key.layer)

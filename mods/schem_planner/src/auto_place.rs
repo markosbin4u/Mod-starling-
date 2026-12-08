@@ -38,7 +38,7 @@ use crate::{
 };
 use schem_core::BlockState as SchemState;
 use schem_core::LayerMode;
-use schem_core::plan::{MappedState, PlacementPlan};
+use schem_core::plan::PlacementPlan;
 
 /// Support offsets from target to clicked neighbour: floor first, sides, then ceiling.
 const SUPPORT_OFFSETS: [[i32; 3]; 6] = [
@@ -59,7 +59,7 @@ pub fn active_layers(plan: &PlacementPlan, mode: LayerMode, focus: i32, max: usi
     }
     match mode {
         LayerMode::Single(y) => plan.layer(y).filter(|l| l.totals.blocks > 0).map(|_| vec![y]).unwrap_or_default(),
-        LayerMode::Range(a, b) => collect_up(plan, a.min(b), b.max(b), max),
+        LayerMode::Range(a, b) => collect_up(plan, a.min(b), a.max(b), max),
         LayerMode::Above(y) => collect_up(plan, y, i32::MAX, max),
         LayerMode::Below(y) => collect_down(plan, y, max),
         LayerMode::All => {
@@ -980,6 +980,7 @@ fn commit_one(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use schem_core::plan::MappedState;
     use schem_core::schematic::{Metadata, Region};
     use schem_core::{Placement, Schematic};
 
