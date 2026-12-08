@@ -130,6 +130,8 @@ pub fn register(shared: &Arc<Shared>, ev: &mut RegisterCommandsEvent<'_>) {
         ("schem auto interval [ticks:integer(1,20)]", auto_interval_cmd),
         ("schem auto burst [blocks:integer(1,4)]", auto_burst_cmd),
         ("schem easy", easy_cmd),
+        ("schem easy hold", easy_hold_cmd),
+        ("schem easy hold [state:word]", easy_hold_cmd),
         ("schem easy [mode:word]", easy_cmd),
         ("schem place once", place_once),
         ("schem verify", verify),
@@ -236,50 +238,101 @@ fn help_lines() -> Vec<Text> {
         ),
         tr0(
             "msg.help_import",
-            "1. Copy files into config/schematics (/schem folder shows your exact Android path).",
+            "1. Put .litematic / .schem files in config/schematics ([Folder] shows your Android path).",
         ),
         tr0(
             "msg.help_load",
-            "2. /schem list then tap [Load], or /schem load <file> [x y z].",
+            "2. Tap [Files] > [Load] (or /schem load <file>), then [On ground] to align the build.",
         ),
         tr0(
             "msg.help_place",
-            "3. /schem opens tappable move / rotate / mirror / layer controls (also /schem origin, rotate, mirror).",
+            "3. Easy Place starts ON: aim at a ghost and tap/hold Place ([Easy] / [Hold] changes it).",
         ),
         tr0(
             "msg.help_layer",
-            "4. /schem layer here | ~ | ~+N | ~-N uses your feet Y; also single | above | below | next | prev | all, at <Y>, range <min> <max>.",
+            "4. Layers: [At feet] follows your Y; /schem layer next|prev|all|~+N; [Items: ...] switches layer/all.",
         ),
         tr0(
             "msg.help_materials",
-            "5. /schem materials [all] [page] shows Total / Carried / To gather with real stacks and shulkers.",
+            "5. Right HUD: Y progress, total Need (+ shulkers), then top items as have/total. [Materials] lists all.",
         ),
         tr0(
             "msg.help_holo",
-            "6. /schem and /schem holo share one touch panel: tint models/balanced/full, single layer ring / box, placed style, [At feet], [On ground].",
+            "6. Look: /schem has [Holo], [Tint], [Frame], [Placed]; [HUD] cycles sidebar / action bar / compact.",
         ),
         tr0(
             "msg.help_export",
-            "7. /schem auto [on|off] (default OFF), /schem auto replace [on|off|default], /schem place once, /schem hud compact|items, /schem export [json|md|tsv].",
+            "7. Hands-free: [Auto] starts OFF; Replace mines red wrong blocks fairly. [Export] saves material lists.",
         ),
         colored(
             tr0(
                 "msg.help_noncheat",
-                "Fair-play safe: auto-place is opt-in and uses real plain items within reach (empty hand OK). Replace wrong mines at vanilla speed with tool/drop, reach, protection and veto checks; block entities are never broken; each placement commits block + item cost in one transaction.",
+                "Fair play: real plain items in reach (empty hand OK), no created items, chests never broken. Water, chests & signs are placed by you.",
             ),
             GRAY,
         ),
         row(vec![
             run_button(s("[Files]"), "/schem list".into(), GREEN),
             run_button(s("[Folder]"), "/schem folder".into(), AQUA),
-            run_button(s("[Layers]"), "/schem layers".into(), YELLOW),
-            run_button(tr0("msg.ctl_hud", "[HUD]"), "/schem hud".into(), GOLD),
+            run_button(tr0("msg.ctl_easy_open", "[Easy]"), "/schem easy".into(), GREEN),
+            run_button(tr0("msg.ctl_materials", "[Materials]"), "/schem materials".into(), GOLD),
+            run_button(tr0("msg.ctl_panel", "[Panel]"), "/schem".into(), WHITE),
         ]),
     ]
 }
 
 fn controls_lines(session: &Session, prefs: Prefs) -> Vec<Text> {
     unified_panel_lines(session, prefs)
+}
+
+/// Short post-load quick start (hint + one button row) instead of dumping the whole panel into
+/// chat after every `[Load]`; `[Panel]` / `/schem` opens every control.
+fn loaded_quick_lines(session: &Session, prefs: Prefs) -> Vec<Text> {
+    let easy_on = session.effective_easy_place(prefs);
+    let (easy_text, easy_color) = if !prefs.easy_place_allow {
+        (tr0("msg.auto_state_blocked", "Off (policy)"), GRAY)
+    } else {
+        replace_state_text(easy_on)
+    };
+    vec![
+        colored(
+            tr1(
+                "msg.loaded_hint",
+                "Easy: %s - aim at a ghost & tap/hold Place. Align first:",
+                colored(easy_text.clone(), easy_color),
+            ),
+            GRAY,
+        ),
+        row(vec![
+            run_button(
+                tr0("msg.ctl_on_ground", "[On ground]"),
+                "/schem origin ground".into(),
+                AQUA,
+            ),
+            run_button(
+                tr0("msg.ctl_origin_feet", "[Build at feet]"),
+                "/schem origin here".into(),
+                AQUA,
+            ),
+            run_button(
+                tr1("msg.ctl_easy", "[Easy: %s]", easy_text),
+                "/schem easy toggle".into(),
+                if !prefs.easy_place_allow {
+                    GRAY
+                } else if easy_on {
+                    GREEN
+                } else {
+                    YELLOW
+                },
+            ),
+            run_button(
+                tr0("msg.ctl_materials", "[Materials]"),
+                "/schem materials".into(),
+                GOLD,
+            ),
+            run_button(tr0("msg.ctl_panel", "[Panel]"), "/schem".into(), WHITE),
+        ]),
+    ]
 }
 
 fn auto_state_text(session: &Session, prefs: Prefs) -> (Text, &'static str) {
@@ -342,6 +395,61 @@ fn unified_panel_lines(session: &Session, prefs: Prefs) -> Vec<Text> {
     let (auto_text, auto_color) = auto_state_text(session, prefs);
     let easy_on = session.effective_easy_place(prefs);
     let (easy_text, _) = replace_state_text(easy_on);
+    let easy_hold = session.effective_easy_hold(prefs);
+    let (hold_text, hold_color) = replace_state_text(easy_hold);
+    let hud_layout = if session.effective_hud_compact(prefs) {
+        tr0("msg.hud_layout_compact", "Compact")
+    } else {
+        tr0("msg.hud_layout_full", "Full")
+    };
+    let mut origin_row = vec![
+        run_button(
+            tr0("msg.ctl_origin_feet", "[Build at feet]"),
+            "/schem origin here".into(),
+            AQUA,
+        ),
+        run_button(
+            tr0("msg.ctl_on_ground", "[On ground]"),
+            "/schem origin ground".into(),
+            AQUA,
+        ),
+    ];
+    if !session.panel_compact {
+        origin_row.push(run_button(
+            s("[Ground -1]"),
+            "/schem origin ground -1".into(),
+            AQUA,
+        ));
+    }
+    origin_row.extend([
+        run_button(
+            tr1("msg.ctl_move_step", "[Move ±%s]", s(step)),
+            "/schem origin".into(),
+            WHITE,
+        ),
+        run_button(tr0("msg.ctl_rotate", "[Rotate 90]"), "/schem rotate".into(), YELLOW),
+        run_button(tr0("msg.ctl_mirror", "[Mirror]"), "/schem mirror".into(), YELLOW),
+    ]);
+    let mut file_row = vec![run_button(s("[Files]"), "/schem list".into(), GREEN)];
+    if !session.panel_compact {
+        file_row.push(run_button(
+            tr0("msg.ctl_export", "[Export]"),
+            "/schem export".into(),
+            AQUA,
+        ));
+    }
+    file_row.extend([
+        run_button(
+            if session.panel_compact {
+                tr0("msg.ctl_details", "[Details]")
+            } else {
+                tr0("msg.ctl_less", "[Less]")
+            },
+            "/schem holo details".into(),
+            WHITE,
+        ),
+        run_button(tr0("msg.ctl_unload", "[Unload]"), "/schem unload".into(), RED),
+    ]);
     let mut layer_row = vec![
         run_button(tr0("msg.prev", "[< Prev]"), "/schem layer prev".into(), GREEN),
         run_button(tr0("msg.ctl_at_feet", "[At feet]"), "/schem layer here".into(), GREEN),
@@ -411,14 +519,7 @@ fn unified_panel_lines(session: &Session, prefs: Prefs) -> Vec<Text> {
             )
         },
         row(layer_row),
-        row(vec![
-            run_button(tr0("msg.ctl_origin_feet", "[Origin feet]"), "/schem origin here".into(), AQUA),
-            run_button(tr0("msg.ctl_on_ground", "[On ground]"), "/schem origin ground".into(), AQUA),
-            run_button(s("[Ground -1]"), "/schem origin ground -1".into(), AQUA),
-            run_button(tr1("msg.ctl_move_step", "[Move +-%s]", s(step)), "/schem origin".into(), WHITE),
-            run_button(tr0("msg.ctl_rotate", "[Rotate 90]"), "/schem rotate".into(), YELLOW),
-            run_button(tr0("msg.ctl_mirror", "[Mirror]"), "/schem mirror".into(), YELLOW),
-        ]),
+        row(origin_row),
         row(vec![
             run_button(
                 tr1("msg.ctl_holo_short", "[Holo: %s]", holo_mode_label(mode)),
@@ -443,43 +544,37 @@ fn unified_panel_lines(session: &Session, prefs: Prefs) -> Vec<Text> {
         ]),
         row(vec![
             run_button(
-                tr1("msg.ctl_auto", "[Auto: %s]", auto_text),
-                "/schem auto".into(),
-                auto_color,
-            ),
-            run_button(
                 tr1("msg.ctl_easy", "[Easy: %s]", easy_text),
                 "/schem easy toggle".into(),
                 if !prefs.easy_place_allow { GRAY } else if easy_on { GREEN } else { YELLOW },
             ),
+            run_button(
+                tr1("msg.ctl_easy_hold", "[Hold: %s]", hold_text),
+                "/schem easy hold toggle".into(),
+                if !prefs.easy_place_allow { GRAY } else { hold_color },
+            ),
+            run_button(
+                tr1("msg.ctl_auto", "[Auto: %s]", auto_text),
+                "/schem auto".into(),
+                auto_color,
+            ),
             run_button(tr0("msg.ctl_place_once", "[Place once]"), "/schem place once".into(), YELLOW),
+        ]),
+        row(vec![
+            run_button(tr0("msg.ctl_materials", "[Materials]"), "/schem materials".into(), GOLD),
+            run_button(tr0("msg.holo_btn_verify", "[Verify]"), "/schem verify".into(), GREEN),
             run_button(
                 tr0("msg.ctl_hud", "[HUD]"),
                 "/schem hud".into(),
                 GOLD,
             ),
             run_button(
-                tr0("msg.ctl_compact", "[Compact HUD]"),
+                tr1("msg.ctl_compact", "[HUD: %s]", hud_layout),
                 "/schem hud compact".into(),
                 GOLD,
             ),
         ]),
-        row(vec![
-            run_button(tr0("msg.ctl_materials", "[Materials]"), "/schem materials".into(), GOLD),
-            run_button(tr0("msg.holo_btn_verify", "[Verify]"), "/schem verify".into(), GREEN),
-            run_button(s("[Files]"), "/schem list".into(), GREEN),
-            run_button(tr0("msg.ctl_export", "[Export]"), "/schem export".into(), AQUA),
-            run_button(
-                if session.panel_compact {
-                    tr0("msg.ctl_details", "[Details]")
-                } else {
-                    tr0("msg.ctl_less", "[Less]")
-                },
-                "/schem holo details".into(),
-                WHITE,
-            ),
-            run_button(tr0("msg.ctl_unload", "[Unload]"), "/schem unload".into(), RED),
-        ]),
+        row(file_row),
     ];
     if !session.panel_compact {
         // Only hologram sliders/diagnostics here: `info_lines` already appends `controls_lines`,
@@ -702,7 +797,7 @@ fn load(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation
     session.load_id = store.allocate_load_id();
     let now = store.tick;
     update_hud(host, player, &mut session, prefs, now, true);
-    let mut extra = controls_lines(&session, prefs);
+    let mut extra = loaded_quick_lines(&session, prefs);
     store.sessions.insert(uuid, session);
     store.mark_saved(uuid, now);
     if let Err(e) = store.flush_saved(host) {
@@ -1193,7 +1288,7 @@ fn origin_panel_lines(session: &Session) -> Vec<Text> {
             run_button(s("[Step 8]"), "/schem step 8".into(), GOLD),
             run_button(s("[Step 16]"), "/schem step 16".into(), GOLD),
             run_button(
-                tr0("msg.ctl_origin_feet", "[Origin feet]"),
+                tr0("msg.ctl_origin_feet", "[Build at feet]"),
                 "/schem origin here".into(),
                 GREEN,
             ),
@@ -2161,6 +2256,33 @@ fn easy_policy_error() -> Box<Text> {
     ))
 }
 
+fn easy_buttons(session: &Session, prefs: Prefs) -> Text {
+    let on = session.effective_easy_place(prefs);
+    let (label, color) = replace_state_text(on);
+    let hold = session.effective_easy_hold(prefs);
+    let (hold_label, hold_color) = replace_state_text(hold);
+    let allowed = prefs.easy_place_allow;
+    row(vec![
+        run_button(
+            tr1("msg.ctl_easy", "[Easy: %s]", label),
+            "/schem easy toggle".into(),
+            if !allowed { GRAY } else { color },
+        ),
+        run_button(
+            tr1("msg.ctl_easy_hold", "[Hold: %s]", hold_label),
+            "/schem easy hold toggle".into(),
+            if !allowed { GRAY } else { hold_color },
+        ),
+        run_button(
+            tr0("msg.auto_btn_replace_default", "[Follow Settings]"),
+            "/schem easy default".into(),
+            if session.easy.enabled_override.is_some() { AQUA } else { GRAY },
+        ),
+        run_button(tr0("msg.easy_btn_auto", "[Auto panel]"), "/schem auto".into(), GOLD),
+        run_button(tr0("msg.ctl_panel", "[Panel]"), "/schem".into(), WHITE),
+    ])
+}
+
 fn easy_panel_lines(session: &Session, prefs: Prefs) -> Vec<Text> {
     let on = session.effective_easy_place(prefs);
     let (label, color) = if !prefs.easy_place_allow {
@@ -2168,46 +2290,30 @@ fn easy_panel_lines(session: &Session, prefs: Prefs) -> Vec<Text> {
     } else {
         replace_state_text(on)
     };
-    let (hold_label, hold_color) = replace_state_text(prefs.easy_place_hold);
+    let hold = session.effective_easy_hold(prefs);
+    let (hold_label, hold_color) = replace_state_text(hold);
     vec![
         tr3(
             "msg.easy_status_line",
             "Easy Place: %s | Hold Use: %s | placed %s",
-            colored(label.clone(), color),
+            colored(label, color),
             colored(hold_label, hold_color),
             s(session.easy.placed_total),
         ),
         colored(
             tr1(
                 "msg.easy_rules_line",
-                "Aim at a missing ghost & press/hold Place: closest first, exact block + facing, reach <= %s blocks, plain carried items (empty hand OK); wrong blocks are never broken.",
+                "Aim at a ghost & tap/hold Place (reach <= %s blocks, plain items, empty hand OK). Never breaks wrong blocks; water, chests & signs stay manual.",
                 s(prefs.auto_reach_tenths as f64 / 10.0),
             ),
             GRAY,
         ),
-        row(vec![
-            run_button(
-                tr1("msg.ctl_easy", "[Easy: %s]", colored(label, color)),
-                "/schem easy toggle".into(),
-                if on { GREEN } else { YELLOW },
-            ),
-            run_button(
-                tr0("msg.auto_btn_replace_default", "[Follow Settings]"),
-                "/schem easy default".into(),
-                if session.easy.enabled_override.is_some() { AQUA } else { GRAY },
-            ),
-            run_button(
-                tr0("msg.easy_btn_auto", "[Auto panel]"),
-                "/schem auto".into(),
-                GOLD,
-            ),
-            run_button(tr0("msg.ctl_info", "[Panel]"), "/schem".into(), WHITE),
-        ]),
+        easy_buttons(session, prefs),
     ]
 }
 
-/// `/schem easy [on|off|toggle|default|status]`: Litematica-style per-session Easy Place override
-/// (`None` follows `easy_place_default`, OFF). `with_session` pushes `HoloSync.easy_on` lock-free.
+/// `/schem easy [on|off|toggle|default|status]`: per-session Easy Place override (`None` follows
+/// `easy_place_default`, ON since v0.3.6). `with_session` pushes `HoloSync.easy_on` lock-free.
 fn easy_cmd(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
     let (player, prefs) = player_guard(shared, host, cmd)?;
     let raw = arg_str(cmd, "mode").map(str::to_string);
@@ -2217,6 +2323,9 @@ fn easy_cmd(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvoca
         })?;
         send(host, Some(player), lines);
         return Ok(1);
+    }
+    if raw.as_deref() == Some("hold") {
+        return easy_hold_cmd(shared, host, cmd);
     }
     if !prefs.easy_place_allow {
         return Err(easy_policy_error());
@@ -2238,9 +2347,40 @@ fn easy_cmd(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvoca
             session.easy.notice = None;
             session.invalidate_hud();
         }
-        let on = session.effective_easy_place(prefs);
-        let (label, _) = replace_state_text(on);
-        Ok(vec![tr1("msg.ctl_easy", "[Easy: %s]", label)])
+        Ok(vec![easy_buttons(session, prefs)])
+    })?;
+    send(host, Some(player), lines);
+    Ok(1)
+}
+
+/// `/schem easy hold [on|off|toggle|default]`: per-session hold-to-build override sent to clients
+/// through the existing `HoloSync.easy_hold` field (no wire version change).
+fn easy_hold_cmd(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
+    let (player, prefs) = player_guard(shared, host, cmd)?;
+    let raw = arg_str(cmd, "state").map(str::to_string);
+    if !prefs.easy_place_allow {
+        return Err(easy_policy_error());
+    }
+    let lines = with_session(shared, host, player, prefs, |session, _| {
+        let current = session.effective_easy_hold(prefs);
+        let next = match raw.as_deref() {
+            None | Some("toggle") => Some(!current),
+            Some("settings") => None,
+            Some(v) => parse_toggle_arg(v)
+                .ok_or_else(|| fail(tr1("msg.bad_arg", "Invalid value: %s", s(v))))?,
+        };
+        session.easy.hold_override = next;
+        session.invalidate_hud();
+        let hold = session.effective_easy_hold(prefs);
+        let (label, color) = replace_state_text(hold);
+        Ok(vec![
+            tr1(
+                "msg.easy_hold_set",
+                "Easy Place hold: %s.",
+                colored(label, color),
+            ),
+            easy_buttons(session, prefs),
+        ])
     })?;
     send(host, Some(player), lines);
     Ok(1)

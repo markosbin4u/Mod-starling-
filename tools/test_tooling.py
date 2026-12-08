@@ -1069,15 +1069,20 @@ class NativeSdkCheckTests(unittest.TestCase):
             )
         en_guide = (ROOT / "mods" / "schem_planner" / "README.md").read_text(encoding="utf-8")
         ar_guide = (ROOT / "mods" / "schem_planner" / "README_AR.md").read_text(encoding="utf-8")
-        self.assertIn("v`0.3.5`", en_guide)
-        self.assertIn("الإصدار `0.3.5`", ar_guide)
-        # v0.3.3–v0.3.5 player-facing contract: opt-in default-OFF Easy Place (exact needed block on aimed
-        # ghosts, never placing a wrong held block first or breaking wrong blocks) + default-OFF Survival-fair
-        # placer, default-ON fair wrong-block replacement, 14-action Controls parity, Balanced tint,
-        # single-layer floor ring, 369 paired EN/AR keys, and exact Litematica display name + /litematica alias.
+        self.assertIn("v`0.3.6`", en_guide)
+        self.assertIn("الإصدار `0.3.6`", ar_guide)
+        # v0.3.3–v0.3.6 player-facing contract: Easy Place (ON by default since v0.3.6, per-session off + hold,
+        # exact needed block on aimed ghosts, never placing a wrong held block first or breaking wrong blocks)
+        # + default-OFF Survival-fair placer with quiet once-per-stall pauses, default-ON fair wrong-block
+        # replacement, short plain have/total HUD, 14-action Controls parity, Balanced tint, single-layer floor
+        # ring, 380 paired EN/AR keys, and exact Litematica display name + /litematica alias.
         for needle in (
             "/schem easy on",
+            "/schem easy off",
+            "/schem easy hold",
             "/schem easy [on|off|toggle|default|status]",
+            "ON by default",
+            "have/total",
             "Easy Place",
             "schem_planner:easy",
             "schem_planner:holo` v3",
@@ -1087,17 +1092,22 @@ class NativeSdkCheckTests(unittest.TestCase):
             "/schemkeys",
             "Balanced",
             "OFF",
-            "369",
+            "380",
+            "79",
             "/schem origin ground",
             "/schem auto replace on",
             "Litematica",
             "/litematica",
             "masa",
         ):
-            self.assertIn(needle, en_guide, f"schem_planner/README.md missing v0.3.5 contract: {needle}")
+            self.assertIn(needle, en_guide, f"schem_planner/README.md missing v0.3.6 contract: {needle}")
         for needle in (
             "/schem easy on",
+            "/schem easy off",
+            "/schem easy hold",
             "/schem easy [on|off|toggle|default|status]",
+            "مفعّل افتراضياً",
+            "معك/المطلوب",
             "Easy Place",
             "schem_planner:easy",
             "schem_planner:holo` v3",
@@ -1107,14 +1117,14 @@ class NativeSdkCheckTests(unittest.TestCase):
             "/schem place once",
             "/schemkeys",
             "متوازن",
-            "369",
+            "380",
             "/schem origin ground",
             "يدك فارغة",
             "Litematica",
             "/litematica",
             "masa",
         ):
-            self.assertIn(needle, ar_guide, f"schem_planner/README_AR.md missing v0.3.5 contract: {needle}")
+            self.assertIn(needle, ar_guide, f"schem_planner/README_AR.md missing v0.3.6 contract: {needle}")
         manifest = (ROOT / "mods" / "schem_planner" / "sunrise-mod.toml").read_text(encoding="utf-8")
         catalog_meta = (ROOT / "mods" / "schem_planner" / "mod.json").read_text(encoding="utf-8")
         for text in (manifest, catalog_meta, en_guide, ar_guide):
@@ -1126,7 +1136,7 @@ class NativeSdkCheckTests(unittest.TestCase):
         manifest = tomllib.loads((mod / "sunrise-mod.toml").read_text(encoding="utf-8"))
         self.assertEqual(manifest["id"], "schem_planner")
         self.assertEqual(manifest["name"], "Litematica")
-        self.assertEqual(manifest["version"], "0.3.5")
+        self.assertEqual(manifest["version"], "0.3.6")
         self.assertIn("not affiliated with masa", manifest["description"])
 
         meta = json.loads((mod / "mod.json").read_text(encoding="utf-8"))
@@ -1138,11 +1148,12 @@ class NativeSdkCheckTests(unittest.TestCase):
         lang_dir = mod / "assets" / "schem_planner" / "lang"
         en = json.loads((lang_dir / "en_us.json").read_text(encoding="utf-8"))
         ar = json.loads((lang_dir / "ar_sa.json").read_text(encoding="utf-8"))
-        self.assertEqual(len(en), 369)
+        self.assertEqual(len(en), 380)
         self.assertEqual(set(en), set(ar))
         self.assertEqual(en["schem_planner.keys.category"], "Litematica")
         self.assertEqual(ar["schem_planner.keys.category"], "Litematica")
         for side in (en, ar):
+            self.assertNotEqual(side["schem_planner.msg.auto_short.unsupported"], "Fluid/NBT")
             self.assertIn("/litematica", side["schem_planner.msg.help_brand"])
             self.assertIn("masa", side["schem_planner.msg.help_brand"])
             for key, value in side.items():
@@ -1172,11 +1183,18 @@ class NativeSdkCheckTests(unittest.TestCase):
         self.assertIn('EASY_CHANNEL: &str = "schem_planner:easy"', easy)
         self.assertIn('EASY_WIRE_VERSION: &str = "1"', easy)
         # Compact phone sidebar title and saved-state filename stay stable for width & in-place upgrades.
-        self.assertIn('"Schem: %s"', (mod / "src" / "session.rs").read_text(encoding="utf-8"))
-        self.assertIn(
-            "schem_planner.state",
-            (mod / "src" / "session.rs").read_text(encoding="utf-8"),
-        )
+        session = (mod / "src" / "session.rs").read_text(encoding="utf-8")
+        self.assertIn('"Schem: %s"', session)
+        self.assertIn("schem_planner.state", session)
+        # v0.3.6 UX guardrails: Easy starts ON, short plain HUD, once-per-stall pause chat.
+        self.assertIn("hud_lines: 4,", session)
+        self.assertIn("easy_place_default: true,", session)
+        self.assertIn("hud_item_value", session)
+        auto_core = (mod / "src" / "auto_core.rs").read_text(encoding="utf-8")
+        self.assertIn("PAUSE_FLAP_MIN_INTERVAL: u64 = 20", auto_core)
+        self.assertNotIn("PAUSE_CHAT_INTERVAL", auto_core)
+        self.assertIn('("schem easy hold [state:word]", easy_hold_cmd)', commands)
+        self.assertIn("loaded_quick_lines", commands)
 
 
 if __name__ == "__main__":

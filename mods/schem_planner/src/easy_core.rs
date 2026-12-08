@@ -1,7 +1,8 @@
-//! Host-free Easy Place math, wire contract, pacing and per-player state (v0.3.3).
+//! Host-free Easy Place math, wire contract, pacing and per-player state (v0.3.3+).
 //!
 //! Mirrors Litematica's `easyPlaceMode` contract inside Starling's fair-play boundary:
-//! - default **OFF** per player (`enabled_override: None` follows `easy_place_default`, itself OFF);
+//! - default **ON** per player since v0.3.6 (`enabled_override: None` follows `easy_place_default`,
+//!   itself ON; `/schem easy off` opts out for the session and mod policy still wins);
 //! - closest missing wanted cell along the look ray first (`easyPlaceFirst = true`), including ghost
 //!   cells in air before the clicked world block, capped to `EASY_MAX_TRACE` (6 blocks) on the client;
 //! - the client sends only a tiny closed [`EasyPlaceRequest`] over an optional typed channel and cancels
@@ -61,11 +62,13 @@ pub struct EasyAim {
     pub dist: f64,
 }
 
-/// Per-player Easy Place session state. Never persisted; defaults OFF like Litematica.
+/// Per-player Easy Place session state. Never persisted; follows Settings (ON by default).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EasyState {
-    /// `None` follows Settings (`easy_place_default`, OFF); `/schem easy on|off|default` overrides.
+    /// `None` follows Settings (`easy_place_default`, ON); `/schem easy on|off|default` overrides.
     pub enabled_override: Option<bool>,
+    /// `None` follows Settings (`easy_place_hold`, ON); `/schem easy hold [on|off|toggle|default]`.
+    pub hold_override: Option<bool>,
     pub placed_total: u32,
     pub last_req_tick: Option<u64>,
     pub notice: Option<(PlacePause, Option<String>)>,
@@ -75,6 +78,10 @@ pub struct EasyState {
 impl EasyState {
     pub fn effective(&self, allow: bool, default_on: bool) -> bool {
         allow && self.enabled_override.unwrap_or(default_on)
+    }
+
+    pub fn hold(&self, default_hold: bool) -> bool {
+        self.hold_override.unwrap_or(default_hold)
     }
 
     pub fn record_placed(&mut self, count: usize) {
@@ -490,13 +497,19 @@ mod tests {
     #[test]
     fn easy_state_defaults_pacing_and_notice_throttle() {
         let mut st = EasyState::default();
-        assert!(!st.effective(true, false), "Litematica default: OFF");
+        assert!(!st.effective(true, false), "explicit OFF setting is respected");
+        assert!(st.effective(true, true), "v0.3.6 default: ON");
         assert!(!st.effective(false, true), "policy gate wins over default");
         st.enabled_override = Some(true);
         assert!(st.effective(true, false));
         assert!(!st.effective(false, false));
         st.enabled_override = Some(false);
-        assert!(!st.effective(true, true));
+        assert!(!st.effective(true, true), "per-session /schem easy off wins over default ON");
+        assert!(st.hold(true));
+        st.hold_override = Some(false);
+        assert!(!st.hold(true));
+        st.hold_override = Some(true);
+        assert!(st.hold(false));
 
         let mut last = None;
         assert!(request_allowed(&mut last, 100));

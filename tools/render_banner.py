@@ -72,11 +72,18 @@ def iso_cube(draw: ImageDraw.ImageDraw, cx: float, cy: float, s: float, top, lef
     draw.polygon([(cx + h, cy - s / 2), (cx, cy), (cx, cy + s), (cx + h, cy + s / 2)], fill=right)
 
 
-def paste_emblem(img: Image.Image, cx: int, cy: int, size: int) -> None:
-    icon_path = ROOT / "mods" / "infinite_trades" / "icon.png"
+def paste_emblem(
+    img: Image.Image,
+    cx: int,
+    cy: int,
+    size: int,
+    icon_rel: str = "mods/infinite_trades/icon.png",
+) -> None:
+    icon_path = ROOT / icon_rel
     if not icon_path.is_file():
         return
-    icon = Image.open(icon_path).convert("RGBA").resize((size, size), Image.Resampling.NEAREST)
+    with Image.open(icon_path) as src:
+        icon = src.convert("RGBA").resize((size, size), Image.Resampling.NEAREST)
     pad = int(size * 0.07)
     halo = Image.new("RGBA", img.size, (0, 0, 0, 0))
     hd = ImageDraw.Draw(halo)
@@ -122,8 +129,8 @@ def render_banner() -> Path:
     draw.text((x + 2, 134), "Open-source .smod mods for Starling Preview", font=font(FONT_BOLD, 23), fill=MINT)
     draw.text(
         (x + 2, 170),
-        "Minecraft: Java Edition 26.3 on Android  ·  Native hooks & content packs",
-        font=font(FONT_REG, 19),
+        "Litematica v0.3.6  ·  Infinite Villager Trades v0.1.0  ·  MC 26.3 on Android",
+        font=font(FONT_REG, 18),
         fill=SOFT,
     )
 
@@ -131,8 +138,8 @@ def render_banner() -> Path:
     f_pill = font(FONT_MONO, 14)
     for label, color in (
         ("Preview 8 / API 0.2", EMERALD),
-        ("Zero-dep CLI", AMETHYST),
-        ("CI-verified", GOLD),
+        ("EN / AR", AMETHYST),
+        ("Zero-dep CLI", GOLD),
         ("MIT", SOFT),
     ):
         px = pill(draw, px, 226, label, f_pill, color) + 10
@@ -159,31 +166,39 @@ def render_social() -> Path:
     draw.text((x + 2, 164), "Open-source .smod mods for Starling Preview", font=font(FONT_BOLD, 25), fill=MINT)
     draw.text(
         (x + 2, 206),
-        "Minecraft: Java Edition 26.3 on Android · Native + Content · MIT",
+        "Minecraft: Java Edition 26.3 on Android · Touch-first · EN / AR · MIT",
         font=font(FONT_REG, 20),
         fill=SOFT,
     )
 
-    # Featured mod card.
-    card = [64, 312, 1136, 540]
+    # Featured mod card: Litematica (unofficial port) + second shipped mod line.
+    card = [64, 296, 1136, 548]
     draw.rounded_rectangle(card, radius=22, fill=(14, 28, 20), outline=(38, 78, 52), width=2)
-    draw.text((92, 334), "FEATURED MOD", font=font(FONT_MONO, 15), fill=EMERALD)
-    draw.text((92, 364), "Infinite Villager Trades  v0.1.0", font=font(FONT_BOLD, 30), fill=MINT)
+    paste_emblem(img, 1022, 392, 112, "mods/schem_planner/icon.png")
+    draw = ImageDraw.Draw(img)
+    draw.text((92, 316), "FEATURED MOD  ·  SCHEMATIC HOLOGRAM & BUILD ASSIST", font=font(FONT_MONO, 14), fill=EMERALD)
+    draw.text((92, 344), "Litematica  v0.3.6", font=font(FONT_BOLD, 32), fill=MINT)
     draw.text(
-        (92, 412),
-        "Unlimited villager & wandering trader trades · no demand price hikes",
-        font=font(FONT_REG, 20),
+        (92, 392),
+        "Unofficial Litematica-inspired port (not affiliated with masa)",
+        font=font(FONT_REG, 19),
         fill=SOFT,
     )
     draw.text(
-        (92, 444),
-        "Hero of the Village & curing discounts kept · EN / AR live config",
+        (92, 424),
+        "Easy Place ON by default · short phone HUD · quiet pause chat",
         font=font(FONT_REG, 19),
+        fill=MINT,
+    )
+    draw.text(
+        (92, 456),
+        "Also inside: Infinite Villager Trades v0.1.0 — unlimited fair trades",
+        font=font(FONT_REG, 18),
         fill=MUTED,
     )
     draw.text(
-        (92, 492),
-        "Tested on Preview 8 via on-device Compile v2  ·  More mods in the works",
+        (92, 504),
+        "Preview 8 · MC 26.3 · Android ARM64 · .smod (experimental)",
         font=font(FONT_MONO, 15),
         fill=GOLD,
     )

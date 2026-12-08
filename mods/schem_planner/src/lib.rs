@@ -17,7 +17,8 @@
 //! - provides rebindable vanilla Controls (`/schemkeys`) backed by a rate-limited, closed typed
 //!   `schem_planner:control` v2 C2S enum (14 actions incl. `ToggleEasyPlace`), with full `/schem`
 //!   command + tappable chat-button parity;
-//! - Opt-in (default OFF) Litematica-style **Easy Place** (`easy_core` / `easy_place`):
+//! - Default-ON (per-session `/schem easy off` opt-out, policy-gated) Litematica-style **Easy Place**
+//!   (`easy_core` / `easy_place`):
 //!   `interaction_key_mapping_triggered` (Use, main hand — touch Place included) traces the look ray
 //!   through cached `HoloSync` v3 + `SectionPlan::slot_at`, sends one closed `EasyPlaceRequest` over
 //!   optional `schem_planner:easy` v1 outside the client lock, and cancels vanilla Use only when that
@@ -1135,10 +1136,12 @@ impl Hooks for SchemPlanner {
                 session.stop_auto_readonly();
             }
             if !prefs.enabled || !prefs.easy_place_allow {
-                // Policy-off never silently resumes an old per-session opt-in when re-enabled;
-                // `holo_sig` covers `easy_on` / `easy_hold` / `easy_reach`, so the next flush
+                // Policy-off clears per-session overrides back to `None`, so re-enabling follows the
+                // configured `easy_place_default` / `easy_place_hold` instead of resurrecting stale
+                // state. `holo_sig` covers `easy_on` / `easy_hold` / `easy_reach`, so the next flush
                 // updates clients in place without rebuilding hologram geometry.
-                session.easy.enabled_override = Some(false);
+                session.easy.enabled_override = None;
+                session.easy.hold_override = None;
                 session.easy.last_req_tick = None;
                 session.easy.notice = None;
             }
@@ -1165,7 +1168,7 @@ mod tests {
     fn default_prefs_fit_phone_sidebar_budget() {
         let p = Prefs::default();
         assert!(p.enabled);
-        assert!((1..=9).contains(&p.hud_lines));
+        assert_eq!(p.hud_lines, 4, "phone default: four top-needed item rows");
         // Title + up to 5 status lines + 9 material rows <= 15 vanilla sidebar slots.
         assert!(5 + p.hud_lines <= 15);
         assert!((2..=16).contains(&p.range_span));
@@ -1178,9 +1181,12 @@ mod tests {
         assert!(!crate::auto_core::AutoState::default().enabled);
         assert!(p.auto_replace_wrong);
         assert!(p.easy_place_allow);
-        assert!(!p.easy_place_default, "Easy Place defaults OFF like Litematica");
+        assert!(p.easy_place_default, "Easy Place starts ON out of the box (v0.3.6)");
         assert!(p.easy_place_hold);
-        assert!(!crate::easy_core::EasyState::default().effective(true, false));
+        let easy = crate::easy_core::EasyState::default();
+        assert!(easy.effective(p.easy_place_allow, p.easy_place_default));
+        assert!(!easy.effective(false, p.easy_place_default));
+        assert!(easy.hold(p.easy_place_hold));
         assert!((1..=20).contains(&p.auto_interval));
         assert!((1..=4).contains(&p.auto_burst));
         assert!((20..=50).contains(&p.auto_reach_tenths));

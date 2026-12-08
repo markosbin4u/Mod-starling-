@@ -851,7 +851,7 @@ pub struct HoloSync {
     pub tint_mode: u8,
     /// [`FrameMode`] discriminant resolved on the server (`0` off, `1` layer ring, `2` full box).
     pub frame_mode: u8,
-    /// Server-resolved per-player Easy Place state (`/schem easy`, default OFF like Litematica).
+    /// Server-resolved per-player Easy Place state (`/schem easy`, default ON since v0.3.6).
     pub easy_on: bool,
     /// Server `easy_place_hold` setting (default ON): hold Use keeps placing every vanilla repeat.
     pub easy_hold: bool,
