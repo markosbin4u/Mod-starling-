@@ -4,6 +4,15 @@ Notable releases and workshop changes are recorded here, loosely following [Keep
 
 ## [Unreleased]
 
+## [schem_planner 0.3.5] - 2026-12-08
+
+### Changed
+- **Exact display name Litematica (`schem_planner`, `experimental`):** drops the `for Starling` suffix everywhere player- or catalog-facing — `sunrise-mod.toml` `name = "Litematica"`, Options > Mods / Controls category, help/keys/policy menu paths and EN/AR fallbacks, both guides, `mod.json` summaries/highlights, root `README.md`, `docs/ROADMAP.md` and `docs/SCHEMATICS.md`. The *unofficial Starling port inspired by Litematica — not affiliated with masa* note remains in the description, `msg.help_brand` and guides (not appended to the mod's name). Also restores the historical *formerly Schematic Build Planner* wording that v0.3.4's bulk rename had overwritten in `README.md`.
+- **Identity & wire unchanged:** `id = "schem_planner"`, `dist/schem_planner.smod`, `libschem_planner.so`, `schem_planner:holo` v3 / `control` v2 / `easy` v1, `LM` icon, `/litematica …` + `/schem …` handlers, `schem_planner.state.tsv` and compact `Schem: %s` sidebar title remain as in v0.3.4, so v0.3.5 updates in place over v0.3.1–v0.3.4. Counts: **369** EN/AR keys · **77** mod unit tests · **39** tooling tests; `schem-core` `0.2.0` and `infinite_trades` `0.1.0` (`de96fd80…`) unchanged.
+
+### Removed
+- **Unshipped planned-mod placeholders:** deleted the `## Roadmap` planned-mods table (and top-nav Roadmap link) from root `README.md`, the `## Planned mods` section (`veinminer_timber`, `harvest_care`, `gravestones`, Deco / Food pack) and `3–5 mods` growth target from `docs/ROADMAP.md`, replaced the `mod #2 and #3` / future content-pack milestones with shipped releases + on-device **Litematica** verification, and switched `docs/ADD_MOD.md`'s scaffold example to neutral `example_tweaks`. Guarded by `RepoDocsTests.test_no_unshipped_planned_mods_are_advertised` (**39** tooling tests).
+
 ## [schem_planner 0.3.4] - 2026-12-08
 
 ### Changed
