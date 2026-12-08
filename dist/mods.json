@@ -46,22 +46,22 @@
     {
       "id": "schem_planner",
       "name": "Schematic Build Planner",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "kind": "native",
       "side": "both",
       "license": "MIT",
       "authors": [
         "markosbin4u"
       ],
-      "summary_en": "Touch-first EN/AR schematic build planner with a Litematica-style translucent block-state hologram: import .litematic, .schem, .schematic and .nbt, count materials with live stack sizes, shulkers and double chests, build layer by layer with five-color verification, and move, rotate, mirror or tune the hologram from tappable chat controls.",
+      "summary_en": "Touch-first EN/AR schematic build planner with true-colour Litematica-style holograms, Balanced five-color verification, a single-layer floor ring, feet/ground alignment, a unified touch panel, a compact 15-line HUD, rebindable Controls (/schemkeys), and an opt-in (default OFF) Survival-fair auto-placer using real plain items in atomic per-block transactions.",
       "features": [
-        "Litematica-style client hologram: true block-state ghost models (follow layer / all layers / off), bounding-box, layer-plane and RGB origin guides, and five-color face verification (missing, wrong block, wrong state, extra, faint-green placed).",
-        "Phone-bounded rendering: 16x16x16 section cache, conservative full-cube interior face culling, at most 4 sections / 4,096 world reads / 512 detailed checks per client tick, zero world reads in the render hook, and nearest-first radius / copy / quad / section caps.",
-        "Optional typed schem_planner:holo sync (no whole-schematic resend per edit) with coalesced block/chunk invalidation for singleplayer, LAN and remote clients; client cache survives dimension swaps, reloads models on resource reload, and /schemholo reports live diagnostics.",
-        "Imports .litematic, Sponge .schem (v1-v3), vanilla structure .nbt and MCEdit .schematic (gzip, zlib or uncompressed NBT) with a safe-Rust, zero-crates.io inflater.",
-        "Live material list (Total / Carried / To gather) with real max stack sizes, shulker-box and double-chest counts, per-Y layer guide, personal 15-line sidebar / action bar, and JSON / Markdown / TSV exports.",
-        "Touch-first /schem and /schem holo controls for loading, origin nudging, 90-degree rotation, X/Z mirroring, layer stepping, ghost mode, placed tint, outlines, alpha, radius, HUD mode and Android folder import.",
-        "No automated block placement in public/community builds: reads placements, loaded blocks and inventory only; never places, breaks or gives blocks and never sends world-changing packets."
+        "Readable holograms: true-colour block-state ghost models (60% default opacity) with Models / Balanced (default) / Full tint; Balanced omits the cyan missing-shell wash while keeping wrong-block, wrong-state and extra shells, and equal-status shared shell faces are culled.",
+        "Single-layer floor guide by default: Off / Layer ring / Full box (one 4-edge ring at block floor Y + RGB origin axes instead of a Y+1 plane; /schem holo box remains as a compatibility alias).",
+        "Feet & ground alignment: /schem layer here uses your feet Y, accepts ~ / ~+N / ~-N offsets, and [At feet] / [On ground] (/schem origin ground [-16..16]) aligns the lowest non-empty layer with the nearby walkable surface.",
+        "Unified /schem touch panel + compact phone HUD (default ON): Layer Y progress is labeled separately from Items: <scope> (with an All-vs-tracked-layer material toggle), always within vanilla's 15-line sidebar.",
+        "Opt-in Survival-fair auto-placer (OFF per player, never persisted): /schem auto [on|off], /schem auto interval <1..20>, /schem auto burst <1..4> and /schem place once; consumes only pristine carried items within vanilla reach (2.0-5.0 blocks), never breaks or overwrites wrong blocks, and stages each block + exact stack shrink in one rollback-safe host.transaction.",
+        "Rebindable vanilla Controls + /schemkeys [list|bind|reset]: 13 quick actions (panel, holo, tint, frame, auto, place once, layer prev/next/at-feet, origin feet/ground, rotate 90, compact HUD) sent as closed, rate-limited schem_planner:control v1 actions with full /schem command and chat-button parity.",
+        "Imports .litematic v1-v7, Sponge .schem v1-v3, structure .nbt and MCEdit .schematic via a zero-dependency safe-Rust inflater; live stack / shulker / double-chest math, phone-bounded 16x16x16 section cache with zero world reads in submit, and 339 paired en_us / ar_sa strings."
       ],
       "tags": [
         "utility",
@@ -75,8 +75,8 @@
       "source": "mods/schem_planner",
       "readme": "mods/schem_planner/README.md",
       "package": "dist/schem_planner.smod",
-      "size": 183920,
-      "sha256": "5f3bd2a69203b7f3948a2a4efa1d898c294305834097d99ad3adfcebe81f2ba5",
+      "size": 242664,
+      "sha256": "a1fbdc78db652e04515d9d5bf00fa4cfb6343263eb8e6ae511843ee6faa23fbf",
       "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod"
     }
   ]

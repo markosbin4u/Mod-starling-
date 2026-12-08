@@ -1,6 +1,7 @@
 //! `/schem` command tree: permission-0, personal per player, touch-first clickable output.
-//! Every usage only reads files, registries, inventory and loaded blocks — never world writes,
-//! never `/setblock` or `/give`, no automated block placement in public builds.
+//! Also backs `run_control` (typed keybind actions) so every binding has exact command + chat-button
+//! parity. World writes happen only through the opt-in `/schem auto` / `/schem place once` path in
+//! `auto_place` (real pristine items, reach/permission/survival checks, one transaction per block).
 
 use std::fs;
 use std::sync::Arc;
@@ -17,9 +18,14 @@ use schem_core::plan::{
 };
 use schem_core::transform::{Mirror, Rotation};
 
+use crate::auto_core::{
+    CONTROL_MIN_INTERVAL, ground_origin_y, pick_ground_y,
+};
+use crate::controls::ControlAction;
 use crate::holo::{self, holo_mode_label, placed_style_label};
 use crate::holo_core::{
-    HoloMode, PlacedStyle, fnv1a64, next_holo_mode, parse_holo_mode_arg, parse_placed_arg,
+    FrameMode, HoloMode, PlacedStyle, TintMode, fnv1a64, next_frame_mode, next_holo_mode,
+    next_tint_mode, parse_frame_arg, parse_holo_mode_arg, parse_placed_arg, parse_tint_arg,
     parse_toggle_arg, step_override,
 };
 use crate::session::{
@@ -27,9 +33,10 @@ use crate::session::{
     short_dim, update_hud, verify_line,
 };
 use crate::text::{
-    AQUA, GOLD, GRAY, GREEN, RED, WHITE, YELLOW, colored, copy_button, heading, hud_mode_label,
-    layer_label, mirror_label, row, run_button, s, sort_label, tr0, tr1, tr2, tr3, tr4, tr5, tr6,
-    tr7, tr9, tr10, truncate_chars,
+    AQUA, GOLD, GRAY, GREEN, RED, WHITE, YELLOW, auto_pause_label, colored, copy_button,
+    frame_mode_label, heading, hud_mode_label, layer_label, mirror_label, row, run_button, s,
+    short_layer_label, sort_label, tint_mode_label, tr0, tr1, tr2, tr3, tr4, tr5, tr6, tr7, tr9,
+    tr10, truncate_chars,
 };
 use crate::{MOD_ID, Shared};
 
@@ -57,7 +64,7 @@ pub fn register(shared: &Arc<Shared>, ev: &mut RegisterCommandsEvent<'_>) {
         ("schem load [file:string]", load),
         ("schem load [file:string] [pos:block_pos]", load),
         ("schem unload", unload),
-        ("schem info", dashboard),
+        ("schem info", info_cmd),
         ("schem materials", materials),
         ("schem materials [page:integer(1,10000)]", materials),
         ("schem materials all", materials),
@@ -67,6 +74,8 @@ pub fn register(shared: &Arc<Shared>, ev: &mut RegisterCommandsEvent<'_>) {
         ("schem layers [page:integer(1,10000)]", layers),
         ("schem origin", origin_panel),
         ("schem origin here", origin_here),
+        ("schem origin ground", origin_ground),
+        ("schem origin ground [dy:integer(-16,16)]", origin_ground),
         ("schem origin set [pos:block_pos]", origin_set),
         (
             "schem origin move [dx:integer(-1000000,1000000)] [dy:integer(-1000000,1000000)] [dz:integer(-1000000,1000000)]",
@@ -87,16 +96,30 @@ pub fn register(shared: &Arc<Shared>, ev: &mut RegisterCommandsEvent<'_>) {
         ),
         ("schem hud", hud),
         ("schem hud [mode:word]", hud),
+        ("schem hud compact", hud_compact),
+        ("schem hud compact [state:word]", hud_compact),
+        ("schem hud items", hud_items),
+        ("schem hud items [scope:word]", hud_items),
         ("schem holo", holo_panel),
         ("schem holo [mode:word]", holo_set),
         ("schem holo placed", holo_placed),
         ("schem holo placed [style:word]", holo_placed),
+        ("schem holo tint", holo_tint),
+        ("schem holo tint [mode:word]", holo_tint),
+        ("schem holo frame", holo_frame),
+        ("schem holo frame [mode:word]", holo_frame),
         ("schem holo box", holo_box),
         ("schem holo box [state:word]", holo_box),
+        ("schem holo details", holo_details),
         ("schem holo alpha [pct:integer(0,95)]", holo_alpha),
         ("schem holo radius [blocks:integer(0,256)]", holo_radius),
         ("schem holo reset", holo_reset),
         ("schem holo refresh", holo_refresh),
+        ("schem auto", auto_cmd),
+        ("schem auto [state:word]", auto_cmd),
+        ("schem auto interval [ticks:integer(1,20)]", auto_interval_cmd),
+        ("schem auto burst [blocks:integer(1,4)]", auto_burst_cmd),
+        ("schem place once", place_once),
         ("schem verify", verify),
         ("schem export", export),
         ("schem export [format:word]", export),
@@ -187,7 +210,7 @@ fn help_lines() -> Vec<Text> {
     vec![
         heading(tr0(
             "msg.help_header",
-            "Schematic Build Planner - quick start (non-cheat)",
+            "Schematic Build Planner - quick start",
         )),
         tr0(
             "msg.help_import",
@@ -203,7 +226,7 @@ fn help_lines() -> Vec<Text> {
         ),
         tr0(
             "msg.help_layer",
-            "4. /schem layer single | above | below | here | next | prev | all, /schem layer at <Y>, /schem layer range <min> <max>, and /schem layers.",
+            "4. /schem layer here | ~ | ~+N | ~-N uses your feet Y; also single | above | below | next | prev | all, at <Y>, range <min> <max>.",
         ),
         tr0(
             "msg.help_materials",
@@ -211,16 +234,16 @@ fn help_lines() -> Vec<Text> {
         ),
         tr0(
             "msg.help_holo",
-            "6. /schem holo opens Litematica-style translucent ghosts: layer/all/off, placed tint, box, alpha and radius; /schemholo shows client status.",
+            "6. /schem and /schem holo share one touch panel: tint models/balanced/full, single layer ring / box, placed style, [At feet], [On ground].",
         ),
         tr0(
             "msg.help_export",
-            "7. /schem export [json|md|tsv] writes config/schematics/exports/; /schem hud toggles your personal HUD.",
+            "7. /schem auto [on|off] (default OFF), /schem place once, /schem hud compact|items, /schem export [json|md|tsv]; rebind keys in Controls or /schemkeys.",
         ),
         colored(
             tr0(
                 "msg.help_noncheat",
-                "Public-build safe: never places, breaks or gives blocks, sends no world-changing packets, and has no automated block placement.",
+                "Fair-play safe: auto-place is opt-in, consumes only your real plain items within reach, never breaks blocks or creates items, and commits block + item cost in one transaction.",
             ),
             GRAY,
         ),
@@ -234,69 +257,226 @@ fn help_lines() -> Vec<Text> {
 }
 
 fn controls_lines(session: &Session, prefs: Prefs) -> Vec<Text> {
+    unified_panel_lines(session, prefs)
+}
+
+fn auto_state_text(session: &Session, prefs: Prefs) -> (Text, &'static str) {
+    if !prefs.auto_place_allow {
+        return (tr0("msg.auto_state_blocked", "Off (policy)"), GRAY);
+    }
+    if let Some(pause) = session.auto.pause {
+        let item = session
+            .auto
+            .pause_item
+            .as_deref()
+            .map(|id| session.items.name_of(id));
+        return (
+            tr2(
+                "msg.auto_state_paused",
+                "%s: %s",
+                if session.auto.enabled {
+                    tr0("msg.state_on", "On")
+                } else {
+                    tr0("msg.state_off", "Off")
+                },
+                auto_pause_label(pause, item.as_deref()),
+            ),
+            if session.auto.enabled { YELLOW } else { GRAY },
+        );
+    }
+    if session.auto.enabled {
+        (tr0("msg.state_on", "On"), GREEN)
+    } else {
+        (tr0("msg.state_off", "Off"), GRAY)
+    }
+}
+
+/// One-screen phone panel shared by `/schem` and `/schem holo`: unambiguous layer-vs-material
+/// lines, then compact tappable rows for layers, feet/ground anchors, hologram and auto-place.
+fn unified_panel_lines(session: &Session, prefs: Prefs) -> Vec<Text> {
+    let p = &session.placement;
+    let size = schematic_size(&p.schematic);
     let step = session.move_step;
     let mode = session.effective_holo_mode(prefs);
-    vec![
-        tr0("msg.controls_title", "Touch controls:"),
+    let tint = session.effective_holo_tint(prefs);
+    let frame = session.effective_holo_frame(prefs);
+    let placed = session.effective_holo_placed(prefs);
+    let tracked = session
+        .last_tracked_y
+        .or_else(|| session.progress.as_ref().map(|pr| pr.y));
+    let mat_mode = session.hud_material_mode(tracked);
+    let summary = session.summary_for(mat_mode, session.effective_sort(prefs));
+    let all_summary = if mat_mode == LayerMode::All {
+        None
+    } else {
+        Some(session.summary_for(LayerMode::All, session.effective_sort(prefs)))
+    };
+    let (auto_text, auto_color) = auto_state_text(session, prefs);
+    let mut layer_row = vec![
+        run_button(tr0("msg.prev", "[< Prev]"), "/schem layer prev".into(), GREEN),
+        run_button(tr0("msg.ctl_at_feet", "[At feet]"), "/schem layer here".into(), GREEN),
+        run_button(tr0("msg.next", "[Next >]"), "/schem layer next".into(), GREEN),
+    ];
+    if session.layer_mode == LayerMode::All {
+        layer_row.push(run_button(
+            tr1(
+                "msg.ctl_items_scope",
+                "[Items: %s]",
+                short_layer_label(mat_mode),
+            ),
+            "/schem hud items".into(),
+            GOLD,
+        ));
+    } else {
+        layer_row.push(run_button(tr0("msg.ctl_all", "[All]"), "/schem layer all".into(), GOLD));
+    }
+    layer_row.push(run_button(s("[Y]"), "/schem layer".into(), AQUA));
+
+    let mut out = vec![
+        heading(tr5(
+            "msg.panel_title",
+            "%s [%sx%sx%s] @ %s",
+            s(truncate_chars(&p.file_name, 24)),
+            s(size[0]),
+            s(size[1]),
+            s(size[2]),
+            s(short_dim(&session.dimension)),
+        )),
+        match session.progress.as_ref().filter(|pr| pr.complete) {
+            Some(pr) => tr5(
+                "msg.panel_layer",
+                "Layer: %s | Y=%s: %s/%s (%s%)",
+                short_layer_label(session.layer_mode),
+                s(pr.y),
+                s(pr.placed),
+                s(pr.total),
+                s(session::progress_pct(pr)),
+            ),
+            None => tr1(
+                "msg.panel_layer_only",
+                "Layer: %s (see /schem verify)",
+                short_layer_label(session.layer_mode),
+            ),
+        },
+        if let Some(all) = &all_summary {
+            tr6(
+                "msg.panel_items_both",
+                "Items %s: %s/%s (left %s) | All: %s units, %s shulk left",
+                short_layer_label(mat_mode),
+                s(summary.useful_carried_units),
+                s(summary.total_units),
+                s(summary.to_gather_units),
+                s(all.to_gather_units),
+                s(all.remaining_shulker_boxes),
+            )
+        } else {
+            tr5(
+                "msg.panel_items_all",
+                "Items (ALL layers): carried %s / total %s | left %s | %s shulkers left (%s types)",
+                s(summary.useful_carried_units),
+                s(summary.total_units),
+                s(summary.to_gather_units),
+                s(summary.remaining_shulker_boxes),
+                s(summary.rows.len()),
+            )
+        },
+        row(layer_row),
         row(vec![
-            run_button(
-                tr1("msg.ctl_holo", "[Holo: %s]", holo_mode_label(mode)),
-                "/schem holo".into(),
-                if mode == HoloMode::Off { GRAY } else { AQUA },
-            ),
-            run_button(
-                tr0("msg.ctl_holo_cycle", "[Cycle ghosts]"),
-                "/schem holo toggle".into(),
-                AQUA,
-            ),
-            run_button(
-                tr0("msg.ctl_holo_placed", "[Placed tint]"),
-                "/schem holo placed".into(),
-                GREEN,
-            ),
-            run_button(
-                tr0("msg.ctl_holo_box", "[Box]"),
-                "/schem holo box".into(),
-                YELLOW,
-            ),
-            run_button(
-                tr0("msg.ctl_holo_refresh", "[Redraw]"),
-                "/schem holo refresh".into(),
-                GOLD,
-            ),
-        ]),
-        row(vec![
-            run_button(tr0("msg.ctl_nudge", "[Move]"), "/schem origin".into(), AQUA),
-            run_button(
-                tr0("msg.ctl_here", "[Origin here]"),
-                "/schem origin here".into(),
-                AQUA,
-            ),
-            run_button(
-                tr0("msg.ctl_rotate", "[Rotate 90]"),
-                "/schem rotate".into(),
-                YELLOW,
-            ),
+            run_button(tr0("msg.ctl_origin_feet", "[Origin feet]"), "/schem origin here".into(), AQUA),
+            run_button(tr0("msg.ctl_on_ground", "[On ground]"), "/schem origin ground".into(), AQUA),
+            run_button(s("[Ground -1]"), "/schem origin ground -1".into(), AQUA),
+            run_button(tr1("msg.ctl_move_step", "[Move +-%s]", s(step)), "/schem origin".into(), WHITE),
+            run_button(tr0("msg.ctl_rotate", "[Rotate 90]"), "/schem rotate".into(), YELLOW),
             run_button(tr0("msg.ctl_mirror", "[Mirror]"), "/schem mirror".into(), YELLOW),
         ]),
         row(vec![
-            run_button(tr0("msg.prev", "[< Prev]"), "/schem layer prev".into(), GREEN),
-            run_button(tr0("msg.next", "[Next >]"), "/schem layer next".into(), GREEN),
-            run_button(tr0("msg.ctl_layer", "[Layers]"), "/schem layer".into(), GREEN),
-            run_button(tr0("msg.ctl_all", "[All]"), "/schem layer all".into(), GREEN),
             run_button(
-                tr0("msg.ctl_materials", "[Materials]"),
-                "/schem materials".into(),
+                tr1("msg.ctl_holo_short", "[Holo: %s]", holo_mode_label(mode)),
+                "/schem holo toggle".into(),
+                if mode == HoloMode::Off { GRAY } else { AQUA },
+            ),
+            run_button(
+                tr1("msg.ctl_tint", "[Tint: %s]", tint_mode_label(tint)),
+                "/schem holo tint".into(),
+                AQUA,
+            ),
+            run_button(
+                tr1("msg.ctl_frame", "[Frame: %s]", frame_mode_label(frame)),
+                "/schem holo frame".into(),
+                if frame == FrameMode::Off { GRAY } else { AQUA },
+            ),
+            run_button(
+                tr1("msg.ctl_placed_short", "[Placed: %s]", placed_style_label(placed)),
+                "/schem holo placed".into(),
+                if placed == PlacedStyle::Faint { GREEN } else { GRAY },
+            ),
+        ]),
+        row(vec![
+            run_button(
+                tr1("msg.ctl_auto", "[Auto: %s]", auto_text),
+                "/schem auto".into(),
+                auto_color,
+            ),
+            run_button(tr0("msg.ctl_place_once", "[Place once]"), "/schem place once".into(), YELLOW),
+            run_button(
+                tr0("msg.ctl_hud", "[HUD]"),
+                "/schem hud".into(),
                 GOLD,
             ),
+            run_button(
+                tr0("msg.ctl_compact", "[Compact HUD]"),
+                "/schem hud compact".into(),
+                GOLD,
+            ),
+        ]),
+        row(vec![
+            run_button(tr0("msg.ctl_materials", "[Materials]"), "/schem materials".into(), GOLD),
+            run_button(tr0("msg.holo_btn_verify", "[Verify]"), "/schem verify".into(), GREEN),
+            run_button(s("[Files]"), "/schem list".into(), GREEN),
             run_button(tr0("msg.ctl_export", "[Export]"), "/schem export".into(), AQUA),
+            run_button(
+                if session.panel_compact {
+                    tr0("msg.ctl_details", "[Details]")
+                } else {
+                    tr0("msg.ctl_less", "[Less]")
+                },
+                "/schem holo details".into(),
+                WHITE,
+            ),
             run_button(tr0("msg.ctl_unload", "[Unload]"), "/schem unload".into(), RED),
         ]),
-        tr1(
-            "msg.move_title",
-            "Tap to nudge origin (step %s):",
-            s(step),
+    ];
+    if !session.panel_compact {
+        // Only hologram sliders/diagnostics here: `info_lines` already appends `controls_lines`,
+        // so calling `info_lines` back from here would both duplicate the summary and recurse.
+        out.extend(holo_detail_lines(session, prefs));
+    }
+    out
+}
+
+fn holo_detail_lines(session: &Session, prefs: Prefs) -> Vec<Text> {
+    let alpha = session.effective_holo_alpha(prefs);
+    let radius = session.effective_holo_radius(prefs);
+    let alpha_down = step_override(Some(alpha), prefs.holo_alpha, -10, 12, 90);
+    let alpha_up = step_override(Some(alpha), prefs.holo_alpha, 10, 12, 90);
+    let rad_down = step_override(Some(radius), prefs.holo_radius, -16, 16, 192);
+    let rad_up = step_override(Some(radius), prefs.holo_radius, 16, 16, 192);
+    vec![
+        tr2(
+            "msg.holo_layer",
+            "Layer filter: %s | Face overlay: %s%% (Options > Mods > Schematic Build Planner > Hologram)",
+            layer_label(session.layer_mode),
+            s(prefs.holo_overlay_alpha),
         ),
+        row(vec![
+            run_button(s(&format!("[Alpha {alpha}% -10]")), format!("/schem holo alpha {alpha_down}"), AQUA),
+            run_button(s("[Alpha +10]"), format!("/schem holo alpha {alpha_up}"), AQUA),
+            run_button(s(&format!("[Radius {radius} -16]")), format!("/schem holo radius {rad_down}"), AQUA),
+            run_button(s("[Radius +16]"), format!("/schem holo radius {rad_up}"), AQUA),
+            run_button(tr0("msg.holo_btn_reset", "[Defaults]"), "/schem holo reset".into(), WHITE),
+            run_button(tr0("msg.ctl_holo_refresh", "[Redraw]"), "/schem holo refresh".into(), GOLD),
+        ]),
+        holo::legend_line(),
     ]
 }
 
@@ -648,6 +828,16 @@ fn info_lines(session: &Session, prefs: Prefs) -> Vec<Text> {
     out
 }
 
+fn info_cmd(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
+    let (player, prefs) = player_guard(shared, host, cmd)?;
+    let lines = with_session(shared, host, player, prefs, |session, _| {
+        Ok(info_lines(session, prefs))
+    })?;
+    let count = lines.len() as i32;
+    send(host, Some(player), lines);
+    Ok(count)
+}
+
 fn dashboard(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
     let (player, prefs) = player_guard(shared, host, cmd)?;
     let uuid = player.uuid();
@@ -662,7 +852,13 @@ fn dashboard(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvoc
         session.refresh_carried(host, player);
     }
     update_hud(host, player, session, prefs, now, true);
-    let lines = info_lines(session, prefs);
+    // Default `/schem` is one phone screen; `[Details]` (`/schem holo details`) expands sliders,
+    // and `/schem info` (or expanded mode) includes the full text summary above the same panel.
+    let lines = if session.panel_compact {
+        unified_panel_lines(session, prefs)
+    } else {
+        info_lines(session, prefs)
+    };
     drop(store);
     let count = lines.len() as i32;
     send(host, Some(player), lines);
@@ -962,12 +1158,18 @@ fn origin_panel_lines(session: &Session) -> Vec<Text> {
             run_button(s("[Step 8]"), "/schem step 8".into(), GOLD),
             run_button(s("[Step 16]"), "/schem step 16".into(), GOLD),
             run_button(
-                tr0("msg.ctl_here", "[Origin here]"),
+                tr0("msg.ctl_origin_feet", "[Origin feet]"),
                 "/schem origin here".into(),
                 GREEN,
             ),
-            run_button(tr0("msg.ctl_holo_panel", "[Hologram]"), "/schem holo".into(), AQUA),
-            run_button(tr0("msg.ctl_info", "[Info]"), "/schem".into(), GRAY),
+            run_button(
+                tr0("msg.ctl_on_ground", "[On ground]"),
+                "/schem origin ground".into(),
+                GREEN,
+            ),
+            run_button(s("[Ground -1]"), "/schem origin ground -1".into(), AQUA),
+            run_button(tr0("msg.ctl_holo_panel", "[Panel]"), "/schem holo".into(), AQUA),
+            run_button(tr0("msg.ctl_info", "[Panel]"), "/schem".into(), GRAY),
         ]),
     ]
 }
@@ -1022,6 +1224,78 @@ fn origin_here(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInv
     let lines = with_session(shared, host, player, prefs, |session, host| {
         set_origin_and_layers(session, host, prefs, pos)?;
         Ok(origin_panel_lines(session))
+    })?;
+    send(host, Some(player), lines);
+    Ok(1)
+}
+
+/// Highest walkable surface at the player's column (`feet+2` down to `feet-16`, at most 19
+/// resident block reads; unloaded cells count as non-solid, never loading chunks).
+pub fn ground_surface_y(host: &dyn Host, player: PlayerRef) -> i32 {
+    let feet = player_block_pos(host, player);
+    let Some(level) = player.level(host) else {
+        return feet[1];
+    };
+    pick_ground_y(
+        feet[1],
+        2,
+        16,
+        |y| {
+            level.block_state(host, [feet[0], y, feet[2]]).is_some_and(|st| {
+                let states = host.block_states();
+                states.is_air(st).unwrap_or(false) || states.replaceable(st).unwrap_or(false)
+            })
+        },
+        |y| {
+            level.block_state(host, [feet[0], y, feet[2]]).is_some_and(|st| {
+                let states = host.block_states();
+                !states.is_air(st).unwrap_or(true) && !states.replaceable(st).unwrap_or(false)
+            })
+        },
+    )
+}
+
+fn apply_ground_origin(
+    session: &mut Session,
+    host: &dyn Host,
+    prefs: Prefs,
+    feet: [i32; 3],
+    surface_y: i32,
+    dy: i32,
+) -> Result<([i32; 3], i32), Box<Text>> {
+    let lowest = session
+        .plan
+        .non_empty_y()
+        .map(|(lo, _)| lo)
+        .unwrap_or_else(|| session.placement.bounds().0[1]);
+    let next_y = ground_origin_y(surface_y, dy, session.placement.origin[1], lowest)
+        .ok_or_else(|| fail(out_of_world()))?;
+    let next = [feet[0], next_y, feet[2]];
+    set_origin_and_layers(session, host, prefs, next)?;
+    Ok((next, surface_y))
+}
+
+fn origin_ground(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
+    let (player, prefs) = player_guard(shared, host, cmd)?;
+    let dy = arg_int(cmd, "dy").unwrap_or(0).clamp(-16, 16);
+    let feet = player_block_pos(host, player);
+    let surface = ground_surface_y(host, player);
+    let lines = with_session(shared, host, player, prefs, |session, host| {
+        let (now, surface_y) = apply_ground_origin(session, host, prefs, feet, surface, dy)?;
+        let mut out = vec![colored(
+            tr5(
+                "msg.origin_grounded",
+                "Grounded on Y=%s (dy %s): origin %s, %s, %s (lowest non-empty layer aligned).",
+                s(surface_y),
+                s(dy),
+                s(now[0]),
+                s(now[1]),
+                s(now[2]),
+            ),
+            GREEN,
+        )];
+        out.extend(origin_panel_lines(session).into_iter().skip(1));
+        Ok(out)
     })?;
     send(host, Some(player), lines);
     Ok(1)
@@ -1182,44 +1456,81 @@ fn reanchor(mode: LayerMode, y: i32) -> LayerMode {
     }
 }
 
+/// Feet-relative Y coordinate: `"~"` = `feet_y`, `"~+2"` / `"~2"` / `"~-3"` = `feet_y + delta`,
+/// or an absolute `i32` (`"-60"`). Overflow is rejected (`None`), never wrapped.
+pub fn parse_rel_y(raw: &str, feet_y: i32) -> Option<i32> {
+    let raw = raw.trim();
+    if let Some(rest) = raw.strip_prefix('~') {
+        let delta: i64 = if rest.is_empty() { 0 } else { rest.parse().ok()? };
+        return i32::try_from(i64::from(feet_y) + delta).ok();
+    }
+    raw.parse::<i32>().ok()
+}
+
 pub fn resolve_layer_arg(
     raw: &str,
     current: LayerMode,
-    anchor: i32,
+    step_anchor: i32,
+    feet_y: i32,
     prefs: Prefs,
     plan: &plan::PlacementPlan,
 ) -> Result<LayerMode, String> {
-    match raw.trim().to_ascii_lowercase().as_str() {
+    let lower = raw.trim().to_ascii_lowercase();
+    let single_base = if current == LayerMode::All {
+        LayerMode::Single(step_anchor)
+    } else {
+        current
+    };
+    match lower.as_str() {
         "all" => Ok(LayerMode::All),
-        "here" => Ok(reanchor(
-            if current == LayerMode::All {
-                LayerMode::Single(anchor)
-            } else {
-                current
-            },
-            anchor,
-        )),
-        "single" => Ok(LayerMode::Single(anchor)),
-        "above" => Ok(LayerMode::Above(anchor)),
-        "below" => Ok(LayerMode::Below(anchor)),
-        "range" => Ok(plan::layer_from_kind(4, anchor, prefs.range_span)),
+        "here" | "~" | "feet" => Ok(reanchor(single_base, feet_y)),
+        "single" => Ok(LayerMode::Single(feet_y)),
+        "above" => Ok(LayerMode::Above(feet_y)),
+        "below" => Ok(LayerMode::Below(feet_y)),
+        "range" => Ok(plan::layer_from_kind(4, feet_y, prefs.range_span)),
         "next" => Ok(reanchor(
-            if current == LayerMode::All {
-                LayerMode::Single(anchor)
-            } else {
-                current
-            },
-            plan.step_layer(anchor, 1, prefs.skip_empty_layers),
+            single_base,
+            plan.step_layer(step_anchor, 1, prefs.skip_empty_layers),
         )),
         "prev" | "previous" => Ok(reanchor(
-            if current == LayerMode::All {
-                LayerMode::Single(anchor)
-            } else {
-                current
-            },
-            plan.step_layer(anchor, -1, prefs.skip_empty_layers),
+            single_base,
+            plan.step_layer(step_anchor, -1, prefs.skip_empty_layers),
         )),
-        other => plan::parse_layer_token(other),
+        other => {
+            // Bare `~±N`, `+N` is not absolute (only `~+N` or signed `-N` / digits).
+            if other.starts_with('~') {
+                return parse_rel_y(other, feet_y)
+                    .map(LayerMode::Single)
+                    .ok_or_else(|| format!("invalid feet-relative Y {raw:?}"));
+            }
+            if let Some((kind, rest)) = other.split_once(':')
+                && matches!(kind, "single" | "at" | "above" | "below" | "range")
+                && (rest.contains('~') || rest.contains(".."))
+            {
+                let norm = rest.replace("..", ":");
+                let mut parts = norm.split(':');
+                let rel = |p: Option<&str>| -> Result<String, String> {
+                    parse_rel_y(p.unwrap_or(""), feet_y)
+                        .map(|y| y.to_string())
+                        .ok_or_else(|| format!("invalid feet-relative Y in {raw:?}"))
+                };
+                let canon = match kind {
+                    "range" => format!("range:{}:{}", rel(parts.next())?, rel(parts.next())?),
+                    "at" => format!("single:{}", rel(parts.next())?),
+                    _ => format!("{kind}:{}", rel(parts.next())?),
+                };
+                if parts.next().is_some() {
+                    return Err(format!("trailing fields in {raw:?}"));
+                }
+                return plan::parse_layer_token(&canon);
+            }
+            if let Some(y) = parse_rel_y(other, feet_y).filter(|_| {
+                other.starts_with('-') || other.bytes().all(|b| b.is_ascii_digit())
+            }) {
+                return Ok(LayerMode::Single(y));
+            }
+            plan::parse_layer_token(other)
+        }
     }
 }
 
@@ -1240,13 +1551,14 @@ fn layer_panel_lines(session: &Session) -> Vec<Text> {
             run_button(s("[+5]"), "/schem layer step 5".into(), GREEN),
         ]),
         row(vec![
-            run_button(s("[Single here]"), "/schem layer single".into(), AQUA),
-            run_button(s("[Above here]"), "/schem layer above".into(), AQUA),
-            run_button(s("[Below here]"), "/schem layer below".into(), AQUA),
-            run_button(s("[Range here]"), "/schem layer range".into(), AQUA),
+            run_button(tr0("msg.ctl_at_feet", "[At feet]"), "/schem layer here".into(), GREEN),
+            run_button(s("[Single]"), "/schem layer single".into(), AQUA),
+            run_button(s("[Above]"), "/schem layer above".into(), AQUA),
+            run_button(s("[Below]"), "/schem layer below".into(), AQUA),
+            run_button(s("[Range]"), "/schem layer range".into(), AQUA),
             run_button(tr0("msg.ctl_all", "[All]"), "/schem layer all".into(), GOLD),
             run_button(s("[Y list]"), "/schem layers".into(), YELLOW),
-            run_button(tr0("msg.ctl_holo_panel", "[Hologram]"), "/schem holo".into(), AQUA),
+            run_button(tr0("msg.ctl_holo_panel", "[Panel]"), "/schem".into(), AQUA),
         ]),
         verify_line(session),
     ]
@@ -1268,7 +1580,18 @@ fn apply_layer(
             return Err(fail(no_placement()));
         };
         let next = choose(session, py, prefs)?;
+        if next != session.layer_mode && session.auto.enabled {
+            // Keep enabled but clear stale pause + restart bottom-up window at the new layer.
+            session.auto.pause = None;
+            session.auto.pause_item = None;
+            session.auto.mark_run(now.saturating_sub(20));
+            shared.wake_auto();
+        }
         session.layer_mode = next;
+        session.last_tracked_y = match next {
+            LayerMode::Single(y) => Some(y),
+            _ => None,
+        };
         session.progress = None;
         session.invalidate_hud();
         update_hud(host, player, session, prefs, now, true);
@@ -1290,9 +1613,16 @@ fn layer_set(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvoc
     let (player, prefs) = player_guard(shared, host, cmd)?;
     let raw = arg_str(cmd, "mode").unwrap_or("").to_string();
     apply_layer(shared, host, player, prefs, |session, py, prefs| {
-        let anchor = current_anchor_y(session, py);
-        resolve_layer_arg(&raw, session.layer_mode, anchor, prefs, &session.plan)
-            .map_err(|_| fail(layer_bad(&raw)))
+        let step_anchor = current_anchor_y(session, py);
+        resolve_layer_arg(
+            &raw,
+            session.layer_mode,
+            step_anchor,
+            py,
+            prefs,
+            &session.plan,
+        )
+        .map_err(|_| fail(layer_bad(&raw)))
     })
 }
 
@@ -1329,7 +1659,7 @@ fn layer_range(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInv
 fn layer_bad(raw: &str) -> Text {
     tr1(
         "msg.layer_bad",
-        "Unknown layer mode '%s'. Try all, single, above, below, range, here, next, prev, at <Y>, range <min> <max>, or quoted \"single:Y\".",
+        "Unknown layer mode '%s'. Try here, ~, ~+N, ~-N, <Y>, single, above, below, range, all, next, prev, at <Y>, range <min> <max>, or quoted \"single:~+1\" / \"single:Y\".",
         s(raw),
     )
 }
@@ -1372,6 +1702,72 @@ fn hud(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation)
     Ok(effective as i32)
 }
 
+fn hud_compact(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
+    let (player, prefs) = player_guard(shared, host, cmd)?;
+    let raw = arg_str(cmd, "state").map(str::to_string);
+    let uuid = player.uuid();
+    let mut store = Store::lock(&shared.store);
+    let now = store.tick;
+    let Some(session) = store.sessions.get_mut(&uuid) else {
+        return Err(fail(no_placement()));
+    };
+    let next = match raw.as_deref() {
+        None => Some(!session.effective_hud_compact(prefs)),
+        Some(text) => parse_toggle_arg(text)
+            .ok_or_else(|| fail(tr1("msg.bad_arg", "Invalid value: %s", s(text))))?,
+    };
+    session.hud_compact_override = next;
+    session.invalidate_hud();
+    update_hud(host, player, session, prefs, now, true);
+    let effective = session.effective_hud_compact(prefs);
+    drop(store);
+    shared.mark_hud_dirty();
+    let state = if effective {
+        tr0("msg.state_on", "On")
+    } else {
+        tr0("msg.state_off", "Off")
+    };
+    send(
+        host,
+        Some(player),
+        vec![tr1("msg.hud_compact_set", "Compact HUD: %s.", state)],
+    );
+    Ok(1)
+}
+
+fn hud_items(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
+    let (player, prefs) = player_guard(shared, host, cmd)?;
+    let raw = arg_str(cmd, "scope").map(str::to_string);
+    let uuid = player.uuid();
+    let mut store = Store::lock(&shared.store);
+    let now = store.tick;
+    let Some(session) = store.sessions.get_mut(&uuid) else {
+        return Err(fail(no_placement()));
+    };
+    let next = match raw.as_deref().map(|v| v.trim().to_ascii_lowercase()) {
+        None => !session.hud_items_layer,
+        Some(v) if matches!(v.as_str(), "layer" | "single" | "tracked" | "y") => true,
+        Some(v) if matches!(v.as_str(), "all" | "total" | "scope" | "default") => false,
+        Some(v) => return Err(fail(tr1("msg.bad_arg", "Invalid value: %s", s(v)))),
+    };
+    session.hud_items_layer = next;
+    session.invalidate_hud();
+    update_hud(host, player, session, prefs, now, true);
+    drop(store);
+    shared.mark_hud_dirty();
+    let scope = if next {
+        tr0("msg.items_scope_layer", "tracked layer Y")
+    } else {
+        tr0("msg.items_scope_mode", "layer mode / all layers")
+    };
+    send(
+        host,
+        Some(player),
+        vec![tr1("msg.hud_items_set", "HUD materials now follow: %s.", scope)],
+    );
+    Ok(1)
+}
+
 pub fn resolve_alpha_override(arg: Option<i32>) -> Result<Option<u32>, ()> {
     match arg {
         None | Some(0) => Ok(None),
@@ -1396,91 +1792,10 @@ pub fn resolve_holo_mode(raw: &str, current: HoloMode) -> Option<Option<HoloMode
     }
 }
 
-fn holo_panel_lines(session: &Session, prefs: Prefs) -> Vec<Text> {
-    let mode = session.effective_holo_mode(prefs);
-    let placed = session.effective_holo_placed(prefs);
-    let boxed = session.effective_holo_box(prefs);
-    let alpha = session.effective_holo_alpha(prefs);
-    let radius = session.effective_holo_radius(prefs);
-    let alpha_down = step_override(Some(alpha), prefs.holo_alpha, -10, 12, 90);
-    let alpha_up = step_override(Some(alpha), prefs.holo_alpha, 10, 12, 90);
-    let rad_down = step_override(Some(radius), prefs.holo_radius, -16, 16, 192);
-    let rad_up = step_override(Some(radius), prefs.holo_radius, 16, 16, 192);
-    let mode_btn = |label: Text, arg: &str, active: bool| {
-        run_button(
-            label,
-            format!("/schem holo {arg}"),
-            if active { GREEN } else { GRAY },
-        )
-    };
-    let box_state = if boxed {
-        tr0("msg.state_on", "On")
-    } else {
-        tr0("msg.state_off", "Off")
-    };
-    vec![
-        heading(tr0(
-            "msg.holo_header",
-            "Hologram - Litematica-style ghost & verifier",
-        )),
-        tr5(
-            "msg.holo_status",
-            "Mode: %s | Placed: %s | Box: %s | Ghost alpha: %s%% | Radius: %s",
-            holo_mode_label(mode),
-            placed_style_label(placed),
-            box_state,
-            s(alpha),
-            s(radius),
-        ),
-        tr2(
-            "msg.holo_layer",
-            "Layer filter: %s | Face overlay: %s%% (Options > Mods > Schematic Build Planner > Hologram)",
-            layer_label(session.layer_mode),
-            s(prefs.holo_overlay_alpha),
-        ),
-        row(vec![
-            mode_btn(tr0("msg.holo_btn_layer", "[Follow layer]"), "layer", mode == HoloMode::Layer),
-            mode_btn(tr0("msg.holo_btn_all", "[All layers]"), "all", mode == HoloMode::All),
-            mode_btn(tr0("msg.holo_btn_off", "[Off]"), "off", mode == HoloMode::Off),
-        ]),
-        row(vec![
-            run_button(
-                tr1("msg.holo_btn_placed", "[Placed: %s]", placed_style_label(placed)),
-                "/schem holo placed".into(),
-                if placed == PlacedStyle::Faint { GREEN } else { GRAY },
-            ),
-            run_button(
-                tr1(
-                    "msg.holo_btn_box",
-                    "[Box: %s]",
-                    if boxed { tr0("msg.state_on", "On") } else { tr0("msg.state_off", "Off") },
-                ),
-                "/schem holo box".into(),
-                if boxed { YELLOW } else { GRAY },
-            ),
-            run_button(tr0("msg.holo_btn_reset", "[Defaults]"), "/schem holo reset".into(), WHITE),
-            run_button(tr0("msg.ctl_holo_refresh", "[Redraw]"), "/schem holo refresh".into(), GOLD),
-        ]),
-        row(vec![
-            run_button(s("[Alpha -10]"), format!("/schem holo alpha {alpha_down}"), AQUA),
-            run_button(s("[Alpha +10]"), format!("/schem holo alpha {alpha_up}"), AQUA),
-            run_button(s("[Radius -16]"), format!("/schem holo radius {rad_down}"), AQUA),
-            run_button(s("[Radius +16]"), format!("/schem holo radius {rad_up}"), AQUA),
-        ]),
-        holo::legend_line(),
-        row(vec![
-            run_button(tr0("msg.ctl_layer", "[Layers]"), "/schem layer".into(), GREEN),
-            run_button(tr0("msg.holo_btn_verify", "[Verify]"), "/schem verify".into(), GREEN),
-            run_button(tr0("msg.holo_btn_client", "[Client status]"), "/schemholo".into(), AQUA),
-            run_button(tr0("msg.ctl_info", "[Info]"), "/schem".into(), GRAY),
-        ]),
-    ]
-}
-
 fn holo_panel(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
     let (player, prefs) = player_guard(shared, host, cmd)?;
     let lines = with_session(shared, host, player, prefs, |session, _| {
-        Ok(holo_panel_lines(session, prefs))
+        Ok(unified_panel_lines(session, prefs))
     })?;
     send(host, Some(player), lines);
     Ok(1)
@@ -1493,7 +1808,7 @@ fn holo_set(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvoca
         let next = resolve_holo_mode(&raw, session.effective_holo_mode(prefs))
             .ok_or_else(|| fail(tr1("msg.bad_arg", "Invalid value: %s", s(&raw))))?;
         session.holo_mode_override = next;
-        Ok(holo_panel_lines(session, prefs))
+        Ok(unified_panel_lines(session, prefs))
     })?;
     send(host, Some(player), lines);
     Ok(1)
@@ -1512,23 +1827,127 @@ fn holo_placed(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInv
                 .ok_or_else(|| fail(tr1("msg.bad_arg", "Invalid value: %s", s(text))))?,
         };
         session.holo_placed_override = next;
-        Ok(holo_panel_lines(session, prefs))
+        Ok(unified_panel_lines(session, prefs))
     })?;
     send(host, Some(player), lines);
     Ok(1)
 }
 
+fn resolve_tint_override(
+    raw: Option<&str>,
+    current: TintMode,
+) -> Result<Option<TintMode>, ()> {
+    match raw.map(|v| v.trim().to_ascii_lowercase()) {
+        None => Ok(Some(next_tint_mode(current))),
+        Some(v) if matches!(v.as_str(), "toggle" | "cycle" | "next") => {
+            Ok(Some(next_tint_mode(current)))
+        }
+        Some(v) => parse_tint_arg(&v).ok_or(()),
+    }
+}
+
+fn resolve_frame_override(
+    raw: Option<&str>,
+    current: FrameMode,
+) -> Result<Option<FrameMode>, ()> {
+    match raw.map(|v| v.trim().to_ascii_lowercase()) {
+        None => Ok(Some(next_frame_mode(current))),
+        Some(v) if matches!(v.as_str(), "toggle" | "cycle" | "next") => {
+            Ok(Some(next_frame_mode(current)))
+        }
+        Some(v) => parse_frame_arg(&v).ok_or(()),
+    }
+}
+
+fn set_tint(session: &mut Session, next: Option<TintMode>) {
+    session.holo_tint_override = next;
+    // `SectionKey.tint` changes on sync; also drop client caches immediately.
+    session.request_holo_full();
+    session.invalidate_hud();
+}
+
+fn set_frame(session: &mut Session, next: Option<FrameMode>) {
+    session.holo_frame_override = next;
+    session.invalidate_hud();
+}
+
+fn holo_tint(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
+    let (player, prefs) = player_guard(shared, host, cmd)?;
+    let raw = arg_str(cmd, "mode").map(str::to_string);
+    let lines = with_session(shared, host, player, prefs, |session, _| {
+        let next = resolve_tint_override(raw.as_deref(), session.effective_holo_tint(prefs))
+            .map_err(|()| {
+                fail(tr1(
+                    "msg.bad_arg",
+                    "Invalid value: %s",
+                    s(raw.as_deref().unwrap_or("")),
+                ))
+            })?;
+        set_tint(session, next);
+        Ok(unified_panel_lines(session, prefs))
+    })?;
+    send(host, Some(player), lines);
+    Ok(1)
+}
+
+fn holo_frame(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
+    let (player, prefs) = player_guard(shared, host, cmd)?;
+    let raw = arg_str(cmd, "mode").map(str::to_string);
+    let lines = with_session(shared, host, player, prefs, |session, _| {
+        let next = resolve_frame_override(raw.as_deref(), session.effective_holo_frame(prefs))
+            .map_err(|()| {
+                fail(tr1(
+                    "msg.bad_arg",
+                    "Invalid value: %s",
+                    s(raw.as_deref().unwrap_or("")),
+                ))
+            })?;
+        set_frame(session, next);
+        Ok(unified_panel_lines(session, prefs))
+    })?;
+    send(host, Some(player), lines);
+    Ok(1)
+}
+
+/// Backwards-compatible v0.3.0 alias: `/schem holo box` toggles Box <-> Layer ring;
+/// `on` selects `Box`, `off` selects `Off`, and `layer`/`ring`/`default` also work.
 fn holo_box(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
     let (player, prefs) = player_guard(shared, host, cmd)?;
     let raw = arg_str(cmd, "state").map(str::to_string);
     let lines = with_session(shared, host, player, prefs, |session, _| {
-        let next = match raw.as_deref() {
-            None => Some(!session.effective_holo_box(prefs)),
-            Some(text) => parse_toggle_arg(text)
-                .ok_or_else(|| fail(tr1("msg.bad_arg", "Invalid value: %s", s(text))))?,
+        let current = session.effective_holo_frame(prefs);
+        let next = match raw.as_deref().map(|v| v.trim().to_ascii_lowercase()) {
+            None => Some(if current == FrameMode::Box {
+                FrameMode::Layer
+            } else {
+                FrameMode::Box
+            }),
+            Some(v) if matches!(v.as_str(), "layer" | "ring" | "single") => Some(FrameMode::Layer),
+            Some(v) if v == "default" => None,
+            Some(v) => {
+                let on = parse_toggle_arg(&v)
+                    .ok_or_else(|| fail(tr1("msg.bad_arg", "Invalid value: %s", s(&v))))?;
+                on.map(|yes| {
+                    if yes {
+                        FrameMode::Box
+                    } else {
+                        FrameMode::Off
+                    }
+                })
+            }
         };
-        session.holo_box_override = next;
-        Ok(holo_panel_lines(session, prefs))
+        set_frame(session, next);
+        Ok(unified_panel_lines(session, prefs))
+    })?;
+    send(host, Some(player), lines);
+    Ok(1)
+}
+
+fn holo_details(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
+    let (player, prefs) = player_guard(shared, host, cmd)?;
+    let lines = with_session(shared, host, player, prefs, |session, _| {
+        session.panel_compact = !session.panel_compact;
+        Ok(unified_panel_lines(session, prefs))
     })?;
     send(host, Some(player), lines);
     Ok(1)
@@ -1540,7 +1959,7 @@ fn holo_alpha(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvo
     let lines = with_session(shared, host, player, prefs, |session, _| {
         session.holo_alpha_override = resolve_alpha_override(raw)
             .map_err(|()| fail(tr1("msg.holo_alpha_bad", "Ghost alpha must be 12..95 (or 0 for Options default); got %s", s(raw.unwrap_or(-1)))))?;
-        Ok(holo_panel_lines(session, prefs))
+        Ok(unified_panel_lines(session, prefs))
     })?;
     send(host, Some(player), lines);
     Ok(1)
@@ -1552,7 +1971,7 @@ fn holo_radius(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInv
     let lines = with_session(shared, host, player, prefs, |session, _| {
         session.holo_radius_override = resolve_radius_override(raw)
             .map_err(|()| fail(tr1("msg.holo_radius_bad", "Hologram radius must be 16..256 blocks (or 0 for Options default); got %s", s(raw.unwrap_or(-1)))))?;
-        Ok(holo_panel_lines(session, prefs))
+        Ok(unified_panel_lines(session, prefs))
     })?;
     send(host, Some(player), lines);
     Ok(1)
@@ -1563,7 +1982,8 @@ fn holo_reset(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvo
     let lines = with_session(shared, host, player, prefs, |session, _| {
         session.holo_mode_override = None;
         session.holo_placed_override = None;
-        session.holo_box_override = None;
+        session.holo_tint_override = None;
+        session.holo_frame_override = None;
         session.holo_alpha_override = None;
         session.holo_radius_override = None;
         session.request_holo_full();
@@ -1571,7 +1991,7 @@ fn holo_reset(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvo
             tr0("msg.holo_reset_done", "Hologram overrides reset to Options > Mods defaults."),
             GREEN,
         )];
-        out.extend(holo_panel_lines(session, prefs));
+        out.extend(unified_panel_lines(session, prefs));
         Ok(out)
     })?;
     send(host, Some(player), lines);
@@ -1586,11 +2006,568 @@ fn holo_refresh(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandIn
             tr0("msg.holo_refreshed", "Hologram sections queued for a fresh live-world check."),
             GREEN,
         )];
-        out.extend(holo_panel_lines(session, prefs));
+        out.extend(unified_panel_lines(session, prefs));
         Ok(out)
     })?;
     send(host, Some(player), lines);
     Ok(1)
+}
+
+/// Enable / disable auto-place under `Store`; returns `(now, changed_to, note)` after releasing
+/// the lock so wakeups and chat sends never run under the session mutex.
+fn set_auto_enabled(
+    shared: &Arc<Shared>,
+    host: &mut dyn ServerHost,
+    player: PlayerRef,
+    prefs: Prefs,
+    want: Option<bool>,
+) -> Result<(bool, Text), Box<Text>> {
+    if want == Some(true) && !prefs.auto_place_allow {
+        return Err(fail(colored(
+            tr0(
+                "msg.auto_policy_off",
+                "Auto-place is disabled in Options > Mods > Schematic Build Planner > Auto-place.",
+            ),
+            RED,
+        )));
+    }
+    let uuid = player.uuid();
+    let mut store = Store::lock(&shared.store);
+    let now = store.tick;
+    let Some(session) = store.sessions.get_mut(&uuid) else {
+        return Err(fail(no_placement()));
+    };
+    let next = want.unwrap_or(!session.auto.enabled);
+    if next {
+        session.auto.enabled = true;
+        session.auto.pause = None;
+        session.auto.pause_item = None;
+        // Run on the next server tick immediately.
+        session.auto.mark_run(now.saturating_sub(20));
+    } else {
+        session.stop_auto();
+    }
+    let (state_text, _) = auto_state_text(session, prefs);
+    session.invalidate_hud();
+    update_hud(host, player, session, prefs, now, true);
+    drop(store);
+    if next {
+        shared.wake_auto();
+    } else {
+        shared.mark_hud_dirty();
+    }
+    let note = if next {
+        tr0(
+            "msg.auto_on_hint",
+            "Survival-fair: real plain carried items within reach only; never breaks blocks or creates items. Default OFF.",
+        )
+    } else {
+        tr0("msg.auto_off_hint", "Auto-place stopped; no further blocks or items will be touched.")
+    };
+    let color = if next { GREEN } else { GRAY };
+    Ok((
+        next,
+        colored(state_text.append(s(" - ")).append(note), color),
+    ))
+}
+
+fn auto_cmd(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
+    let (player, prefs) = player_guard(shared, host, cmd)?;
+    let raw = arg_str(cmd, "state").map(str::to_string);
+    if matches!(raw.as_deref(), Some("status" | "?")) {
+        let lines = with_session(shared, host, player, prefs, |session, _| {
+            Ok(auto_panel_lines(session, prefs))
+        })?;
+        send(host, Some(player), lines);
+        return Ok(1);
+    }
+    let want = match raw.as_deref() {
+        None | Some("toggle") => None,
+        Some(v) => Some(
+            parse_toggle_arg(v)
+                .ok_or_else(|| fail(tr1("msg.bad_arg", "Invalid value: %s", s(v))))?
+                .unwrap_or(false),
+        ),
+    };
+    let (on, note) = set_auto_enabled(shared, host, player, prefs, want)?;
+    let mut lines = vec![note];
+    {
+        let store = Store::lock(&shared.store);
+        if let Some(session) = store.sessions.get(&player.uuid()) {
+            if on {
+                lines.extend(auto_panel_lines(session, prefs).into_iter().skip(1));
+            } else {
+                lines.push(row(vec![
+                    run_button(tr0("msg.ctl_info", "[Panel]"), "/schem".into(), AQUA),
+                    run_button(
+                        tr0("msg.ctl_place_once", "[Place once]"),
+                        "/schem place once".into(),
+                        YELLOW,
+                    ),
+                ]));
+            }
+        }
+    }
+    send(host, Some(player), lines);
+    Ok(i32::from(on))
+}
+
+fn auto_panel_lines(session: &Session, prefs: Prefs) -> Vec<Text> {
+    let (state, color) = auto_state_text(session, prefs);
+    let interval = session.auto.interval(prefs.auto_interval);
+    let burst = session.auto.burst(prefs.auto_burst);
+    let next_interval = if interval >= 20 { 1 } else { interval + 1 };
+    let next_burst = if burst >= 4 { 1 } else { burst + 1 };
+    vec![
+        tr4(
+            "msg.auto_status_line",
+            "Auto: %s | every %s ticks | max %s/tick | placed %s",
+            colored(state, color),
+            s(interval),
+            s(burst),
+            s(session.auto.placed_total),
+        ),
+        colored(
+            tr1(
+                "msg.auto_rules_line",
+                "Reach <= %s blocks; plain real items only; fluids / block entities / wrong blocks skipped; 1 tx per block.",
+                s(prefs.auto_reach_tenths as f64 / 10.0),
+            ),
+            GRAY,
+        ),
+        row(vec![
+            run_button(tr0("msg.auto_btn_on", "[Turn ON]"), "/schem auto on".into(), GREEN),
+            run_button(tr0("msg.auto_btn_off", "[Turn OFF]"), "/schem auto off".into(), RED),
+            run_button(
+                tr0("msg.ctl_place_once", "[Place once]"),
+                "/schem place once".into(),
+                YELLOW,
+            ),
+            run_button(
+                tr1("msg.auto_btn_interval", "[Every %st]", s(next_interval)),
+                format!("/schem auto interval {next_interval}"),
+                AQUA,
+            ),
+            run_button(
+                tr1("msg.auto_btn_burst", "[Burst %s]", s(next_burst)),
+                format!("/schem auto burst {next_burst}"),
+                AQUA,
+            ),
+            run_button(tr0("msg.ctl_info", "[Panel]"), "/schem".into(), WHITE),
+        ]),
+    ]
+}
+
+fn auto_interval_cmd(
+    shared: &Arc<Shared>,
+    host: &mut dyn ServerHost,
+    cmd: &CommandInvocation,
+) -> CmdResult {
+    let (player, prefs) = player_guard(shared, host, cmd)?;
+    let ticks = arg_int(cmd, "ticks").unwrap_or(2).clamp(1, 20);
+    let lines = with_session(shared, host, player, prefs, |session, _| {
+        session.auto.interval_override = u32::try_from(ticks).ok();
+        session.invalidate_hud();
+        Ok(auto_panel_lines(session, prefs))
+    })?;
+    send(host, Some(player), lines);
+    Ok(ticks)
+}
+
+fn auto_burst_cmd(
+    shared: &Arc<Shared>,
+    host: &mut dyn ServerHost,
+    cmd: &CommandInvocation,
+) -> CmdResult {
+    let (player, prefs) = player_guard(shared, host, cmd)?;
+    let blocks = arg_int(cmd, "blocks").unwrap_or(1).clamp(1, 4);
+    let lines = with_session(shared, host, player, prefs, |session, _| {
+        session.auto.burst_override = u32::try_from(blocks).ok();
+        session.invalidate_hud();
+        Ok(auto_panel_lines(session, prefs))
+    })?;
+    send(host, Some(player), lines);
+    Ok(blocks)
+}
+
+fn place_once(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
+    let (player, prefs) = player_guard(shared, host, cmd)?;
+    if !prefs.auto_place_allow {
+        return Err(fail(colored(
+            tr0(
+                "msg.auto_policy_off",
+                "Auto-place is disabled in Options > Mods > Schematic Build Planner > Auto-place.",
+            ),
+            RED,
+        )));
+    }
+    let (tick, before) = {
+        let mut store = Store::lock(&shared.store);
+        let now = store.tick;
+        let Some(session) = store.sessions.get_mut(&player.uuid()) else {
+            return Err(fail(no_placement()));
+        };
+        let before = session.auto.placed_total;
+        session.auto.pause = None;
+        session.auto.pause_item = None;
+        (now, before)
+    };
+    crate::auto_place::run(shared, host, player, tick, true);
+    let (after, pause) = {
+        let store = Store::lock(&shared.store);
+        store.sessions.get(&player.uuid()).map_or((before, None), |s| {
+            let item = s
+                .auto
+                .pause_item
+                .as_deref()
+                .map(|id| s.items.name_of(id));
+            (
+                s.auto.placed_total,
+                s.auto.pause.map(|p| auto_pause_label(p, item.as_deref())),
+            )
+        })
+    };
+    if after > before {
+        send(
+            host,
+            Some(player),
+            vec![colored(
+                tr1("msg.place_once_done", "Placed %s block (committed with item cost).", s(after - before)),
+                GREEN,
+            )],
+        );
+        Ok(1)
+    } else {
+        let reason = pause.unwrap_or_else(|| auto_pause_label(crate::auto_core::PlacePause::NoCandidate, None));
+        send(
+            host,
+            Some(player),
+            vec![
+                colored(tr1("msg.place_once_none", "Placed 0 blocks: %s", reason), YELLOW),
+                row(vec![
+                    run_button(tr0("msg.ctl_at_feet", "[At feet]"), "/schem layer here".into(), GREEN),
+                    run_button(tr0("msg.ctl_materials", "[Materials]"), "/schem materials".into(), GOLD),
+                    run_button(tr0("msg.ctl_info", "[Panel]"), "/schem".into(), AQUA),
+                ]),
+            ],
+        );
+        Ok(0)
+    }
+}
+
+/// Per-player rate limit for client keybind packets (`None` passes and stamps `now`).
+pub fn control_allowed(last: &mut Option<u64>, now: u64) -> bool {
+    if last.is_some_and(|prev| now.saturating_sub(prev) < CONTROL_MIN_INTERVAL) {
+        return false;
+    }
+    *last = Some(now);
+    true
+}
+
+enum ControlOut {
+    Line(Text),
+    Panel(Vec<Text>),
+    PlaceOnce(u64),
+}
+
+/// Single server entry point for `schem_planner:control` (v1). Closed enum + per-player rate limit;
+/// reuses the exact same session mutations as `/schem` and sends one concise status line instead of
+/// flooding chat on every key press. `Store` is always dropped before `sync_player`, chat sends and
+/// `PlaceOnce`'s host transaction.
+#[allow(clippy::too_many_lines)]
+pub fn run_control(
+    shared: &Arc<Shared>,
+    host: &mut dyn ServerHost,
+    player: PlayerRef,
+    action: ControlAction,
+) {
+    let Ok(prefs) = guard(shared, host) else {
+        return;
+    };
+    let feet = player_block_pos(host, player);
+    let surface = if action == ControlAction::OriginGround {
+        ground_surface_y(host, player)
+    } else {
+        feet[1]
+    };
+    let uuid = player.uuid();
+    let mut sync = false;
+    let mut wake = false;
+
+    let outcome: Result<ControlOut, Box<Text>> = {
+        let mut store = Store::lock(&shared.store);
+        let now = store.tick;
+        let Some(session) = store.sessions.get_mut(&uuid) else {
+            drop(store);
+            send(host, Some(player), vec![colored(no_placement(), YELLOW)]);
+            return;
+        };
+        if !control_allowed(&mut session.last_control_tick, now) {
+            return;
+        }
+        let read: &dyn Host = &*host;
+        let edited: Result<ControlOut, Box<Text>> = (|| {
+            match action {
+                ControlAction::OpenPanel => {
+                    if session.inv_dirty {
+                        session.refresh_carried(read, player);
+                    }
+                    return Ok(ControlOut::Panel(Vec::new()));
+                }
+                ControlAction::ToggleHolo => {
+                    let next = next_holo_mode(session.effective_holo_mode(prefs));
+                    session.holo_mode_override = Some(next);
+                    sync = true;
+                    Ok(ControlOut::Line(tr1(
+                        "msg.ctl_holo_short",
+                        "[Holo: %s]",
+                        holo_mode_label(next),
+                    )))
+                }
+                ControlAction::CycleTint => {
+                    let next = next_tint_mode(session.effective_holo_tint(prefs));
+                    set_tint(session, Some(next));
+                    sync = true;
+                    Ok(ControlOut::Line(tr1(
+                        "msg.ctl_tint",
+                        "[Tint: %s]",
+                        tint_mode_label(next),
+                    )))
+                }
+                ControlAction::CycleFrame => {
+                    let next = next_frame_mode(session.effective_holo_frame(prefs));
+                    set_frame(session, Some(next));
+                    sync = true;
+                    Ok(ControlOut::Line(tr1(
+                        "msg.ctl_frame",
+                        "[Frame: %s]",
+                        frame_mode_label(next),
+                    )))
+                }
+                ControlAction::ToggleAuto => {
+                    if !prefs.auto_place_allow && !session.auto.enabled {
+                        return Err(fail(colored(
+                            tr0(
+                                "msg.auto_policy_off",
+                                "Auto-place is disabled in Options > Mods > Schematic Build Planner > Auto-place.",
+                            ),
+                            RED,
+                        )));
+                    }
+                    let next = !session.auto.enabled;
+                    if next {
+                        session.auto.enabled = true;
+                        session.auto.pause = None;
+                        session.auto.pause_item = None;
+                        session.auto.mark_run(now.saturating_sub(20));
+                        wake = true;
+                    } else {
+                        session.stop_auto();
+                    }
+                    let state = if next {
+                        tr0("msg.state_on", "On")
+                    } else {
+                        tr0("msg.state_off", "Off")
+                    };
+                    Ok(ControlOut::Line(tr1("msg.ctl_auto", "[Auto: %s]", state)))
+                }
+                ControlAction::PlaceOnce => {
+                    if !prefs.auto_place_allow {
+                        return Err(fail(colored(
+                            tr0(
+                                "msg.auto_policy_off",
+                                "Auto-place is disabled in Options > Mods > Schematic Build Planner > Auto-place.",
+                            ),
+                            RED,
+                        )));
+                    }
+                    session.auto.pause = None;
+                    session.auto.pause_item = None;
+                    return Ok(ControlOut::PlaceOnce(now));
+                }
+                ControlAction::LayerPrev | ControlAction::LayerNext => {
+                    let delta = if action == ControlAction::LayerNext { 1 } else { -1 };
+                    let step_anchor = current_anchor_y(session, feet[1]);
+                    let base = if session.layer_mode == LayerMode::All {
+                        LayerMode::Single(step_anchor)
+                    } else {
+                        session.layer_mode
+                    };
+                    let y = session.plan.step_layer(step_anchor, delta, prefs.skip_empty_layers);
+                    let next = reanchor(base, y);
+                    session.layer_mode = next;
+                    session.last_tracked_y = Some(y);
+                    session.progress = None;
+                    if session.auto.enabled {
+                        session.auto.pause = None;
+                        session.auto.pause_item = None;
+                        session.auto.mark_run(now.saturating_sub(20));
+                        wake = true;
+                    }
+                    sync = true;
+                    Ok(ControlOut::Line(tr1(
+                        "msg.panel_layer_only",
+                        "Layer: %s (see /schem verify)",
+                        short_layer_label(next),
+                    )))
+                }
+                ControlAction::LayerAtFeet => {
+                    let step_anchor = current_anchor_y(session, feet[1]);
+                    let base = if session.layer_mode == LayerMode::All {
+                        LayerMode::Single(step_anchor)
+                    } else {
+                        session.layer_mode
+                    };
+                    let next = reanchor(base, feet[1]);
+                    session.layer_mode = next;
+                    session.last_tracked_y = Some(feet[1]);
+                    session.progress = None;
+                    if session.auto.enabled {
+                        session.auto.pause = None;
+                        session.auto.pause_item = None;
+                        session.auto.mark_run(now.saturating_sub(20));
+                        wake = true;
+                    }
+                    sync = true;
+                    Ok(ControlOut::Line(tr1(
+                        "msg.layer_set_short",
+                        "Layer: %s",
+                        short_layer_label(next),
+                    )))
+                }
+                ControlAction::OriginAtFeet => {
+                    set_origin_and_layers(session, read, prefs, feet)?;
+                    sync = true;
+                    Ok(ControlOut::Line(tr3(
+                        "msg.origin_set",
+                        "Origin set to %s, %s, %s.",
+                        s(feet[0]),
+                        s(feet[1]),
+                        s(feet[2]),
+                    )))
+                }
+                ControlAction::OriginGround => {
+                    let (o, gy) = apply_ground_origin(session, read, prefs, feet, surface, 0)?;
+                    sync = true;
+                    Ok(ControlOut::Line(tr4(
+                        "msg.origin_ground_short",
+                        "Ground Y=%s -> origin %s, %s, %s",
+                        s(gy),
+                        s(o[0]),
+                        s(o[1]),
+                        s(o[2]),
+                    )))
+                }
+                ControlAction::Rotate90 => {
+                    let next = session.placement.rotation.then(Rotation::Clockwise90);
+                    session
+                        .placement
+                        .set_rotation(next)
+                        .map_err(|_| fail(out_of_world()))?;
+                    session.rebuild(read, prefs.include_fluids);
+                    sync = true;
+                    let deg = u16::from(next.quarter_turns()) * 90;
+                    Ok(ControlOut::Line(tr1("msg.rotated", "Rotation: %s deg.", s(deg))))
+                }
+                ControlAction::ToggleCompactHud => {
+                    let next = !session.effective_hud_compact(prefs);
+                    session.hud_compact_override = Some(next);
+                    let state = if next {
+                        tr0("msg.state_on", "On")
+                    } else {
+                        tr0("msg.state_off", "Off")
+                    };
+                    Ok(ControlOut::Line(tr1(
+                        "msg.hud_compact_set",
+                        "Compact HUD: %s.",
+                        state,
+                    )))
+                }
+            }
+        })();
+        match edited {
+            Ok(out) => {
+                session.invalidate_hud();
+                update_hud(host, player, session, prefs, now, true);
+                let out = match out {
+                    ControlOut::Panel(_) => ControlOut::Panel(unified_panel_lines(session, prefs)),
+                    other => other,
+                };
+                store.mark_saved(uuid, now);
+                Ok(out)
+            }
+            Err(err) => Err(err),
+        }
+    };
+    // `store` guard dropped at block end in every path above.
+
+    match outcome {
+        Err(err) => {
+            if wake {
+                shared.wake_auto();
+            } else {
+                shared.mark_hud_dirty();
+            }
+            if sync {
+                shared.holo.sync_player(shared, host, player, prefs, true);
+            }
+            send(host, Some(player), vec![*err]);
+        }
+        Ok(ControlOut::Line(line)) => {
+            if wake {
+                shared.wake_auto();
+            } else {
+                shared.mark_hud_dirty();
+            }
+            if sync {
+                shared.holo.sync_player(shared, host, player, prefs, true);
+            }
+            send(host, Some(player), vec![line]);
+        }
+        Ok(ControlOut::Panel(lines)) => {
+            shared.mark_hud_dirty();
+            if sync {
+                shared.holo.sync_player(shared, host, player, prefs, true);
+            }
+            send(host, Some(player), lines);
+        }
+        Ok(ControlOut::PlaceOnce(tick)) => {
+            shared.wake_auto();
+            crate::auto_place::run(shared, host, player, tick, true);
+            let msg = {
+                let store = Store::lock(&shared.store);
+                store.sessions.get(&uuid).map_or_else(
+                    || s(""),
+                    |se| {
+                        let item = se
+                            .auto
+                            .pause_item
+                            .as_deref()
+                            .map(|id| se.items.name_of(id));
+                        match se.auto.pause {
+                            Some(p) => colored(
+                                tr1(
+                                    "msg.place_once_none",
+                                    "Placed 0 blocks: %s",
+                                    auto_pause_label(p, item.as_deref()),
+                                ),
+                                YELLOW,
+                            ),
+                            None => colored(
+                                tr1(
+                                    "msg.place_once_total",
+                                    "Auto placed total: %s",
+                                    s(se.auto.placed_total),
+                                ),
+                                GREEN,
+                            ),
+                        }
+                    },
+                )
+            };
+            send(host, Some(player), vec![msg]);
+        }
+    }
 }
 
 fn verify(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
@@ -1833,7 +2810,7 @@ pub fn restore_on_join(
             layer_label(session.layer_mode),
         ),
         row(vec![
-            run_button(tr0("msg.ctl_info", "[Info]"), "/schem".into(), GOLD),
+            run_button(tr0("msg.ctl_info", "[Panel]"), "/schem".into(), GOLD),
             run_button(tr0("msg.ctl_nudge", "[Move]"), "/schem origin".into(), AQUA),
             run_button(
                 tr0("msg.ctl_materials", "[Materials]"),
@@ -1841,7 +2818,7 @@ pub fn restore_on_join(
                 GREEN,
             ),
             run_button(tr0("msg.ctl_unload", "[Unload]"), "/schem unload".into(), RED),
-            run_button(tr0("msg.ctl_holo_panel", "[Hologram]"), "/schem holo".into(), AQUA),
+            run_button(tr0("msg.ctl_holo_panel", "[Panel]"), "/schem holo".into(), AQUA),
         ]),
     ];
     store.sessions.insert(uuid, session);
@@ -1902,11 +2879,11 @@ mod tests {
         let prefs = Prefs::default();
         assert_eq!(plan.step_layer(64, 1, true), 66);
         assert_eq!(plan.step_layer(64, 1, false), 65);
-        let next = resolve_layer_arg("next", LayerMode::Single(64), 64, prefs, &plan).unwrap();
+        let next = resolve_layer_arg("next", LayerMode::Single(64), 64, 64, prefs, &plan).unwrap();
         assert_eq!(next, LayerMode::Single(66));
-        let all_to_next = resolve_layer_arg("next", LayerMode::All, 64, prefs, &plan).unwrap();
+        let all_to_next = resolve_layer_arg("next", LayerMode::All, 64, 64, prefs, &plan).unwrap();
         assert_eq!(all_to_next, LayerMode::Single(66));
-        assert!(resolve_layer_arg("single:nope", LayerMode::All, 64, prefs, &plan).is_err());
+        assert!(resolve_layer_arg("single:nope", LayerMode::All, 64, 64, prefs, &plan).is_err());
     }
 
     #[test]
@@ -1963,6 +2940,87 @@ mod tests {
         assert_eq!(resolve_holo_mode("default", HoloMode::All), Some(None));
         assert_eq!(resolve_holo_mode("off", HoloMode::All), Some(Some(HoloMode::Off)));
         assert_eq!(resolve_holo_mode("placed", HoloMode::All), None);
+    }
+
+    #[test]
+    fn feet_relative_y_and_here_ignore_stale_layer_anchors() {
+        assert_eq!(parse_rel_y("~", -59), Some(-59));
+        assert_eq!(parse_rel_y("~+2", -59), Some(-57));
+        assert_eq!(parse_rel_y("~2", -59), Some(-57));
+        assert_eq!(parse_rel_y("~-3", -59), Some(-62));
+        assert_eq!(parse_rel_y("-60", -59), Some(-60));
+        assert_eq!(parse_rel_y("~+-1", -59), None);
+        assert_eq!(parse_rel_y("~+10", i32::MAX - 5), None);
+        assert_eq!(parse_rel_y("~-10", i32::MIN + 5), None);
+
+        let plan = demo_plan();
+        let prefs = Prefs::default();
+        // Previously selected Y=64 must NOT pin `here`, `single` or `~` when feet are at Y=70.
+        for arg in ["here", "~", "single"] {
+            let got = resolve_layer_arg(arg, LayerMode::Single(64), 64, 70, prefs, &plan).unwrap();
+            assert_eq!(got, LayerMode::Single(70), "{arg}");
+        }
+        assert_eq!(
+            resolve_layer_arg("~+2", LayerMode::Single(64), 64, -60, prefs, &plan),
+            Ok(LayerMode::Single(-58))
+        );
+        assert_eq!(
+            resolve_layer_arg("~-1", LayerMode::All, 64, -60, prefs, &plan),
+            Ok(LayerMode::Single(-61))
+        );
+        assert_eq!(
+            resolve_layer_arg("-60", LayerMode::All, 64, 70, prefs, &plan),
+            Ok(LayerMode::Single(-60))
+        );
+        assert_eq!(
+            resolve_layer_arg("single:~+1", LayerMode::All, 64, -60, prefs, &plan),
+            Ok(LayerMode::Single(-59))
+        );
+        assert_eq!(
+            resolve_layer_arg("above:~-2", LayerMode::All, 64, -60, prefs, &plan),
+            Ok(LayerMode::Above(-62))
+        );
+        assert_eq!(
+            resolve_layer_arg("range:~-1..~+2", LayerMode::All, 64, -60, prefs, &plan),
+            Ok(LayerMode::Range(-61, -58))
+        );
+        assert_eq!(
+            resolve_layer_arg("above", LayerMode::Single(64), 64, 70, prefs, &plan),
+            Ok(LayerMode::Above(70))
+        );
+        assert!(resolve_layer_arg("~+nope", LayerMode::All, 64, 70, prefs, &plan).is_err());
+    }
+
+    #[test]
+    fn tint_frame_and_control_rate_limit_validate() {
+        assert_eq!(
+            resolve_tint_override(None, TintMode::Models),
+            Ok(Some(TintMode::Balanced))
+        );
+        assert_eq!(
+            resolve_tint_override(Some("full"), TintMode::Models),
+            Ok(Some(TintMode::Full))
+        );
+        assert_eq!(resolve_tint_override(Some("default"), TintMode::Full), Ok(None));
+        assert!(resolve_tint_override(Some("blue"), TintMode::Full).is_err());
+        assert_eq!(
+            resolve_frame_override(None, FrameMode::Off),
+            Ok(Some(FrameMode::Layer))
+        );
+        assert_eq!(
+            resolve_frame_override(Some("box"), FrameMode::Layer),
+            Ok(Some(FrameMode::Box))
+        );
+        assert_eq!(
+            resolve_frame_override(Some("ring"), FrameMode::Box),
+            Ok(Some(FrameMode::Layer))
+        );
+        let mut last = None;
+        assert!(control_allowed(&mut last, 0), "first key press at tick 0 passes");
+        assert!(!control_allowed(&mut last, 1));
+        assert!(control_allowed(&mut last, 2));
+        assert!(!control_allowed(&mut last, 3));
+        assert!(control_allowed(&mut last, 10));
     }
 
     #[test]

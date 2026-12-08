@@ -211,6 +211,96 @@ pub fn sort_label(sort: MaterialSort) -> Text {
     }
 }
 
+/// Compact scope tag for phone sidebars (`All`, `Y=-60`, `-60..-56`, `>=-60`, `<=-60`).
+pub fn short_layer_label(mode: LayerMode) -> Text {
+    match mode {
+        LayerMode::All => tr0("msg.scope_short.all", "All"),
+        LayerMode::Single(y) => tr1("msg.scope_short.single", "Y=%s", s(y)),
+        LayerMode::Above(y) => tr1("msg.scope_short.above", ">=%s", s(y)),
+        LayerMode::Below(y) => tr1("msg.scope_short.below", "<=%s", s(y)),
+        LayerMode::Range(a, b) => tr2("msg.scope_short.range", "%s..%s", s(a.min(b)), s(a.max(b))),
+    }
+}
+
+pub fn tint_mode_label(mode: crate::holo_core::TintMode) -> Text {
+    use crate::holo_core::TintMode;
+    match mode {
+        TintMode::Models => tr0("settings.holo_tint.models", "Models only"),
+        TintMode::Balanced => tr0("settings.holo_tint.balanced", "Balanced"),
+        TintMode::Full => tr0("settings.holo_tint.full", "Full verifier"),
+    }
+}
+
+pub fn frame_mode_label(mode: crate::holo_core::FrameMode) -> Text {
+    use crate::holo_core::FrameMode;
+    match mode {
+        FrameMode::Off => tr0("settings.holo_frame.off", "Off"),
+        FrameMode::Layer => tr0("settings.holo_frame.layer", "Layer ring"),
+        FrameMode::Box => tr0("settings.holo_frame.box", "Full box"),
+    }
+}
+
+/// Full chat / panel explanation for an auto-placer pause.
+pub fn auto_pause_label(pause: crate::auto_core::PlacePause, item: Option<&str>) -> Text {
+    use crate::auto_core::PlacePause;
+    let name = item.unwrap_or("?");
+    match pause {
+        PlacePause::DisabledByPolicy => tr0("msg.auto_pause.policy", "disabled by mod settings"),
+        PlacePause::OtherDimension => tr0("msg.auto_pause.dim", "wrong dimension"),
+        PlacePause::NotAlive => tr0("msg.auto_pause.dead", "waiting for respawn"),
+        PlacePause::Spectator => tr0("msg.auto_pause.spectator", "unavailable in Spectator mode"),
+        PlacePause::MayNotBuild => tr0("msg.auto_pause.build", "game mode / permissions forbid building"),
+        PlacePause::OutOfReach => tr0("msg.auto_pause.reach", "out of reach - move closer"),
+        PlacePause::LayerDone => tr0("msg.auto_pause.done", "active layer(s) complete nearby"),
+        PlacePause::NoCandidate => tr0("msg.auto_pause.none", "no placeable schematic cell in reach"),
+        PlacePause::MissingItem => tr1("msg.auto_pause.item", "missing in inventory: %s", s(name)),
+        PlacePause::OnlySpecialItems => tr1(
+            "msg.auto_pause.special",
+            "only renamed / NBT / container stacks of %s (bring plain items)",
+            s(name),
+        ),
+        PlacePause::Obstructed => tr0("msg.auto_pause.blocked", "entity obstructs target cell"),
+        PlacePause::CannotSurvive => tr0("msg.auto_pause.support", "needs support / space to survive"),
+        PlacePause::NoSupportFace => tr0("msg.auto_pause.face", "no adjacent block face to click"),
+        PlacePause::UnsupportedBlock => tr0(
+            "msg.auto_pause.unsupported",
+            "fluid / block-entity / companion / unresolved state skipped",
+        ),
+        PlacePause::WorldBorder => tr0("msg.auto_pause.border", "outside world border"),
+        PlacePause::Protected => tr0("msg.auto_pause.protected", "spawn protection / region refused"),
+        PlacePause::Vetoed => tr0("msg.auto_pause.veto", "placement vetoed (rolled back, no items lost)"),
+        PlacePause::Unloaded => tr0("msg.auto_pause.chunk", "chunk not loaded"),
+        PlacePause::Busy => tr0("msg.auto_pause.busy", "retrying safely (transaction busy)"),
+    }
+}
+
+/// Short phone-HUD tag for an auto-placer pause.
+pub fn auto_pause_short(pause: crate::auto_core::PlacePause, item: Option<&str>) -> Text {
+    use crate::auto_core::PlacePause;
+    match pause {
+        PlacePause::MissingItem | PlacePause::OnlySpecialItems => tr1(
+            "msg.auto_short.item",
+            "Need %s",
+            s(truncate_chars(item.unwrap_or("?"), 12)),
+        ),
+        PlacePause::OutOfReach => tr0("msg.auto_short.reach", "Reach"),
+        PlacePause::LayerDone => tr0("msg.auto_short.done", "Done"),
+        PlacePause::NoCandidate => tr0("msg.auto_short.none", "None near"),
+        PlacePause::Obstructed => tr0("msg.auto_short.blocked", "Blocked"),
+        PlacePause::CannotSurvive | PlacePause::NoSupportFace => tr0("msg.auto_short.support", "Support"),
+        PlacePause::Protected | PlacePause::Vetoed | PlacePause::WorldBorder => {
+            tr0("msg.auto_short.protected", "Protected")
+        }
+        PlacePause::UnsupportedBlock => tr0("msg.auto_short.unsupported", "Fluid/NBT"),
+        PlacePause::Unloaded => tr0("msg.auto_short.chunk", "Chunk"),
+        PlacePause::NotAlive => tr0("msg.auto_short.dead", "Respawn"),
+        PlacePause::DisabledByPolicy | PlacePause::OtherDimension | PlacePause::Spectator | PlacePause::MayNotBuild => {
+            tr0("msg.auto_short.mode", "Mode/Dim")
+        }
+        PlacePause::Busy => tr0("msg.auto_short.busy", "Retry"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -234,8 +324,20 @@ mod tests {
         assert_eq!(schem_core::plan::mirror_axis(Mirror::LeftRight), "flip-z");
         assert_eq!(schem_core::plan::mirror_axis(Mirror::FrontBack), "flip-x");
         let _ = layer_label(LayerMode::Range(9, 3));
+        let _ = short_layer_label(LayerMode::Range(9, 3));
         let _ = mirror_label(Mirror::LeftRight);
         let _ = hud_mode_label(3);
         let _ = sort_label(MaterialSort::ToGather);
+        let _ = tint_mode_label(crate::holo_core::TintMode::Balanced);
+        let _ = frame_mode_label(crate::holo_core::FrameMode::Layer);
+        for pause in [
+            crate::auto_core::PlacePause::MissingItem,
+            crate::auto_core::PlacePause::OutOfReach,
+            crate::auto_core::PlacePause::Vetoed,
+            crate::auto_core::PlacePause::UnsupportedBlock,
+        ] {
+            let _ = auto_pause_label(pause, Some("Stone"));
+            let _ = auto_pause_short(pause, Some("Stone"));
+        }
     }
 }

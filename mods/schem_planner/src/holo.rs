@@ -28,22 +28,23 @@ use schem_core::schematic::BlockState as SchemState;
 use schem_core::verify;
 
 use crate::holo_core::{
-    ActualFacts, CellVis, DrawBudget, FACE_OFFSETS, HoloMode, HoloSync, IndexedCell, OVERLAY_EPS,
-    PlacedStyle, SectionPlan, TickBudget, box_edges, classify_facts, cull_pair, face_corners,
-    fnv1a64, for_each_dirty_section, layer_edges, model_alpha_pct, origin_axes, placed_argb,
-    refine_verify, section_dist2, section_key, section_origin, shell_faces, with_alpha,
+    ActualFacts, CellVis, DrawBudget, FACE_OFFSETS, FrameMode, HoloMode, HoloSync, IndexedCell,
+    OVERLAY_EPS, PlacedStyle, SectionPlan, TickBudget, TintMode, box_edges, classify_facts,
+    cull_pair, draws_status_overlay, face_corners, fnv1a64, for_each_dirty_section, layer_edges,
+    model_alpha_pct, origin_axes, refine_verify, section_dist2, section_key, section_origin,
+    status_overlay_argb, tint_shell_faces, with_alpha,
 };
 use crate::session::{
     Prefs, Session, Store, TargetState, holo_sig, read_schematic_file, schematics_dir, short_dim,
 };
 use crate::text::{
-    AQUA, GOLD, GRAY, GREEN, RED, WHITE, YELLOW, colored, heading, layer_label, row, run_button,
-    s, tr0, tr1, tr2, tr3, tr4, tr6,
+    AQUA, GOLD, GRAY, GREEN, RED, WHITE, YELLOW, colored, frame_mode_label, heading, layer_label,
+    row, run_button, s, tint_mode_label, tr0, tr1, tr2, tr4, tr5, tr6,
 };
 use crate::{MOD_ID, Shared};
 
 pub const HOLO_CHANNEL: &str = "schem_planner:holo";
-pub const HOLO_WIRE_VERSION: &str = "1";
+pub const HOLO_WIRE_VERSION: &str = "2";
 /// Hard ceiling on live world reads for a single `16³` section when it is the first built in a tick.
 pub const MAX_SECTION_READS: usize = 8_192;
 /// Hard ceiling on detailed cell classifications inside one section build.
@@ -270,6 +271,7 @@ pub struct SectionKey {
     pub layer: LayerMode,
     pub mode: HoloMode,
     pub placed: PlacedStyle,
+    pub tint: TintMode,
     pub alpha: u32,
     pub prefs_sig: u64,
 }
@@ -637,6 +639,7 @@ impl ClientHolo {
             layer: sync.layer(),
             mode,
             placed: sync.placed(),
+            tint: sync.tint(),
             alpha: effective_alpha(&sync, prefs),
             prefs_sig: sig,
         };
@@ -646,7 +649,8 @@ impl ClientHolo {
             let r = radius.min(MAX_EXTRA_RADIUS);
             f64::from(r) * f64::from(r)
         };
-        let show_extra = prefs.holo_show_extra && prefs.holo_overlay_alpha > 0;
+        let show_extra =
+            prefs.holo_show_extra && key.tint != TintMode::Models && prefs.holo_overlay_alpha > 0;
 
         let mut candidates: BTreeMap<[i32; 3], (f64, bool)> = BTreeMap::new();
         for &sec in index.sections.keys() {
@@ -819,6 +823,7 @@ impl ClientHolo {
             layer: sync.layer(),
             mode,
             placed: sync.placed(),
+            tint: sync.tint(),
             alpha: effective_alpha(sync, prefs),
             prefs_sig: self.last_prefs_sig,
         };
@@ -866,8 +871,9 @@ impl ClientHolo {
         }
 
         let mut lines_drawn = 0usize;
-        if sync.show_box && let Some(p) = &self.placement {
-            let lines = guide_lines(p.bounds(), p.origin, key.layer);
+        let frame = sync.frame();
+        if frame != FrameMode::Off && let Some(p) = &self.placement {
+            let lines = guide_lines(p.bounds(), p.origin, sync.guide_layer(), frame);
             lines_drawn = lines.len();
             let _ = draw.lines(&lines);
         }
@@ -881,16 +887,23 @@ impl ClientHolo {
     }
 }
 
-/// Placement bounding box, active layer planes and RGB origin axes (at most 23 lines).
+/// Guide lines by [`FrameMode`]: `Off` = 0; `Layer` = one block-floor ring + 3 origin axes
+/// (7 lines, or 11 for a two-plane range); `Box` adds the 12-edge placement box (at most 23 lines).
 pub fn guide_lines(
     bounds: ([i32; 3], [i32; 3]),
     origin: [i32; 3],
     layer: LayerMode,
+    frame: FrameMode,
 ) -> Vec<WorldLine> {
+    if frame == FrameMode::Off {
+        return Vec::new();
+    }
     let (lo, hi) = bounds;
     let mut out = Vec::with_capacity(23);
-    for (from, to) in box_edges(lo, hi) {
-        out.push(WorldLine::new(from, to, BOX_ARGB, 1.5, WorldDepth::Tested));
+    if frame == FrameMode::Box {
+        for (from, to) in box_edges(lo, hi) {
+            out.push(WorldLine::new(from, to, BOX_ARGB, 1.5, WorldDepth::Tested));
+        }
     }
     for (from, to) in layer_edges(lo, hi, layer) {
         out.push(WorldLine::new(from, to, LAYER_ARGB, 2.0, WorldDepth::Tested));
@@ -1085,7 +1098,9 @@ fn build_section(
             active.insert(cell.pos, cell.slot);
         }
     }
-    let show_extra = prefs.holo_show_extra && prefs.holo_overlay_alpha > 0;
+    let tint = key.tint;
+    let show_extra =
+        prefs.holo_show_extra && tint != TintMode::Models && prefs.holo_overlay_alpha > 0;
     let extra_volume: usize = if show_extra {
         index
             .regions
@@ -1130,7 +1145,10 @@ fn build_section(
     let mut quads = Vec::new();
     let mut reads = 0usize;
 
-    // `active.len() <= detail_limit` was verified above; `take_detail` tracks tick headroom.
+    // Pass 1: one world read + one classification per active wanted cell. Neighbor tint lookups
+    // in pass 2 hit `vis_by_pos` in memory, so status-aware shell culling costs zero extra reads.
+    let mut classified: Vec<([i32; 3], u32, CellVis, bool)> = Vec::with_capacity(active.len());
+    let mut vis_by_pos: BTreeMap<[i32; 3], CellVis> = BTreeMap::new();
     for (&pos, &slot_id) in &active {
         if !take_section_read(budget, &mut reads, read_limit, first_in_tick) {
             return None;
@@ -1138,59 +1156,60 @@ fn build_section(
         if !budget.take_detail() && !first_in_tick {
             return None;
         }
-        let Some(want) = index.palette.get(slot_id as usize) else {
-            continue;
-        };
-        let Some(info) = slots.get(slot_id as usize) else {
+        let (Some(want), Some(info)) = (
+            index.palette.get(slot_id as usize),
+            slots.get(slot_id as usize),
+        ) else {
             continue;
         };
         let got = level.block_state(host, pos);
         let (vis, loaded) = classify_live(host, want, info, got);
-
-        let mut same = [None; 6];
-        let mut covered = [false; 6];
-        for (face, slot_out) in same.iter_mut().enumerate() {
-            let n = neighbor_slot(index, &active, pos, face, key.mode, key.layer);
-            *slot_out = n;
-            covered[face] = n
-                .and_then(|ns| slots.get(ns as usize))
-                .is_some_and(|ni| cull_pair(info.opaque_cube, ni.opaque_cube, prefs.holo_cull_inner));
+        if draws_status_overlay(tint, key.placed, vis) {
+            vis_by_pos.insert(pos, vis);
         }
+        classified.push((pos, slot_id, vis, loaded));
+    }
 
-        match vis {
-            CellVis::Correct => {
-                if key.placed == PlacedStyle::Faint && overlay_pct > 0 && loaded {
-                    let argb = placed_argb(colors.rgb_for(vis), overlay_pct);
-                    for (face, open) in shell_faces(same, slot_id).into_iter().enumerate() {
-                        if open {
-                            quads.push(WorldQuad::new(
-                                face_corners(pos, face, OVERLAY_EPS),
-                                argb,
-                                WorldDepth::Tested,
-                            ));
-                        }
-                    }
-                }
+    // Pass 2: emit true-colour ghost models and only exterior same-status tint shell faces.
+    for (pos, slot_id, vis, loaded) in classified {
+        let Some(info) = slots.get(slot_id as usize) else {
+            continue;
+        };
+        let want_model = matches!(
+            vis,
+            CellVis::Missing | CellVis::WrongBlock | CellVis::WrongState | CellVis::Extra
+        ) && info.model.is_some();
+        if want_model && let Some(model) = info.model {
+            let mut covered = [false; 6];
+            for (face, cov) in covered.iter_mut().enumerate() {
+                *cov = neighbor_slot(index, &active, pos, face, key.mode, key.layer)
+                    .and_then(|ns| slots.get(ns as usize))
+                    .is_some_and(|ni| cull_pair(info.opaque_cube, ni.opaque_cube, prefs.holo_cull_inner));
             }
-            CellVis::Missing | CellVis::WrongBlock | CellVis::WrongState | CellVis::Extra => {
-                if info.model.is_some() {
-                    let mut inst = ModelInstance::at(pos.map(f64::from), 0xFFFF_FFFF)
-                        .with_color(model_argb)
-                        .with_hidden_faces(crate::holo_core::hidden_mask(covered, prefs.holo_cull_inner));
-                    inst.light = ghost_light(level, host, pos, info.emission, loaded);
-                    by_slot.entry(slot_id).or_default().push(inst);
-                }
-                if overlay_pct > 0 {
-                    let argb = with_alpha(colors.rgb_for(vis), overlay_pct);
-                    for (face, open) in shell_faces(same, slot_id).into_iter().enumerate() {
-                        if open {
-                            quads.push(WorldQuad::new(
-                                face_corners(pos, face, OVERLAY_EPS),
-                                argb,
-                                WorldDepth::Tested,
-                            ));
-                        }
-                    }
+            let mut inst = ModelInstance::at(pos.map(f64::from), 0xFFFF_FFFF)
+                .with_color(model_argb)
+                .with_hidden_faces(crate::holo_core::hidden_mask(covered, prefs.holo_cull_inner));
+            inst.light = ghost_light(level, host, pos, info.emission, loaded);
+            by_slot.entry(slot_id).or_default().push(inst);
+        }
+        if let Some(argb) =
+            status_overlay_argb(tint, key.placed, vis, loaded, colors, overlay_pct)
+        {
+            let nvis = FACE_OFFSETS.map(|d| {
+                let n = [
+                    pos[0].checked_add(d[0])?,
+                    pos[1].checked_add(d[1])?,
+                    pos[2].checked_add(d[2])?,
+                ];
+                vis_by_pos.get(&n).copied()
+            });
+            for (face, open) in tint_shell_faces(nvis, vis, true).into_iter().enumerate() {
+                if open {
+                    quads.push(WorldQuad::new(
+                        face_corners(pos, face, OVERLAY_EPS),
+                        argb,
+                        WorldDepth::Tested,
+                    ));
                 }
             }
         }
@@ -1415,32 +1434,44 @@ pub fn legend_line() -> Text {
 
 pub fn info_summary(session: &Session, prefs: Prefs) -> Text {
     let mut text = format!(
-        "mode={} placed={} box={} alpha={}% r={}",
+        "mode={} tint={} frame={} placed={} alpha={}% r={}",
         match session.effective_holo_mode(prefs) {
             HoloMode::Layer => "layer",
             HoloMode::All => "all",
             HoloMode::Off => "off",
         },
+        match session.effective_holo_tint(prefs) {
+            TintMode::Models => "models",
+            TintMode::Balanced => "balanced",
+            TintMode::Full => "full",
+        },
+        match session.effective_holo_frame(prefs) {
+            FrameMode::Off => "off",
+            FrameMode::Layer => "layer",
+            FrameMode::Box => "box",
+        },
         match session.effective_holo_placed(prefs) {
             PlacedStyle::Faint => "faint",
             PlacedStyle::Hidden => "hidden",
         },
-        if session.effective_holo_box(prefs) { "on" } else { "off" },
         session.effective_holo_alpha(prefs),
         session.effective_holo_radius(prefs),
     );
     if session.holo_mode_override.is_some()
         || session.holo_placed_override.is_some()
-        || session.holo_box_override.is_some()
+        || session.holo_tint_override.is_some()
+        || session.holo_frame_override.is_some()
         || session.holo_alpha_override.is_some()
         || session.holo_radius_override.is_some()
     {
         let _ = write!(text, " (session)");
     }
-    tr3(
+    tr5(
         "msg.info_holo",
-        "Hologram: %s | %s | Overlay %s%",
+        "Hologram: %s | Tint %s | Frame %s | Placed %s | Overlay %s%",
         holo_mode_label(session.effective_holo_mode(prefs)),
+        tint_mode_label(session.effective_holo_tint(prefs)),
+        frame_mode_label(session.effective_holo_frame(prefs)),
         placed_style_label(session.effective_holo_placed(prefs)),
         s(prefs.holo_overlay_alpha),
     )
@@ -1467,7 +1498,9 @@ mod tests {
             layer_b: 0,
             holo_mode: HoloMode::Layer as u8,
             placed_mode: PlacedStyle::Faint as u8,
-            show_box: true,
+            tint_mode: TintMode::Balanced as u8,
+            frame_mode: FrameMode::Box as u8,
+            focus_y: 70,
             alpha_override: 0,
             radius_override: 0,
             refresh: 1,
@@ -1483,7 +1516,8 @@ mod tests {
             layer: LayerMode::All,
             mode: HoloMode::All,
             placed: PlacedStyle::Faint,
-            alpha: 45,
+            tint: TintMode::Full,
+            alpha: 60,
             prefs_sig: 0,
         };
         st.sections.insert(sec, CachedSection::empty(key, st.tick));
@@ -1613,10 +1647,17 @@ mod tests {
 
     #[test]
     fn guide_lines_and_region_section_scan_are_bounded() {
-        let all = guide_lines(([0, 64, 0], [47, 102, 35]), [0, 64, 0], LayerMode::All);
+        let bounds = ([0, 64, 0], [47, 102, 35]);
+        assert!(guide_lines(bounds, [0, 64, 0], LayerMode::Single(70), FrameMode::Off).is_empty());
+        let layer_only = guide_lines(bounds, [0, 64, 0], LayerMode::Single(70), FrameMode::Layer);
+        assert_eq!(layer_only.len(), 7, "one 4-edge ring at Y=70 + 3 origin axes");
+        assert!(layer_only[..4].iter().all(|l| l.from[1] == 70.0 && l.to[1] == 70.0));
+        let range_only = guide_lines(bounds, [0, 64, 0], LayerMode::Range(68, 70), FrameMode::Layer);
+        assert_eq!(range_only.len(), 11);
+        let all = guide_lines(bounds, [0, 64, 0], LayerMode::All, FrameMode::Box);
         assert_eq!(all.len(), 15, "12 box + 3 origin axes");
-        let single = guide_lines(([0, 64, 0], [47, 102, 35]), [0, 64, 0], LayerMode::Single(70));
-        assert_eq!(single.len(), 23, "12 box + 8 layer planes + 3 axes");
+        let single = guide_lines(bounds, [0, 64, 0], LayerMode::Single(70), FrameMode::Box);
+        assert_eq!(single.len(), 19, "12 box + 4 single-ring edges + 3 axes");
         assert!(all.iter().all(|l| l.width > 0.0 && l.width.is_finite()));
 
         let keys = sections_in_box([0, 64, 0], [47, 102, 35], [8.0, 64.0, 8.0], 64, 512);
