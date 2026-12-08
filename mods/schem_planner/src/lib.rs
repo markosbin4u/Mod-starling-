@@ -9,13 +9,20 @@
 //!   `Placement::revision`;
 //! - renders true-colour block-state ghost models plus `Models` / `Balanced` / `Full` verifier
 //!   tint (shared same-status shell faces are drawn once, never double-blended) and an
-//!   `Off` / `Layer` (single floor-`Y` ring) / `Box` guide over typed `schem_planner:holo` v2 whose
+//!   `Off` / `Layer` (single floor-`Y` ring) / `Box` guide over typed `schem_planner:holo` v3 whose
 //!   client extraction is tick-budgeted and whose render hook performs zero world or file reads;
 //! - answers `/schem` (and `/schem holo`) with one unified, touch-friendly panel covering load,
 //!   feet-Y / ground anchors, layer, hologram, auto-place, materials and export, plus a compact
 //!   (≤15-line) `Sidebar`/action bar separating layer progress from whole-scope material totals;
 //! - provides rebindable vanilla Controls (`/schemkeys`) backed by a rate-limited, closed typed
-//!   `schem_planner:control` C2S enum, with full `/schem` command + tappable chat-button parity;
+//!   `schem_planner:control` v2 C2S enum (14 actions incl. `ToggleEasyPlace`), with full `/schem`
+//!   command + tappable chat-button parity;
+//! - Opt-in (default OFF) Litematica-style **Easy Place** (`easy_core` / `easy_place`):
+//!   `interaction_key_mapping_triggered` (Use, main hand — touch Place included) traces the look ray
+//!   through cached `HoloSync` v3 + `SectionPlan::slot_at`, sends one closed `EasyPlaceRequest` over
+//!   optional `schem_planner:easy` v1 outside the client lock, and cancels vanilla Use only when that
+//!   send is accepted; the server re-checks policy/opt-in/pacing/`load_id`/layer/dimension/reach + look
+//!   vector/live `Missing` with `Store` dropped, then runs `auto_place::place_missing_candidate`.
 //! - scans at most `MAX_LAYER_PROBE` non-air cells once per entered layer, then updates counts
 //!   in O(1) from `BlockChangedEvent.old` / `.new` when the edit is inside the placement AABB;
 //! - offers an **opt-in (default OFF)** Survival-fair auto-placer in `auto_place`: real pristine
@@ -33,6 +40,8 @@ mod auto_core;
 mod auto_place;
 mod commands;
 mod controls;
+mod easy_core;
+mod easy_place;
 mod holo;
 mod holo_core;
 mod session;
@@ -44,8 +53,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 use mod_api::{
     self, BlockChangedEvent, ChunkLoadEvent, ClientBlockChangedEvent, ClientChunkLoadEvent,
     ClientHost, ClientLevelLoadEvent, ClientLevelUnloadEvent, ClientReloadHost,
-    ClientResourcesReloadedEvent, ClientSetupContext, ClientSetupEvent, ClientTickPreEvent, Hooks,
-    Host, LevelHost, PlayerChangedDimensionEvent, PlayerLoggedInEvent, PlayerLoggedOutEvent,
+    ClientResourcesReloadedEvent, ClientSetupContext, ClientSetupEvent, ClientTickPreEvent, Flow,
+    Hooks, Host, InteractionKeyMappingTriggeredEvent, LevelHost, PlayerChangedDimensionEvent,
+    PlayerLoggedInEvent, PlayerLoggedOutEvent,
     PlayerRespawnedEvent,
     RegisterClientCommandsEvent, RegisterCommandsEvent, Registrar, RegistrationContext, ServerHost,
     ServerStoppingEvent, ServerTickEvent, ServerTickPhase, SettingChangedEvent, SettingError,
@@ -53,6 +63,7 @@ use mod_api::{
 };
 
 use controls::ControlsHub;
+use easy_place::EasyPlaceHub;
 use holo::HoloHub;
 use holo_core::{FrameMode, HoloColors, HoloMode, PlacedStyle, TintMode};
 use session::{
@@ -104,6 +115,9 @@ pub struct Settings {
     auto_burst: OnceLock<SettingKey>,
     auto_reach: OnceLock<SettingKey>,
     auto_sound: OnceLock<SettingKey>,
+    easy_place_allow: OnceLock<SettingKey>,
+    easy_place_default: OnceLock<SettingKey>,
+    easy_place_hold: OnceLock<SettingKey>,
 }
 
 pub struct Shared {
@@ -111,6 +125,7 @@ pub struct Shared {
     pub store: Mutex<Store>,
     pub holo: HoloHub,
     pub controls: ControlsHub,
+    pub easy: EasyPlaceHub,
     hud_dirty: AtomicBool,
     sidebars_active: AtomicBool,
     auto_active: AtomicBool,
@@ -123,6 +138,7 @@ impl Default for Shared {
             store: Mutex::new(Store::default()),
             holo: HoloHub::default(),
             controls: ControlsHub::default(),
+            easy: EasyPlaceHub::default(),
             hud_dirty: AtomicBool::new(true),
             sidebars_active: AtomicBool::new(false),
             auto_active: AtomicBool::new(false),
@@ -248,6 +264,9 @@ impl Shared {
             auto_reach_tenths: ((auto_reach * 10.0).round() as u32)
                 .clamp(auto_core::MIN_REACH_TENTHS, auto_core::MAX_REACH_TENTHS),
             auto_sound: flag(host, &st.auto_sound, d.auto_sound),
+            easy_place_allow: flag(host, &st.easy_place_allow, d.easy_place_allow),
+            easy_place_default: flag(host, &st.easy_place_default, d.easy_place_default),
+            easy_place_hold: flag(host, &st.easy_place_hold, d.easy_place_hold),
         }
     }
 }
@@ -701,9 +720,46 @@ impl Hooks for SchemPlanner {
             ),
         );
         let _ = r.categorize_setting("auto_sound", CAT_AUTO);
+        remember(
+            &s.easy_place_allow,
+            r.register_setting(
+                SettingSpec::toggle(
+                    "easy_place_allow",
+                    "schem_planner.settings.easy_place_allow",
+                    d.easy_place_allow,
+                )
+                .tooltip("schem_planner.settings.easy_place_allow.tooltip"),
+            ),
+        );
+        let _ = r.categorize_setting("easy_place_allow", CAT_AUTO);
+        remember(
+            &s.easy_place_default,
+            r.register_setting(
+                SettingSpec::toggle(
+                    "easy_place_default",
+                    "schem_planner.settings.easy_place_default",
+                    d.easy_place_default,
+                )
+                .tooltip("schem_planner.settings.easy_place_default.tooltip"),
+            ),
+        );
+        let _ = r.categorize_setting("easy_place_default", CAT_AUTO);
+        remember(
+            &s.easy_place_hold,
+            r.register_setting(
+                SettingSpec::toggle(
+                    "easy_place_hold",
+                    "schem_planner.settings.easy_place_hold",
+                    d.easy_place_hold,
+                )
+                .tooltip("schem_planner.settings.easy_place_hold.tooltip"),
+            ),
+        );
+        let _ = r.categorize_setting("easy_place_hold", CAT_AUTO);
 
         self.shared.holo.register_payload(r);
         self.shared.controls.register(r, &self.shared);
+        self.shared.easy.register(r, &self.shared);
     }
 
     // ANCHOR: client hooks -----------------------------------------------------
@@ -727,6 +783,7 @@ impl Hooks for SchemPlanner {
     fn client_level_unload(&self, _: &mut dyn ClientHost, ev: &mut ClientLevelUnloadEvent<'_>) {
         self.shared.holo.level_unload(ev.dimension);
         self.shared.controls.level_unload();
+        self.shared.easy.level_unload();
     }
 
     fn client_block_changed(&self, _: &dyn ClientHost, ev: &mut ClientBlockChangedEvent<'_>) {
@@ -740,8 +797,17 @@ impl Hooks for SchemPlanner {
     }
 
     fn client_tick_pre(&self, host: &mut dyn ClientHost, _: &mut ClientTickPreEvent) {
+        self.shared.easy.client_tick();
         self.shared.holo.tick(&self.shared, host);
         self.shared.controls.tick(host);
+    }
+
+    fn interaction_key_mapping_triggered(
+        &self,
+        host: &mut dyn ClientHost,
+        ev: &mut InteractionKeyMappingTriggeredEvent,
+    ) -> Flow {
+        self.shared.easy.interaction_use(&self.shared, host, ev)
     }
 
     fn register_client_commands(&self, _: &mut dyn ClientHost, ev: &mut RegisterClientCommandsEvent<'_>) {
@@ -1068,6 +1134,14 @@ impl Hooks for SchemPlanner {
             if !prefs.enabled || !prefs.auto_place_allow {
                 session.stop_auto_readonly();
             }
+            if !prefs.enabled || !prefs.easy_place_allow {
+                // Policy-off never silently resumes an old per-session opt-in when re-enabled;
+                // `holo_sig` covers `easy_on` / `easy_hold` / `easy_reach`, so the next flush
+                // updates clients in place without rebuilding hologram geometry.
+                session.easy.enabled_override = Some(false);
+                session.easy.last_req_tick = None;
+                session.easy.notice = None;
+            }
             // Only fluid inclusion changes plan contents; other settings take effect on next HUD read.
             if session.plan.include_fluids != prefs.include_fluids {
                 session.rebuild(host, prefs.include_fluids);
@@ -1103,6 +1177,10 @@ mod tests {
         // Auto-place permission gate is configurable, but every player's `AutoState` starts OFF.
         assert!(!crate::auto_core::AutoState::default().enabled);
         assert!(p.auto_replace_wrong);
+        assert!(p.easy_place_allow);
+        assert!(!p.easy_place_default, "Easy Place defaults OFF like Litematica");
+        assert!(p.easy_place_hold);
+        assert!(!crate::easy_core::EasyState::default().effective(true, false));
         assert!((1..=20).contains(&p.auto_interval));
         assert!((1..=4).contains(&p.auto_burst));
         assert!((20..=50).contains(&p.auto_reach_tenths));

@@ -108,6 +108,12 @@ pub struct Prefs {
     /// at vanilla speed with hotbar tool-harvest checks first. **Default ON** in mod Settings;
     /// auto-place itself still starts OFF per player.
     pub auto_replace_wrong: bool,
+    /// Policy gate for one-click Easy Place (Litematica `easyPlaceMode`).
+    pub easy_place_allow: bool,
+    /// Default per-player Easy Place state when `enabled_override` is `None` (**OFF**, like Litematica).
+    pub easy_place_default: bool,
+    /// Litematica `easyPlaceHoldEnabled` (**ON**): holding Use keeps placing at vanilla's repeat delay.
+    pub easy_place_hold: bool,
 }
 
 impl Default for Prefs {
@@ -142,6 +148,9 @@ impl Default for Prefs {
             auto_reach_tenths: crate::auto_core::DEFAULT_REACH_TENTHS,
             auto_sound: true,
             auto_replace_wrong: true,
+            easy_place_allow: true,
+            easy_place_default: false,
+            easy_place_hold: true,
         }
     }
 }
@@ -499,6 +508,8 @@ pub struct Session {
     pub auto_replace_wrong_override: Option<bool>,
     /// Opt-in Survival auto-placer state (always starts OFF; never persisted).
     pub auto: AutoState,
+    /// One-click Easy Place state (default OFF via Settings; never instant-breaks wrong blocks).
+    pub easy: crate::easy_core::EasyState,
     /// Dig cancelled from a `&dyn Host`-only hook (`rebuild` / `setting_changed`); `server_tick`
     /// clears its crack stage and restores the hotbar slot once `&mut dyn ServerHost` is available.
     pub orphan_mine: Option<MineTarget>,
@@ -569,6 +580,7 @@ impl Session {
             move_step: 1,
             auto_replace_wrong_override: None,
             auto: AutoState::default(),
+            easy: crate::easy_core::EasyState::default(),
             orphan_mine: None,
             last_control_tick: None,
             sidebar_shown: false,
@@ -636,6 +648,11 @@ impl Session {
     pub fn effective_replace_wrong(&self, prefs: Prefs) -> bool {
         self.auto_replace_wrong_override
             .unwrap_or(prefs.auto_replace_wrong)
+    }
+
+    pub fn effective_easy_place(&self, prefs: Prefs) -> bool {
+        self.easy
+            .effective(prefs.easy_place_allow, prefs.easy_place_default)
     }
 
     pub fn invalidate_hud(&mut self) {
@@ -801,6 +818,9 @@ impl Session {
             placed_mode: self.effective_holo_placed(prefs) as u8,
             tint_mode: self.effective_holo_tint(prefs) as u8,
             frame_mode: self.effective_holo_frame(prefs) as u8,
+            easy_on: self.effective_easy_place(prefs),
+            easy_hold: prefs.easy_place_hold,
+            easy_reach: prefs.auto_reach_tenths as u8,
             focus_y: self.focus_y(),
             alpha_override: self
                 .holo_alpha_override
@@ -1164,6 +1184,9 @@ pub fn holo_sig(msg: &HoloSync) -> u64 {
             msg.tint_mode,
             msg.frame_mode,
             msg.alpha_override,
+            msg.easy_reach,
+            u8::from(msg.easy_on),
+            u8::from(msg.easy_hold),
             u8::from(msg.active),
         ],
     );
