@@ -44,7 +44,7 @@ use crate::text::{
 use crate::{MOD_ID, Shared};
 
 pub const HOLO_CHANNEL: &str = "schem_planner:holo";
-pub const HOLO_WIRE_VERSION: &str = "2";
+pub const HOLO_WIRE_VERSION: &str = "3";
 /// Hard ceiling on live world reads for a single `16³` section when it is the first built in a tick.
 pub const MAX_SECTION_READS: usize = 8_192;
 /// Hard ceiling on detailed cell classifications inside one section build.
@@ -86,6 +86,11 @@ pub struct HoloHub {
 }
 
 impl HoloHub {
+    /// Scoped read of the client cache; callers drop any returned copy before host sends / writes.
+    pub(crate) fn with_client<R>(&self, f: impl FnOnce(&ClientHolo) -> R) -> R {
+        f(&lock(&self.client))
+    }
+
     pub fn register_payload(&self, r: &mut dyn Registrar) {
         let mut handlers = r.payload_handlers();
         let mut payloads = handlers.registrar(HOLO_WIRE_VERSION).optional();
@@ -1609,6 +1614,9 @@ mod tests {
             placed_mode: PlacedStyle::Faint as u8,
             tint_mode: TintMode::Balanced as u8,
             frame_mode: FrameMode::Box as u8,
+            easy_on: true,
+            easy_hold: true,
+            easy_reach: 45,
             focus_y: 70,
             alpha_override: 0,
             radius_override: 0,

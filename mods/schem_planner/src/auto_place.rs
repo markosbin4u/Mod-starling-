@@ -1,4 +1,5 @@
-//! Opt-in, Survival-fair transactional auto-placer & wrong-block replacer (v0.3.2).
+//! Opt-in, Survival-fair transactional auto-placer & wrong-block replacer (v0.3.3; `Missing`
+//! single-cell pipeline shared with `easy_place`).
 //!
 //! This module is the **only** world / inventory writer in `schem_planner`:
 //! - Auto-place is default OFF per player, never persisted, stopped on transform / unload / disable.
@@ -194,14 +195,29 @@ struct Prepared {
 
 /// O(1)-per-candidate copy taken under `Store`, so **no** world write or `host.transaction`
 /// ever runs while the session mutex is held (`block_changed` locks `Store` at commit).
-struct Candidate {
-    pos: [i32; 3],
+pub(crate) struct Candidate {
+    pub(crate) pos: [i32; 3],
     want: SchemState,
-    target: TargetState,
+    pub(crate) target: TargetState,
     cost: PlaceCost,
-    item_name: Option<String>,
+    pub(crate) item_name: Option<String>,
     /// `setPlacedBy`'s second cell (door top / bed head / tall plant) is itself a wanted non-air cell.
     companion_conflict: bool,
+}
+
+/// Read-only placement context shared by auto-place's Missing loop and one-click Easy Place.
+pub(crate) struct MissingCtx {
+    pub(crate) eye: [f64; 3],
+    pub(crate) reach: f64,
+    pub(crate) border: Option<[f64; 4]>,
+    pub(crate) infinite: bool,
+    pub(crate) sound_on: bool,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct MissingPlaced {
+    pub(crate) placed: bool,
+    pub(crate) edited: Vec<[i32; 3]>,
 }
 
 struct PlanSnapshot {
@@ -395,7 +411,7 @@ pub fn run(
 }
 
 /// O(1) candidate copy from session tables (`wanted_ref` -> palette / target / `PlaceCost`).
-fn candidate_for(session: &Session, pos: [i32; 3]) -> Option<Candidate> {
+pub(crate) fn candidate_for(session: &Session, pos: [i32; 3]) -> Option<Candidate> {
     let r = session.placement.wanted_ref(pos)?;
     let want = session.placement.palette_state(r);
     if want.is_air() || want.is_void() {
@@ -598,6 +614,7 @@ fn notify(
             | PlacePause::Vetoed
             | PlacePause::Protected
             | PlacePause::WrongOff
+            | PlacePause::WrongPresent
             | PlacePause::NeedsTool
             | PlacePause::UnsafeBreak
     ) {
@@ -689,9 +706,152 @@ fn record_commit(
 
 fn push_placed(out: &mut TickOutcome, cand: &Candidate) {
     out.placed += 1;
-    out.edited.push(cand.pos);
+    out.edited.extend(edited_cells(cand));
+}
+
+fn edited_cells(cand: &Candidate) -> Vec<[i32; 3]> {
+    let mut edited = vec![cand.pos];
     if let Some(comp) = companion_pos(cand.pos, &cand.want) {
-        out.edited.push(comp);
+        edited.push(comp);
+    }
+    edited
+}
+
+/// True when `(support, face)` is adjacent to `pos` on that face, non-air and within `within_reach`.
+fn support_usable(
+    read: &dyn Host,
+    level: LevelRef,
+    pos: [i32; 3],
+    support: [i32; 3],
+    eye: [f64; 3],
+    reach: f64,
+) -> bool {
+    level
+        .block_state(read, support)
+        .is_some_and(|got| !read.block_states().is_air(got).unwrap_or(true))
+        && within_reach(eye, pos, support, reach)
+}
+
+/// Shared Missing-cell pipeline for auto-place and Easy Place. Caller holds **no** `Store` guard and
+/// has already classified `cand.pos` as `CellStatus::Missing` (or is about to re-check inside
+/// `commit_one`). `preferred_support` honours Easy Place's clicked support face when usable, falling
+/// back to `pick_support` (floor, sides, ceiling) otherwise; `None` preserves auto-place order.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn place_missing_candidate(
+    host: &mut dyn ServerHost,
+    player: PlayerRef,
+    level: LevelRef,
+    cand: &Candidate,
+    cx: &MissingCtx,
+    preferred_support: Option<([i32; 3], BlockFace)>,
+    inventory: &mut Option<Vec<(u32, ItemKey, u32, bool)>>,
+    inv_dirty: &mut bool,
+) -> Result<MissingPlaced, (PlacePause, Option<String>)> {
+    let pos = cand.pos;
+    let (Some(want_game), Some(key)) = (cand.target.exact, cand.cost.key()) else {
+        return Err((PlacePause::UnsupportedBlock, cand.item_name.clone()));
+    };
+    if cx.border.is_some_and(|b| !within_border(pos, b)) {
+        return Err((PlacePause::WorldBorder, None));
+    }
+    if !cand.cost.placeable() {
+        return Err((cand.cost.pause_reason(), cand.item_name.clone()));
+    }
+    {
+        let read: &dyn Host = &*host;
+        if cand.companion_conflict {
+            return Err((PlacePause::Obstructed, None));
+        }
+        check_companions(
+            read,
+            level,
+            pos,
+            &cand.want,
+            want_game,
+            cx.eye,
+            cx.reach,
+            cx.border,
+        )
+        .map_err(|p| (p, None))?;
+    }
+
+    let fitted = level
+        .update_from_neighbour_shapes(host, pos, want_game)
+        .map_err(|_| (PlacePause::Unloaded, None))?;
+
+    let (support, face, consumption) = {
+        let read: &dyn Host = &*host;
+        if read.block_states().has_block_entity(fitted) == Some(true) {
+            return Err((PlacePause::UnsupportedBlock, cand.item_name.clone()));
+        }
+        match level.can_survive(read, pos, fitted) {
+            Ok(true) => {}
+            Ok(false) => return Err((PlacePause::CannotSurvive, None)),
+            Err(_) => return Err((PlacePause::Unloaded, None)),
+        }
+        match level.is_unobstructed(read, pos, fitted) {
+            Ok(true) => {}
+            Ok(false) => return Err((PlacePause::Obstructed, None)),
+            Err(_) => return Err((PlacePause::Unloaded, None)),
+        }
+        let picked = preferred_support
+            .filter(|&(sup, _)| support_usable(read, level, pos, sup, cx.eye, cx.reach))
+            .or_else(|| pick_support(read, level, pos, cx.eye, cx.reach))
+            .ok_or((PlacePause::NoSupportFace, None))?;
+        let (support, face) = picked;
+        if !within_reach(cx.eye, pos, support, cx.reach) {
+            return Err((PlacePause::OutOfReach, None));
+        }
+
+        let consumption = plan_from_cache(
+            read,
+            player,
+            key,
+            cand.cost.units,
+            cx.infinite,
+            inventory,
+            inv_dirty,
+        )
+        .map_err(|pause| (pause, cand.item_name.clone()))?;
+
+        let click_stack = ItemStack::of(key);
+        if player.may_use_item_at(read, pos, face, &click_stack) == Some(false)
+            || player.may_use_item_at(read, support, opposite(face), &click_stack) == Some(false)
+        {
+            return Err((PlacePause::Protected, None));
+        }
+        (support, face, consumption)
+    };
+
+    if player.place_canceled(host, pos, face, fitted) == Some(true) {
+        return Err((PlacePause::Vetoed, None));
+    }
+
+    let prep = Prepared {
+        pos,
+        want_schem: cand.want.clone(),
+        fitted,
+        target: cand.target,
+        support,
+        face,
+        cost: cand.cost.clone(),
+        key,
+        plan: consumption,
+        infinite: cx.infinite,
+    };
+    match record_commit(host, player, level, cand, &prep, cx.sound_on) {
+        Ok(true) => {
+            *inv_dirty = true;
+            Ok(MissingPlaced {
+                placed: true,
+                edited: edited_cells(cand),
+            })
+        }
+        Ok(false) => Ok(MissingPlaced::default()),
+        Err(err) => {
+            *inv_dirty = true;
+            Err(err)
+        }
     }
 }
 
@@ -870,128 +1030,46 @@ fn execute(
             continue;
         }
 
-        // Missing cell: air / replaceable (grass, snow layer, water) places directly.
-        {
-            let read: &dyn Host = &*host;
-            saw_missing = true;
-            if cand.companion_conflict {
-                last_pause = Some((PlacePause::Obstructed, None));
-                continue;
+        // Missing cell: air / replaceable (grass, snow layer, water) places directly via the same
+        // single-candidate pipeline Easy Place uses (no `Store` guard alive here).
+        saw_missing = true;
+        let mctx = MissingCtx {
+            eye,
+            reach,
+            border,
+            infinite,
+            sound_on,
+        };
+        match place_missing_candidate(
+            host,
+            player,
+            level,
+            cand,
+            &mctx,
+            None,
+            &mut inventory,
+            &mut inv_dirty,
+        ) {
+            Ok(done) => {
+                if done.placed {
+                    out.placed += 1;
+                    out.edited.extend(done.edited);
+                    saw_in_scope = true;
+                } else {
+                    last_pause = Some((PlacePause::Busy, None));
+                }
             }
-            if let Err(pause) =
-                check_companions(read, level, pos, &cand.want, want_game, eye, reach, border)
-            {
+            Err((pause, item)) => {
                 if pause == PlacePause::OutOfReach {
                     saw_out_of_reach = true;
                 }
-                last_pause = Some((pause, None));
-                continue;
-            }
-        }
-
-        let fitted = match level.update_from_neighbour_shapes(host, pos, want_game) {
-            Ok(st) => st,
-            Err(_) => {
-                last_pause = Some((PlacePause::Unloaded, None));
-                continue;
-            }
-        };
-
-        // Immutable read scope B: block-entity / survival / obstruction / support / pristine items.
-        let (support, face, consumption) = {
-            let read: &dyn Host = &*host;
-            if read.block_states().has_block_entity(fitted) == Some(true) {
-                last_pause = Some((PlacePause::UnsupportedBlock, cand.item_name.clone()));
-                continue;
-            }
-            match level.can_survive(read, pos, fitted) {
-                Ok(true) => {}
-                Ok(false) => {
-                    last_pause = Some((PlacePause::CannotSurvive, None));
-                    continue;
-                }
-                Err(_) => {
-                    last_pause = Some((PlacePause::Unloaded, None));
-                    continue;
-                }
-            }
-            match level.is_unobstructed(read, pos, fitted) {
-                Ok(true) => {}
-                Ok(false) => {
-                    last_pause = Some((PlacePause::Obstructed, None));
-                    continue;
-                }
-                Err(_) => {
-                    last_pause = Some((PlacePause::Unloaded, None));
-                    continue;
-                }
-            }
-            let Some((support, face)) = pick_support(read, level, pos, eye, reach) else {
-                last_pause = Some((PlacePause::NoSupportFace, None));
-                continue;
-            };
-            if !within_reach(eye, pos, support, reach) {
-                saw_out_of_reach = true;
-                last_pause = Some((PlacePause::OutOfReach, None));
-                continue;
-            }
-
-            let consumption = match plan_from_cache(
-                read,
-                player,
-                key,
-                cand.cost.units,
-                infinite,
-                &mut inventory,
-                &mut inv_dirty,
-            ) {
-                Ok(plan) => plan,
-                Err(pause) => {
-                    out.pause = Some((pause, cand.item_name.clone()));
+                if matches!(pause, PlacePause::MissingItem | PlacePause::OnlySpecialItems) {
+                    out.pause = Some((pause, item));
                     return out;
                 }
-            };
-
-            let click_stack = ItemStack::of(key);
-            if player.may_use_item_at(read, pos, face, &click_stack) == Some(false)
-                || player.may_use_item_at(read, support, opposite(face), &click_stack) == Some(false)
-            {
-                last_pause = Some((PlacePause::Protected, None));
-                continue;
-            }
-            (support, face, consumption)
-        };
-
-        if player.place_canceled(host, pos, face, fitted) == Some(true) {
-            last_pause = Some((PlacePause::Vetoed, None));
-            continue;
-        }
-
-        let prep = Prepared {
-            pos,
-            want_schem: cand.want.clone(),
-            fitted,
-            target: cand.target,
-            support,
-            face,
-            cost: cand.cost.clone(),
-            key,
-            plan: consumption,
-            infinite,
-        };
-        match record_commit(host, player, level, cand, &prep, sound_on) {
-            Ok(true) => {
-                push_placed(&mut out, cand);
-                inv_dirty = true;
-                saw_in_scope = true;
-            }
-            Ok(false) => {
-                last_pause = Some((PlacePause::Busy, None));
-            }
-            Err((pause, item)) => {
-                inv_dirty = true;
+                let stop = matches!(pause, PlacePause::Vetoed | PlacePause::Protected);
                 last_pause = Some((pause, item));
-                if matches!(pause, PlacePause::Vetoed | PlacePause::Protected) {
+                if stop {
                     break;
                 }
             }

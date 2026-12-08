@@ -121,6 +121,8 @@ pub fn register(shared: &Arc<Shared>, ev: &mut RegisterCommandsEvent<'_>) {
         ("schem auto replace [mode:word]", auto_replace_cmd),
         ("schem auto interval [ticks:integer(1,20)]", auto_interval_cmd),
         ("schem auto burst [blocks:integer(1,4)]", auto_burst_cmd),
+        ("schem easy", easy_cmd),
+        ("schem easy [mode:word]", easy_cmd),
         ("schem place once", place_once),
         ("schem verify", verify),
         ("schem export", export),
@@ -320,6 +322,8 @@ fn unified_panel_lines(session: &Session, prefs: Prefs) -> Vec<Text> {
         Some(session.summary_for(LayerMode::All, session.effective_sort(prefs)))
     };
     let (auto_text, auto_color) = auto_state_text(session, prefs);
+    let easy_on = session.effective_easy_place(prefs);
+    let (easy_text, _) = replace_state_text(easy_on);
     let mut layer_row = vec![
         run_button(tr0("msg.prev", "[< Prev]"), "/schem layer prev".into(), GREEN),
         run_button(tr0("msg.ctl_at_feet", "[At feet]"), "/schem layer here".into(), GREEN),
@@ -424,6 +428,11 @@ fn unified_panel_lines(session: &Session, prefs: Prefs) -> Vec<Text> {
                 tr1("msg.ctl_auto", "[Auto: %s]", auto_text),
                 "/schem auto".into(),
                 auto_color,
+            ),
+            run_button(
+                tr1("msg.ctl_easy", "[Easy: %s]", easy_text),
+                "/schem easy toggle".into(),
+                if !prefs.easy_place_allow { GRAY } else if easy_on { GREEN } else { YELLOW },
             ),
             run_button(tr0("msg.ctl_place_once", "[Place once]"), "/schem place once".into(), YELLOW),
             run_button(
@@ -2124,6 +2133,101 @@ fn auto_cmd(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvoca
     Ok(i32::from(on))
 }
 
+fn easy_policy_error() -> Box<Text> {
+    fail(colored(
+        tr0(
+            "msg.easy_policy_off",
+            "Easy Place is disabled in Options > Mods > Schematic Build Planner > Auto-place.",
+        ),
+        RED,
+    ))
+}
+
+fn easy_panel_lines(session: &Session, prefs: Prefs) -> Vec<Text> {
+    let on = session.effective_easy_place(prefs);
+    let (label, color) = if !prefs.easy_place_allow {
+        (tr0("msg.auto_state_blocked", "Off (policy)"), GRAY)
+    } else {
+        replace_state_text(on)
+    };
+    let (hold_label, hold_color) = replace_state_text(prefs.easy_place_hold);
+    vec![
+        tr3(
+            "msg.easy_status_line",
+            "Easy Place: %s | Hold Use: %s | placed %s",
+            colored(label.clone(), color),
+            colored(hold_label, hold_color),
+            s(session.easy.placed_total),
+        ),
+        colored(
+            tr1(
+                "msg.easy_rules_line",
+                "Aim at a missing ghost & press/hold Place: closest first, exact block + facing, reach <= %s blocks, plain carried items (empty hand OK); wrong blocks are never broken.",
+                s(prefs.auto_reach_tenths as f64 / 10.0),
+            ),
+            GRAY,
+        ),
+        row(vec![
+            run_button(
+                tr1("msg.ctl_easy", "[Easy: %s]", colored(label, color)),
+                "/schem easy toggle".into(),
+                if on { GREEN } else { YELLOW },
+            ),
+            run_button(
+                tr0("msg.auto_btn_replace_default", "[Follow Settings]"),
+                "/schem easy default".into(),
+                if session.easy.enabled_override.is_some() { AQUA } else { GRAY },
+            ),
+            run_button(
+                tr0("msg.easy_btn_auto", "[Auto panel]"),
+                "/schem auto".into(),
+                GOLD,
+            ),
+            run_button(tr0("msg.ctl_info", "[Panel]"), "/schem".into(), WHITE),
+        ]),
+    ]
+}
+
+/// `/schem easy [on|off|toggle|default|status]`: Litematica-style per-session Easy Place override
+/// (`None` follows `easy_place_default`, OFF). `with_session` pushes `HoloSync.easy_on` lock-free.
+fn easy_cmd(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
+    let (player, prefs) = player_guard(shared, host, cmd)?;
+    let raw = arg_str(cmd, "mode").map(str::to_string);
+    if matches!(raw.as_deref(), None | Some("status" | "?")) {
+        let lines = with_session(shared, host, player, prefs, |session, _| {
+            Ok(easy_panel_lines(session, prefs))
+        })?;
+        send(host, Some(player), lines);
+        return Ok(1);
+    }
+    if !prefs.easy_place_allow {
+        return Err(easy_policy_error());
+    }
+    let lines = with_session(shared, host, player, prefs, |session, _| {
+        let current = session.effective_easy_place(prefs);
+        let next_override: Option<Option<bool>> = match raw.as_deref() {
+            Some("default" | "reset" | "settings") => Some(None),
+            Some("toggle") => Some(Some(!current)),
+            Some(v) => {
+                let parsed = parse_toggle_arg(v)
+                    .ok_or_else(|| fail(tr1("msg.bad_arg", "Invalid value: %s", s(v))))?;
+                Some(parsed)
+            }
+            None => None,
+        };
+        if let Some(ov) = next_override {
+            session.easy.enabled_override = ov;
+            session.easy.notice = None;
+            session.invalidate_hud();
+        }
+        let on = session.effective_easy_place(prefs);
+        let (label, _) = replace_state_text(on);
+        Ok(vec![ctl_line(tr1("msg.ctl_easy", "[Easy: %s]", label))])
+    })?;
+    send(host, Some(player), lines);
+    Ok(1)
+}
+
 fn replace_state_text(on: bool) -> (Text, &'static str) {
     if on {
         (tr0("msg.state_on", "On"), GREEN)
@@ -2174,6 +2278,15 @@ fn auto_panel_lines(session: &Session, prefs: Prefs) -> Vec<Text> {
                 "/schem auto replace default".into(),
                 if session.auto_replace_wrong_override.is_some() { AQUA } else { GRAY },
             ),
+            {
+                let easy_on = session.effective_easy_place(prefs);
+                let (easy_label, easy_color) = replace_state_text(easy_on);
+                run_button(
+                    tr1("msg.ctl_easy", "[Easy: %s]", colored(easy_label, easy_color)),
+                    "/schem easy toggle".into(),
+                    if easy_on { GREEN } else { YELLOW },
+                )
+            },
         ]),
         row(vec![
             run_button(tr0("msg.auto_btn_on", "[Turn ON]"), "/schem auto on".into(), GREEN),
@@ -2354,7 +2467,7 @@ fn ctl_line(text: Text) -> ControlOut {
     ControlOut::Line(Box::new(text))
 }
 
-/// Single server entry point for `schem_planner:control` (v1). Closed enum + per-player rate limit;
+/// Single server entry point for `schem_planner:control` (v2). Closed enum + per-player rate limit;
 /// reuses the exact same session mutations as `/schem` and sends one concise status line instead of
 /// flooding chat on every key press. `Store` is always dropped before `sync_player`, chat sends and
 /// `PlaceOnce`'s host transaction.
@@ -2567,6 +2680,17 @@ pub fn run_control(
                         "Compact HUD: %s.",
                         state,
                     )))
+                }
+                ControlAction::ToggleEasyPlace => {
+                    if !prefs.easy_place_allow {
+                        return Err(easy_policy_error());
+                    }
+                    let next = !session.effective_easy_place(prefs);
+                    session.easy.enabled_override = Some(next);
+                    session.easy.notice = None;
+                    let (state, _) = replace_state_text(next);
+                    sync = true;
+                    Ok(ctl_line(tr1("msg.ctl_easy", "[Easy: %s]", state)))
                 }
             }
         })();

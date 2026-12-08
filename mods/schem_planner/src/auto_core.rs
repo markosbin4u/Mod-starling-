@@ -134,6 +134,8 @@ pub enum PlacePause {
     NeedsTool,
     /// Wrong block is unbreakable, a block entity, or refused normal mining; left untouched.
     UnsafeBreak,
+    /// Easy Place aimed at a cell already occupied by a wrong block; never broken by a click.
+    WrongPresent,
 }
 
 impl PlacePause {
@@ -162,6 +164,7 @@ impl PlacePause {
             Self::WrongOff => "wrong-off",
             Self::NeedsTool => "tool",
             Self::UnsafeBreak => "no-break",
+            Self::WrongPresent => "wrong-present",
         }
     }
 }

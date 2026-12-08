@@ -495,6 +495,16 @@ pub struct SectionPlan {
 }
 
 impl SectionPlan {
+    /// Interned palette slot for `pos` honouring multi-region / `structure_void` precedence
+    /// (`None` for air, erased cells, out-of-bounds cells or cells past `MAX_INDEXED_CELLS`).
+    pub fn slot_at(&self, pos: [i32; 3]) -> Option<u32> {
+        let cells = self.sections.get(&section_key(pos))?;
+        let idx = cells
+            .binary_search_by_key(&pos, |c: &IndexedCell| c.pos)
+            .ok()?;
+        cells.get(idx).map(|c| c.slot)
+    }
+
     pub fn build(placement: &Placement) -> Self {
         Self::build_with_cap(placement, MAX_INDEXED_CELLS)
     }
@@ -841,6 +851,12 @@ pub struct HoloSync {
     pub tint_mode: u8,
     /// [`FrameMode`] discriminant resolved on the server (`0` off, `1` layer ring, `2` full box).
     pub frame_mode: u8,
+    /// Server-resolved per-player Easy Place state (`/schem easy`, default OFF like Litematica).
+    pub easy_on: bool,
+    /// Server `easy_place_hold` setting (default ON): hold Use keeps placing every vanilla repeat.
+    pub easy_hold: bool,
+    /// Configured reach in tenths (`20..=50`; `0` in a cleared snapshot means the 4.5 default).
+    pub easy_reach: u8,
     /// Current build/tracked layer `Y`, used for the single ring when `layer_kind` is `All`.
     pub focus_y: i32,
     /// `0` follows the Options slider; `12..=95` is a per-session ghost opacity percentage.
@@ -872,6 +888,9 @@ impl HoloSync {
             placed_mode: PlacedStyle::Hidden as u8,
             tint_mode: TintMode::Balanced as u8,
             frame_mode: FrameMode::Off as u8,
+            easy_on: false,
+            easy_hold: true,
+            easy_reach: 0,
             focus_y: 0,
             alpha_override: 0,
             radius_override: 0,
@@ -895,6 +914,9 @@ impl HoloSync {
             || self.placed_mode > 1
             || self.tint_mode > 2
             || self.frame_mode > 2
+            || (self.easy_reach != 0
+                && !(crate::auto_core::MIN_REACH_TENTHS as u8..=crate::auto_core::MAX_REACH_TENTHS as u8)
+                    .contains(&self.easy_reach))
             || (self.alpha_override != 0 && !(12..=95).contains(&self.alpha_override))
             || (self.radius_override != 0 && !(16..=256).contains(&self.radius_override))
             || self.dirty.len() > MAX_DIRTY_POSITIONS
@@ -925,6 +947,14 @@ impl HoloSync {
 
     pub fn layer(&self) -> LayerMode {
         decode_layer(self.layer_kind, self.layer_a, self.layer_b)
+    }
+
+    pub fn easy_reach_tenths(&self) -> u32 {
+        if self.easy_reach == 0 {
+            crate::auto_core::DEFAULT_REACH_TENTHS
+        } else {
+            u32::from(self.easy_reach)
+        }
     }
 
     pub fn mode(&self) -> HoloMode {
@@ -1158,6 +1188,17 @@ mod tests {
         assert_eq!(at(16), Some("minecraft:stone"));
         assert_eq!(at(17), Some("minecraft:bricks"));
         assert_eq!(at(18), None);
+        // `slot_at` resolves through the interned palette (never `(region, palette_index)`):
+        // overwritten cells return the winning region's slot and voided / out-of-bounds cells `None`.
+        for (x, name) in [(16, Some("minecraft:stone")), (17, Some("minecraft:bricks")), (18, None), (19, None)] {
+            let got = plan
+                .slot_at([x, 64, -16])
+                .and_then(|s| plan.palette.get(s as usize))
+                .map(|st| st.name.as_str());
+            assert_eq!(got, name, "slot_at x={x}");
+        }
+        let capped = SectionPlan::build_with_cap(&p, 1);
+        assert_eq!(capped.slot_at([17, 64, -16]), None, "cells past cap stay unindexed");
         // Every non-air `wanted_ref` in the box agrees with the section index.
         for x in 16..=18 {
             if let Some(r) = p.wanted_ref([x, 64, -16]).filter(|&r| !p.palette_state(r).is_air()) {
@@ -1220,6 +1261,9 @@ mod tests {
             placed_mode: 0,
             tint_mode: 1,
             frame_mode: 2,
+            easy_on: false,
+            easy_hold: true,
+            easy_reach: 45,
             focus_y: 64,
             alpha_override: 0,
             radius_override: 0,

@@ -591,6 +591,41 @@ class SchemPlannerGateTests(unittest.TestCase):
         self.assertIn("VerifyStatus::WrongBlock.overlay_argb()", full_core)
         self.assertIn("VerifyStatus::Correct.overlay_argb()", full_core)
 
+    def test_easy_place_channel_is_optional_cancellable_and_lock_free(self) -> None:
+        src = self.prod_sources()
+        lib = src["lib.rs"]
+        self.assertIn("mod easy_core;", lib)
+        self.assertIn("mod easy_place;", lib)
+        self.assertIn("self.shared.easy.register(r, &self.shared);", lib)
+        self.assertIn("fn interaction_key_mapping_triggered(", lib)
+        easy = src["easy_place.rs"]
+        core = src["easy_core.rs"]
+        auto = src["auto_place.rs"]
+        self.assertIn(".registrar(EASY_WIRE_VERSION).optional()", easy)
+        self.assertIn("host.has_channel(&payload_id())", easy)
+        # The client-cache lock is released before `token.send`, and vanilla Use is cancelled only
+        # on `Ok(_)` (accepted send) or local hold/rate gating — never on send failure / missing channel.
+        use_fn = easy.split("    pub fn interaction_use(\n", 1)[1].split("\n    }\n}", 1)[0]
+        self.assertLess(use_fn.index("shared.holo.with_client"), use_fn.index("match token.send(host, &req)"))
+        self.assertIn("Ok(_) => {", use_fn)
+        self.assertIn("ev.swing_hand = false;\n                Flow::Cancel", use_fn)
+        self.assertIn("Err(_) => {", use_fn)
+        # Server handler drops `Store` before world reads / `place_missing_candidate` (which reaches
+        # the sole writer `commit_one` in `auto_place.rs`) and before action-bar sends.
+        handler = easy.split("pub(crate) fn handle_request(\n", 1)[1].split("\nfn notice_line(", 1)[0]
+        self.assertLess(handler.index("let gate = match gate {"), handler.index("place_missing_candidate("))
+        self.assertIn("aim_consistent(eye, view, req.pos, reach)", handler)
+        self.assertIn("CellStatus::Wrong => return Err((PlacePause::WrongPresent, None))", handler)
+        self.assertNotIn("destroy_block(", easy)
+        self.assertNotIn("start_replacement(", easy)
+        self.assertIn("pub(crate) fn place_missing_candidate(", auto)
+        self.assertIn("pub struct EasyPlaceRequest {", core)
+        wire = core.split("pub struct EasyPlaceRequest {", 1)[1].split("\n}", 1)[0]
+        self.assertEqual(
+            [ln.strip() for ln in wire.splitlines() if ln.strip().startswith("pub ")],
+            ["pub pos: [i32; 3],", "pub face: [i32; 3],", "pub load_id: u32,"],
+        )
+
 
 class NativeSdkCheckTests(unittest.TestCase):
     """Offline gates for host-side `cargo check/test/clippy` against the pinned Starling `mod_api`."""
@@ -972,32 +1007,46 @@ class NativeSdkCheckTests(unittest.TestCase):
             )
         en_guide = (ROOT / "mods" / "schem_planner" / "README.md").read_text(encoding="utf-8")
         ar_guide = (ROOT / "mods" / "schem_planner" / "README_AR.md").read_text(encoding="utf-8")
-        self.assertIn("v`0.3.2`", en_guide)
-        self.assertIn("الإصدار `0.3.2`", ar_guide)
-        # v0.3.2 player-facing contract: opt-in default-OFF Survival-fair placer, default-ON fair wrong-block
-        # replacement, Controls parity, Balanced tint, single-layer floor ring, and 353 paired EN/AR keys.
+        self.assertIn("v`0.3.3`", en_guide)
+        self.assertIn("الإصدار `0.3.3`", ar_guide)
+        # v0.3.3 player-facing contract: opt-in default-OFF Easy Place (exact needed block on aimed ghosts,
+        # never placing a wrong held block first or breaking wrong blocks) + default-OFF Survival-fair placer,
+        # default-ON fair wrong-block replacement, 14-action Controls parity, Balanced tint, single-layer
+        # floor ring, and 368 paired EN/AR keys.
         for needle in (
+            "/schem easy on",
+            "/schem easy [on|off|toggle|default|status]",
+            "Easy Place",
+            "schem_planner:easy",
+            "schem_planner:holo` v3",
+            "schem_planner:control` v2",
             "/schem auto on",
             "/schem place once",
             "/schemkeys",
             "Balanced",
             "OFF",
-            "353",
+            "368",
             "/schem origin ground",
             "/schem auto replace on",
         ):
-            self.assertIn(needle, en_guide, f"schem_planner/README.md missing v0.3.2 contract: {needle}")
+            self.assertIn(needle, en_guide, f"schem_planner/README.md missing v0.3.3 contract: {needle}")
         for needle in (
+            "/schem easy on",
+            "/schem easy [on|off|toggle|default|status]",
+            "Easy Place",
+            "schem_planner:easy",
+            "schem_planner:holo` v3",
+            "schem_planner:control` v2",
             "/schem auto on",
             "/schem auto replace on",
             "/schem place once",
             "/schemkeys",
             "متوازن",
-            "353",
+            "368",
             "/schem origin ground",
             "يدك فارغة",
         ):
-            self.assertIn(needle, ar_guide, f"schem_planner/README_AR.md missing v0.3.2 contract: {needle}")
+            self.assertIn(needle, ar_guide, f"schem_planner/README_AR.md missing v0.3.3 contract: {needle}")
         manifest = (ROOT / "mods" / "schem_planner" / "sunrise-mod.toml").read_text(encoding="utf-8")
         catalog_meta = (ROOT / "mods" / "schem_planner" / "mod.json").read_text(encoding="utf-8")
         for text in (manifest, catalog_meta, en_guide, ar_guide):

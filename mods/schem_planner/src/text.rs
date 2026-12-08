@@ -283,6 +283,10 @@ pub fn auto_pause_label(pause: crate::auto_core::PlacePause, item: Option<&str>)
             "msg.auto_pause.unsafe_break",
             "refused unsafe break (unbreakable / block entity / protected / no progress)",
         ),
+        PlacePause::WrongPresent => tr0(
+            "msg.auto_pause.wrong_present",
+            "wrong block already placed - break it first or use /schem auto replace on",
+        ),
     }
 }
 
@@ -313,6 +317,7 @@ pub fn auto_pause_short(pause: crate::auto_core::PlacePause, item: Option<&str>)
         PlacePause::WrongOff => tr0("msg.auto_short.wrong_off", "Wrong block"),
         PlacePause::NeedsTool => tr0("msg.auto_short.needs_tool", "Need tool"),
         PlacePause::UnsafeBreak => tr0("msg.auto_short.unsafe_break", "No break"),
+        PlacePause::WrongPresent => tr0("msg.auto_short.wrong_present", "Wrong block"),
     }
 }
 

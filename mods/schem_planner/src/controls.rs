@@ -22,7 +22,7 @@ use crate::text::{
 use crate::{MOD_ID, Shared};
 
 pub const CONTROL_CHANNEL: &str = "schem_planner:control";
-pub const CONTROL_WIRE_VERSION: &str = "1";
+pub const CONTROL_WIRE_VERSION: &str = "2";
 pub const KEY_CATEGORY: &str = "schem_planner.keys.category";
 
 /// Closed set of quick actions accepted from client Controls bindings (no arbitrary arguments).
@@ -41,6 +41,7 @@ pub enum ControlAction {
     OriginGround,
     Rotate90,
     ToggleCompactHud,
+    ToggleEasyPlace,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,7 +52,7 @@ pub struct KeySpec {
     pub action: ControlAction,
 }
 
-pub const KEY_SPECS: [KeySpec; 13] = [
+pub const KEY_SPECS: [KeySpec; 14] = [
     KeySpec { id: "open_panel", default_key: "key.keyboard.m", label: "schem_planner.keys.open_panel", action: ControlAction::OpenPanel },
     KeySpec { id: "toggle_holo", default_key: "key.keyboard.h", label: "schem_planner.keys.toggle_holo", action: ControlAction::ToggleHolo },
     KeySpec { id: "cycle_tint", default_key: "key.keyboard.unknown", label: "schem_planner.keys.cycle_tint", action: ControlAction::CycleTint },
@@ -65,6 +66,8 @@ pub const KEY_SPECS: [KeySpec; 13] = [
     KeySpec { id: "origin_ground", default_key: "key.keyboard.unknown", label: "schem_planner.keys.origin_ground", action: ControlAction::OriginGround },
     KeySpec { id: "rotate_90", default_key: "key.keyboard.unknown", label: "schem_planner.keys.rotate_90", action: ControlAction::Rotate90 },
     KeySpec { id: "toggle_compact_hud", default_key: "key.keyboard.unknown", label: "schem_planner.keys.toggle_compact_hud", action: ControlAction::ToggleCompactHud },
+    // Appended last so existing `/schemkeys bind <1..=13>` row numbers keep their meaning.
+    KeySpec { id: "toggle_easy", default_key: "key.keyboard.unknown", label: "schem_planner.keys.toggle_easy", action: ControlAction::ToggleEasyPlace },
 ];
 
 pub fn payload_id() -> PayloadId {
@@ -88,7 +91,8 @@ pub fn spec_index(raw: &str) -> Option<usize> {
         "holo" | "hologram" | "ghost" | "ghosts" => "toggle_holo",
         "tint" | "color" | "colour" => "cycle_tint",
         "frame" | "box" | "guide" => "cycle_frame",
-        "auto" | "autoplace" | "auto_place" | "easy_place" => "toggle_auto",
+        "auto" | "autoplace" | "auto_place" => "toggle_auto",
+        "easy" | "easy_place" | "easyplace" => "toggle_easy",
         "place" | "once" | "place_one" => "place_once",
         "prev" | "previous" | "layer_down" => "layer_prev",
         "next" | "layer_up" => "layer_next",
@@ -376,7 +380,8 @@ fn spec_label(spec: &KeySpec) -> Text {
         "origin_at_feet" => tr0("keys.origin_at_feet", "Align origin at feet"),
         "origin_ground" => tr0("keys.origin_ground", "Align bottom on ground"),
         "rotate_90" => tr0("keys.rotate_90", "Rotate 90 deg"),
-        _ => tr0("keys.toggle_compact_hud", "Toggle compact HUD"),
+        "toggle_compact_hud" => tr0("keys.toggle_compact_hud", "Toggle compact HUD"),
+        _ => tr0("keys.toggle_easy", "Toggle Easy Place (click places needed block)"),
     }
 }
 
@@ -579,8 +584,11 @@ mod tests {
         assert_eq!(spec_index("place"), Some(5));
         assert_eq!(spec_index("1"), Some(0));
         assert_eq!(spec_index("13"), Some(12));
+        assert_eq!(spec_index("easy_place"), Some(13));
+        assert_eq!(spec_index("easy"), Some(13));
+        assert_eq!(spec_index("14"), Some(13));
         assert_eq!(spec_index("0"), None);
-        assert_eq!(spec_index("14"), None);
+        assert_eq!(spec_index("15"), None);
         assert_eq!(spec_index("setblock"), None);
         assert!(KEY_SPECS.windows(2).all(|w| w[0].id != w[1].id));
     }
