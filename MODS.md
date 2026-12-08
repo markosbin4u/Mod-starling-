@@ -56,7 +56,7 @@ Touch-first EN/AR schematic build planner with flicker-free true-colour Litemati
 | --- | --- |
 | **Status** | 🧪 Experimental |
 | **Tags** | `utility`, `building`, `schematics`, `touch`, `bilingual` |
-| **Package** | [`dist/schem_planner.smod`](dist/schem_planner.smod) (289,934 bytes) |
+| **Package** | [`dist/schem_planner.smod`](dist/schem_planner.smod) (289,985 bytes) |
 | **Direct download** | [⬇️ `schem_planner.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
-| **SHA-256** | `dddd5656e6ba39884d27fd53111d563545473a97371482483a0ef2b4426d3e75` |
+| **SHA-256** | `87c344edaaa4336d44b505d5d6f2a1e76de2b3a3e76aa910a19d9d46df834f15` |
 | **Guide & source** | [`mods/schem_planner/README.md`](mods/schem_planner/README.md) · [`mods/schem_planner/`](mods/schem_planner/) |

@@ -476,7 +476,10 @@ mod tests {
             EasyPlaceRequest { pos: [MAX_BLOCK_XZ + 1, 64, 0], face: [0, 1, 0], load_id: 1 },
         ] {
             assert!(!bad.valid(), "{bad:?}");
-            assert!(support_face_for(bad.pos, bad.face).is_none());
+            if bad.load_id != 0 {
+                // `valid()` owns the `load_id` gate; `support_face_for` validates pos + face.
+                assert!(support_face_for(bad.pos, bad.face).is_none(), "{bad:?}");
+            }
         }
         assert!(step_pos([i32::MAX, 0, 0], [1, 0, 0]).is_none());
         assert!(!valid_block_pos([i32::MIN, 0, 0]));
