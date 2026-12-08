@@ -2265,9 +2265,14 @@ pub fn control_allowed(last: &mut Option<u64>, now: u64) -> bool {
 }
 
 enum ControlOut {
-    Line(Text),
+    // `Text` is ~416 B while `Panel` / `PlaceOnce` are small; box the line (`large_enum_variant`).
+    Line(Box<Text>),
     Panel(Vec<Text>),
     PlaceOnce(u64),
+}
+
+fn ctl_line(text: Text) -> ControlOut {
+    ControlOut::Line(Box::new(text))
 }
 
 /// Single server entry point for `schem_planner:control` (v1). Closed enum + per-player rate limit;
@@ -2312,13 +2317,13 @@ pub fn run_control(
                     if session.inv_dirty {
                         session.refresh_carried(read, player);
                     }
-                    return Ok(ControlOut::Panel(Vec::new()));
+                    Ok(ControlOut::Panel(Vec::new()))
                 }
                 ControlAction::ToggleHolo => {
                     let next = next_holo_mode(session.effective_holo_mode(prefs));
                     session.holo_mode_override = Some(next);
                     sync = true;
-                    Ok(ControlOut::Line(tr1(
+                    Ok(ctl_line(tr1(
                         "msg.ctl_holo_short",
                         "[Holo: %s]",
                         holo_mode_label(next),
@@ -2328,7 +2333,7 @@ pub fn run_control(
                     let next = next_tint_mode(session.effective_holo_tint(prefs));
                     set_tint(session, Some(next));
                     sync = true;
-                    Ok(ControlOut::Line(tr1(
+                    Ok(ctl_line(tr1(
                         "msg.ctl_tint",
                         "[Tint: %s]",
                         tint_mode_label(next),
@@ -2338,7 +2343,7 @@ pub fn run_control(
                     let next = next_frame_mode(session.effective_holo_frame(prefs));
                     set_frame(session, Some(next));
                     sync = true;
-                    Ok(ControlOut::Line(tr1(
+                    Ok(ctl_line(tr1(
                         "msg.ctl_frame",
                         "[Frame: %s]",
                         frame_mode_label(next),
@@ -2369,7 +2374,7 @@ pub fn run_control(
                     } else {
                         tr0("msg.state_off", "Off")
                     };
-                    Ok(ControlOut::Line(tr1("msg.ctl_auto", "[Auto: %s]", state)))
+                    Ok(ctl_line(tr1("msg.ctl_auto", "[Auto: %s]", state)))
                 }
                 ControlAction::PlaceOnce => {
                     if !prefs.auto_place_allow {
@@ -2383,7 +2388,7 @@ pub fn run_control(
                     }
                     session.auto.pause = None;
                     session.auto.pause_item = None;
-                    return Ok(ControlOut::PlaceOnce(now));
+                    Ok(ControlOut::PlaceOnce(now))
                 }
                 ControlAction::LayerPrev | ControlAction::LayerNext => {
                     let delta = if action == ControlAction::LayerNext { 1 } else { -1 };
@@ -2405,7 +2410,7 @@ pub fn run_control(
                         wake = true;
                     }
                     sync = true;
-                    Ok(ControlOut::Line(tr1(
+                    Ok(ctl_line(tr1(
                         "msg.panel_layer_only",
                         "Layer: %s (see /schem verify)",
                         short_layer_label(next),
@@ -2429,7 +2434,7 @@ pub fn run_control(
                         wake = true;
                     }
                     sync = true;
-                    Ok(ControlOut::Line(tr1(
+                    Ok(ctl_line(tr1(
                         "msg.layer_set_short",
                         "Layer: %s",
                         short_layer_label(next),
@@ -2438,7 +2443,7 @@ pub fn run_control(
                 ControlAction::OriginAtFeet => {
                     set_origin_and_layers(session, read, prefs, feet)?;
                     sync = true;
-                    Ok(ControlOut::Line(tr3(
+                    Ok(ctl_line(tr3(
                         "msg.origin_set",
                         "Origin set to %s, %s, %s.",
                         s(feet[0]),
@@ -2449,7 +2454,7 @@ pub fn run_control(
                 ControlAction::OriginGround => {
                     let (o, gy) = apply_ground_origin(session, read, prefs, feet, surface, 0)?;
                     sync = true;
-                    Ok(ControlOut::Line(tr4(
+                    Ok(ctl_line(tr4(
                         "msg.origin_ground_short",
                         "Ground Y=%s -> origin %s, %s, %s",
                         s(gy),
@@ -2467,7 +2472,7 @@ pub fn run_control(
                     session.rebuild(read, prefs.include_fluids);
                     sync = true;
                     let deg = u16::from(next.quarter_turns()) * 90;
-                    Ok(ControlOut::Line(tr1("msg.rotated", "Rotation: %s deg.", s(deg))))
+                    Ok(ctl_line(tr1("msg.rotated", "Rotation: %s deg.", s(deg))))
                 }
                 ControlAction::ToggleCompactHud => {
                     let next = !session.effective_hud_compact(prefs);
@@ -2477,7 +2482,7 @@ pub fn run_control(
                     } else {
                         tr0("msg.state_off", "Off")
                     };
-                    Ok(ControlOut::Line(tr1(
+                    Ok(ctl_line(tr1(
                         "msg.hud_compact_set",
                         "Compact HUD: %s.",
                         state,
@@ -2522,7 +2527,7 @@ pub fn run_control(
             if sync {
                 shared.holo.sync_player(shared, host, player, prefs, true);
             }
-            send(host, Some(player), vec![line]);
+            send(host, Some(player), vec![*line]);
         }
         Ok(ControlOut::Panel(lines)) => {
             shared.mark_hud_dirty();
