@@ -240,7 +240,6 @@ pub fn run(
         }
         let read: &dyn Host = host;
         let reach_tenths = prefs.auto_reach_tenths;
-        let reach = reach_blocks(reach_tenths);
         let burst = if once {
             1
         } else {
@@ -292,13 +291,13 @@ pub fn run(
             drop(store);
             shared.mark_hud_dirty();
             if let Some((pause, item, true)) = chat {
-                notify(shared, host, player, pause, item.as_deref());
+                notify(host, player, pause, item.as_deref());
             }
         }
         Err((pause, item, announce)) => {
             shared.mark_hud_dirty();
             if announce {
-                notify(shared, host, player, pause, item.as_deref());
+                notify(host, player, pause, item.as_deref());
             }
         }
     }
@@ -318,7 +317,7 @@ fn build_snapshot(
     match player.game_mode(read) {
         Some(GameMode::Spectator) => return Err((PlacePause::Spectator, None)),
         Some(GameMode::Adventure) => return Err((PlacePause::MayNotBuild, None)),
-        Some(GameMode::Survival | GameMode::Creative) | None => {}
+        _ => {}
     }
     if player.is_spectator(read) == Some(true) {
         return Err((PlacePause::Spectator, None));
@@ -441,7 +440,6 @@ fn build_snapshot(
 }
 
 fn notify(
-    shared: &Arc<Shared>,
     host: &mut dyn ServerHost,
     player: PlayerRef,
     pause: PlacePause,
@@ -803,6 +801,8 @@ fn opposite(face: BlockFace) -> BlockFace {
         BlockFace::South => BlockFace::North,
         BlockFace::West => BlockFace::East,
         BlockFace::East => BlockFace::West,
+        // `BlockFace` is `#[non_exhaustive]`; `face_from_offset` only ever produces the six above.
+        _ => BlockFace::Up,
     }
 }
 
@@ -859,7 +859,7 @@ fn commit_one(
             match player.game_mode(read) {
                 Some(GameMode::Spectator) => return Err(PlacePause::Spectator),
                 Some(GameMode::Adventure) => return Err(PlacePause::MayNotBuild),
-                Some(GameMode::Survival | GameMode::Creative) | None => {}
+                _ => {}
             }
             if let Some(living) = read.living(player.entity())
                 && living.health(read).is_some_and(|hp| hp <= 0.0)
