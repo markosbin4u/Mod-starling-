@@ -51,6 +51,14 @@ pub const MAX_SECTION_READS: usize = 8_192;
 pub const MAX_SECTION_DETAILS: usize = 4_096;
 /// Never retain more than this many explicit dirty keys before falling back to an epoch bump.
 pub const MAX_DIRTY_KEYS: usize = 512;
+/// Remote clients rebuild predicted edits immediately on `client_block_changed`; when the server's
+/// coalesced `HoloSync.dirty` echo arrives within this window (1.5 s >= 4t flush + ack latency),
+/// do not rebuild the same section a second time. Any authoritative correction fires
+/// `client_block_changed(predicted = false)` and re-marks locally. Integrated servers never fire
+/// `client_block_changed`, so their `HoloSync.dirty` path is never suppressed.
+pub const ECHO_SUPPRESS_TICKS: u64 = 30;
+/// Hard cap on per-section local-edit tracking entries (pruned with resident sections).
+pub const MAX_LOCAL_TRACK: usize = 128;
 /// Re-check one nearby cached section every `REVALIDATE_INTERVAL` client ticks (2 s) if older than 10 s.
 pub const REVALIDATE_INTERVAL: u64 = 40;
 pub const REVALIDATE_AGE: u64 = 200;
@@ -127,9 +135,11 @@ impl HoloHub {
             };
             let msg = session.holo_sync(prefs);
             let changed = session.last_holo_sig != Some(holo_sig(&msg));
+            let elapsed = now.saturating_sub(session.last_holo_flush_tick);
+            let fast = session.holo_fast_flush();
             let due = force
-                || now.saturating_sub(session.last_holo_flush_tick)
-                    >= crate::session::HOLO_FLUSH_INTERVAL;
+                || (fast && elapsed >= 1)
+                || elapsed >= crate::session::HOLO_FLUSH_INTERVAL;
             if !due || (!changed && !session.holo_pending()) {
                 return;
             }
@@ -204,7 +214,7 @@ impl HoloHub {
     }
 
     pub fn client_block_changed(&self, dimension: &str, pos: [i32; 3]) {
-        lock(&self.client).mark_pos(dimension, pos);
+        lock(&self.client).mark_local_pos(dimension, pos);
     }
 
     pub fn client_chunk_load(&self, dimension: &str, chunk: [i32; 2]) {
@@ -313,6 +323,10 @@ pub struct ClientHolo {
     pub active_level: Option<String>,
     pub sections: BTreeMap<[i32; 3], CachedSection>,
     pub dirty: BTreeSet<[i32; 3]>,
+    /// Cached sections marked by a local client block change, awaiting their local rebuild.
+    pub local_pending: BTreeMap<[i32; 3], u64>,
+    /// Locally rebuilt sections (`sec -> rebuild tick`) whose server `dirty` echo is redundant.
+    pub local_rebuilt: BTreeMap<[i32; 3], u64>,
     pub visible: BTreeSet<[i32; 3]>,
     pub epoch: u64,
     pub tick: u64,
@@ -338,6 +352,8 @@ impl Default for ClientHolo {
             active_level: None,
             sections: BTreeMap::new(),
             dirty: BTreeSet::new(),
+            local_pending: BTreeMap::new(),
+            local_rebuilt: BTreeMap::new(),
             visible: BTreeSet::new(),
             epoch: 1,
             tick: 0,
@@ -371,6 +387,8 @@ impl ClientHolo {
         self.epoch = self.epoch.wrapping_add(1).max(1);
         self.sections.clear();
         self.dirty.clear();
+        self.local_pending.clear();
+        self.local_rebuilt.clear();
     }
 
     pub fn clear_geometry(&mut self) {
@@ -399,7 +417,7 @@ impl ClientHolo {
                     self.bump_epoch();
                 }
                 for &pos in &msg.dirty {
-                    self.mark_pos(&msg.dimension, pos);
+                    self.mark_server_pos(&msg.dimension, pos);
                 }
                 for &chunk in &msg.chunks {
                     self.mark_chunk(&msg.dimension, chunk);
@@ -443,25 +461,88 @@ impl ClientHolo {
         }
     }
 
-    pub fn mark_pos(&mut self, dimension: &str, pos: [i32; 3]) {
-        if !self.sync.as_ref().is_some_and(|s| s.active && s.dimension == dimension) {
+    fn active_in(&self, dimension: &str) -> bool {
+        self.sync
+            .as_ref()
+            .is_some_and(|s| s.active && s.dimension == dimension)
+    }
+
+    fn pos_touches(&self, pos: [i32; 3]) -> bool {
+        let Some(p) = &self.placement else {
+            return true;
+        };
+        p.in_bounds(pos)
+            || FACE_OFFSETS.iter().any(|d| {
+                let q = [
+                    pos[0].saturating_add(d[0]),
+                    pos[1].saturating_add(d[1]),
+                    pos[2].saturating_add(d[2]),
+                ];
+                p.in_bounds(q)
+            })
+    }
+
+    /// Whether a cached section may be submitted this frame. **Stale-while-revalidate**: a section
+    /// with a matching [`SectionKey`] keeps drawing its prebuilt batches while `dirty` until `tick`
+    /// atomically swaps in the rebuilt `CachedSection`, so edits never blank out a `16³` chunk.
+    pub fn section_drawable(cached: &SectionKey, current: &SectionKey) -> bool {
+        cached == current
+    }
+
+    fn track_local(&mut self, key: [i32; 3]) {
+        if !self.sections.contains_key(&key) {
             return;
         }
-        if let Some(p) = &self.placement {
-            let near = p.in_bounds(pos)
-                || FACE_OFFSETS.iter().any(|d| {
-                    let q = [
-                        pos[0].saturating_add(d[0]),
-                        pos[1].saturating_add(d[1]),
-                        pos[2].saturating_add(d[2]),
-                    ];
-                    p.in_bounds(q)
-                });
-            if !near {
-                return;
-            }
+        self.local_rebuilt.remove(&key);
+        if self.local_pending.len() >= MAX_LOCAL_TRACK
+            && !self.local_pending.contains_key(&key)
+            && let Some(first) = self.local_pending.keys().next().copied()
+        {
+            self.local_pending.remove(&first);
         }
-        for_each_dirty_section(pos, |k| self.mark_dirty_key(k));
+        self.local_pending.insert(key, self.tick);
+    }
+
+    fn note_rebuilt(&mut self, key: [i32; 3]) {
+        if self.local_pending.remove(&key).is_none() {
+            return;
+        }
+        if self.local_rebuilt.len() >= MAX_LOCAL_TRACK
+            && let Some(first) = self.local_rebuilt.keys().next().copied()
+        {
+            self.local_rebuilt.remove(&first);
+        }
+        self.local_rebuilt.insert(key, self.tick);
+    }
+
+    /// Remote client prediction / server block packet: mark now and remember it so the server's
+    /// coalesced `HoloSync.dirty` echo does not rebuild the same section a second time.
+    pub fn mark_local_pos(&mut self, dimension: &str, pos: [i32; 3]) {
+        if !self.active_in(dimension) || !self.pos_touches(pos) {
+            return;
+        }
+        for_each_dirty_section(pos, |k| {
+            self.track_local(k);
+            self.mark_dirty_key(k);
+        });
+    }
+
+    /// Server `HoloSync.dirty` batch: the sole edit notification on integrated servers (phones in
+    /// singleplayer / LAN host); on remote clients skips only sections already rebuilt locally.
+    pub fn mark_server_pos(&mut self, dimension: &str, pos: [i32; 3]) {
+        if !self.active_in(dimension) || !self.pos_touches(pos) {
+            return;
+        }
+        for_each_dirty_section(pos, |k| {
+            let covered = self.local_pending.contains_key(&k)
+                || self
+                    .local_rebuilt
+                    .get(&k)
+                    .is_some_and(|&t| self.tick.saturating_sub(t) <= ECHO_SUPPRESS_TICKS);
+            if !covered {
+                self.mark_dirty_key(k);
+            }
+        });
     }
 
     pub fn mark_chunk(&mut self, dimension: &str, chunk: [i32; 2]) {
@@ -626,6 +707,8 @@ impl ClientHolo {
             if !self.sections.is_empty() {
                 self.sections.clear();
                 self.dirty.clear();
+                self.local_pending.clear();
+                self.local_rebuilt.clear();
             }
             return;
         }
@@ -680,10 +763,10 @@ impl ClientHolo {
                 }
             }
         }
-        // Fresh sections already near the camera stay resident even past the candidate scan cap.
+        // Matching-key sections already near the camera (including dirty ones waiting for their
+        // atomic swap) stay resident even past the candidate scan cap.
         for (&sec, cached) in &self.sections {
             if cached.key == key
-                && !self.dirty.contains(&sec)
                 && let Some(origin) = section_origin(sec)
             {
                 let d2 = section_dist2(origin, focus);
@@ -692,15 +775,18 @@ impl ClientHolo {
                 }
             }
         }
-        let mut ordered: Vec<([i32; 3], f64, bool)> = candidates
+        let mut ordered: Vec<([i32; 3], f64, bool, bool)> = candidates
             .into_iter()
             .map(|(sec, (d2, has_cells))| {
                 let back = !self.visible.is_empty() && !self.visible.contains(&sec);
-                (sec, d2, back && !has_cells)
+                (sec, d2, back && !has_cells, self.dirty.contains(&sec))
             })
             .collect();
+        // Dirty sections rebuild before background streaming, so an edited block drops its stale
+        // ghost / wrong-block shell on the very next tick with `first_in_tick` budget headroom.
         ordered.sort_by(|a, b| {
-            a.1.total_cmp(&b.1)
+            b.3.cmp(&a.3)
+                .then_with(|| a.1.total_cmp(&b.1))
                 .then(a.2.cmp(&b.2))
                 .then(a.0.cmp(&b.0))
         });
@@ -708,6 +794,20 @@ impl ClientHolo {
         let keep: BTreeSet<[i32; 3]> = ordered.iter().map(|e| e.0).collect();
         self.sections.retain(|sec, _| keep.contains(sec));
         self.dirty.retain(|sec| keep.contains(sec));
+        self.local_pending.retain(|sec, _| keep.contains(sec));
+        self.local_rebuilt.retain(|sec, t| {
+            keep.contains(sec) && self.tick.saturating_sub(*t) <= ECHO_SUPPRESS_TICKS
+        });
+        while self.local_pending.len() > MAX_LOCAL_TRACK
+            && let Some(first) = self.local_pending.keys().next().copied()
+        {
+            self.local_pending.remove(&first);
+        }
+        while self.local_rebuilt.len() > MAX_LOCAL_TRACK
+            && let Some(first) = self.local_rebuilt.keys().next().copied()
+        {
+            self.local_rebuilt.remove(&first);
+        }
 
         if self.tick.is_multiple_of(REVALIDATE_INTERVAL) && !self.sections.is_empty() {
             let keys: Vec<[i32; 3]> = ordered.iter().map(|e| e.0).collect();
@@ -723,7 +823,10 @@ impl ClientHolo {
 
         let mut budget = TickBudget::default();
         let read_host: &dyn ClientHost = host;
-        for (sec, _, _) in ordered {
+        // `placement` / `index` borrow `self` across `build_section`; defer `&mut self` echo tracking
+        // until the loop ends (field-disjoint `dirty` / `sections` updates above stay in-loop).
+        let mut rebuilt = Vec::new();
+        for (sec, _, _, _) in ordered {
             let fresh = self
                 .sections
                 .get(&sec)
@@ -751,11 +854,15 @@ impl ClientHolo {
             if let Some(cached) = built {
                 self.dirty.remove(&sec);
                 self.sections.insert(sec, cached);
+                rebuilt.push(sec);
                 budget.finish_section();
             } else {
-                // Out of single-section headroom; resume cleanly next tick with a fresh budget.
+                // Out of single-section headroom; keep drawing the old batch and resume next tick.
                 break;
             }
+        }
+        for sec in rebuilt {
+            self.note_rebuilt(sec);
         }
     }
 
@@ -827,12 +934,14 @@ impl ClientHolo {
             alpha: effective_alpha(sync, prefs),
             prefs_sig: self.last_prefs_sig,
         };
+        // Stale-while-revalidate: matching-key cached sections (dirty ones included) keep drawing
+        // their prebuilt batches until `tick` atomically swaps the rebuilt section in. Zero world
+        // reads here, and no `16³` chunk ever vanishes for a frame while it revalidates.
         let mut near: Vec<(f64, [i32; 3])> = self
             .sections
             .iter()
             .filter(|(sec, c)| {
-                c.key == key
-                    && !self.dirty.contains(*sec)
+                Self::section_drawable(&c.key, &key)
                     && section_origin(**sec)
                         .is_some_and(|origin| section_dist2(origin, focus) <= r2)
             })
@@ -1580,9 +1689,9 @@ mod tests {
         st.apply_sync(sample_sync());
         put_empty_section(&mut st, [1, 4, -1]);
         put_empty_section(&mut st, [2, 4, -1]);
-        st.mark_pos("minecraft:the_nether", [16, 64, -16]);
+        st.mark_server_pos("minecraft:the_nether", [16, 64, -16]);
         assert!(st.dirty.is_empty(), "other dimension ignored");
-        st.mark_pos("minecraft:overworld", [31, 64, -16]);
+        st.mark_server_pos("minecraft:overworld", [31, 64, -16]);
         assert!(st.dirty.contains(&[1, 4, -1]));
         assert!(st.dirty.contains(&[2, 4, -1]));
 
@@ -1597,6 +1706,80 @@ mod tests {
             st.mark_dirty_key([x, 20, 0]);
         }
         assert!(st.dirty.len() <= MAX_DIRTY_KEYS);
+    }
+
+    #[test]
+    fn dirty_sections_stay_drawable_and_local_rebuild_suppresses_server_echo() {
+        let prefs = Prefs::default();
+        let sync = sample_sync();
+        let mut st = ClientHolo {
+            sync: Some(sync.clone()),
+            loaded_geom: Some(sync.clone()),
+            ..ClientHolo::default()
+        };
+        let key = SectionKey {
+            epoch: st.epoch,
+            layer: sync.layer(),
+            mode: sync.mode(),
+            placed: sync.placed(),
+            tint: sync.tint(),
+            alpha: effective_alpha(&sync, prefs),
+            prefs_sig: 0,
+        };
+        st.sections.insert([1, 4, -1], CachedSection::empty(key, 0));
+        st.sections.insert([2, 4, -1], CachedSection::empty(key, 0));
+
+        // Remote client: prediction / packet marks both seam sections and tracks them locally.
+        st.mark_local_pos("minecraft:overworld", [31, 64, -16]);
+        assert!(st.dirty.contains(&[1, 4, -1]) && st.dirty.contains(&[2, 4, -1]));
+        assert_eq!(st.local_pending.len(), 2);
+        for sec in [[1, 4, -1], [2, 4, -1]] {
+            let cached = &st.sections[&sec];
+            assert!(
+                ClientHolo::section_drawable(&cached.key, &key),
+                "dirty section must keep drawing its prebuilt batches until atomically swapped"
+            );
+        }
+
+        // Section [1, 4, -1] finishes rebuilding first; [2, 4, -1] is still locally pending.
+        st.dirty.remove(&[1, 4, -1]);
+        st.note_rebuilt([1, 4, -1]);
+        assert!(st.local_rebuilt.contains_key(&[1, 4, -1]));
+        st.tick += 4;
+        let mut echo = sync.clone();
+        echo.refresh = 2;
+        echo.dirty = vec![[31, 64, -16]];
+        st.apply_sync(echo);
+        assert!(
+            !st.dirty.contains(&[1, 4, -1]),
+            "server echo of an already-rebuilt local edit must not dirty it a second time"
+        );
+        assert!(st.dirty.contains(&[2, 4, -1]));
+
+        // Once the echo window passes, a later server edit refreshes normally.
+        st.tick += ECHO_SUPPRESS_TICKS + 1;
+        st.mark_server_pos("minecraft:overworld", [30, 64, -16]);
+        assert!(st.dirty.contains(&[1, 4, -1]));
+        st.bump_epoch();
+        assert!(st.local_pending.is_empty() && st.local_rebuilt.is_empty());
+        assert!(!ClientHolo::section_drawable(&key, &SectionKey { epoch: st.epoch, ..key }));
+    }
+
+    #[test]
+    fn integrated_server_sync_dirties_immediately_without_local_tracking() {
+        let mut st = ClientHolo::default();
+        st.apply_sync(sample_sync());
+        put_empty_section(&mut st, [1, 4, -1]);
+        let mut edit = sample_sync();
+        edit.refresh = 2;
+        edit.dirty = vec![[20, 64, -16]];
+        st.apply_sync(edit);
+        assert!(
+            st.dirty.contains(&[1, 4, -1]),
+            "singleplayer / LAN host receives edits only via HoloSync.dirty"
+        );
+        assert!(st.local_pending.is_empty());
+        assert!(st.local_rebuilt.is_empty());
     }
 
     #[test]

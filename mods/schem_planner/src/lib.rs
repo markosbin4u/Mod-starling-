@@ -99,6 +99,7 @@ pub struct Settings {
     holo_color_extra: OnceLock<SettingKey>,
     holo_color_placed: OnceLock<SettingKey>,
     auto_place_allow: OnceLock<SettingKey>,
+    auto_replace_wrong: OnceLock<SettingKey>,
     auto_interval: OnceLock<SettingKey>,
     auto_burst: OnceLock<SettingKey>,
     auto_reach: OnceLock<SettingKey>,
@@ -237,6 +238,7 @@ impl Shared {
                 placed: rgb(host, &st.holo_color_placed, d.holo_colors.placed),
             },
             auto_place_allow: flag(host, &st.auto_place_allow, d.auto_place_allow),
+            auto_replace_wrong: flag(host, &st.auto_replace_wrong, d.auto_replace_wrong),
             auto_interval: (auto_interval.round() as u32).clamp(
                 auto_core::MIN_AUTO_INTERVAL,
                 auto_core::MAX_AUTO_INTERVAL,
@@ -631,6 +633,18 @@ impl Hooks for SchemPlanner {
         );
         let _ = r.categorize_setting("auto_place_allow", CAT_AUTO);
         remember(
+            &s.auto_replace_wrong,
+            r.register_setting(
+                SettingSpec::toggle(
+                    "auto_replace_wrong",
+                    "schem_planner.settings.auto_replace_wrong",
+                    d.auto_replace_wrong,
+                )
+                .tooltip("schem_planner.settings.auto_replace_wrong.tooltip"),
+            ),
+        );
+        let _ = r.categorize_setting("auto_replace_wrong", CAT_AUTO);
+        remember(
             &s.auto_interval,
             r.register_setting(
                 SettingSpec::range(
@@ -770,11 +784,14 @@ impl Hooks for SchemPlanner {
             return;
         }
         let prefs = self.shared.prefs(host);
-        {
+        let stopped = {
             let mut store = Store::lock(&self.shared.store);
-            if let Some(s) = store.sessions.get_mut(&ev.player) {
-                s.stop_auto();
-            }
+            store.sessions.get_mut(&ev.player).and_then(|s| s.stop_auto())
+        };
+        if let Some(mine) = stopped
+            && let Some(player) = host.player(ev.player)
+        {
+            auto_place::clear_mining_host(host, player, mine);
         }
         if prefs.enabled && let Some(player) = host.player(ev.player) {
             self.shared
@@ -790,16 +807,23 @@ impl Hooks for SchemPlanner {
         let prefs = self.shared.prefs(host);
         // Respawning moves the player to their spawn point (new body): never keep placing from the
         // pre-death opt-in; require an explicit `/schem auto on` again.
-        let stopped = {
+        let (stopped, mine) = {
             let mut store = Store::lock(&self.shared.store);
-            store.sessions.get_mut(&ev.player).is_some_and(|s| {
-                let was_active = s.auto.enabled || s.auto.pause.is_some();
-                s.stop_auto();
-                was_active
-            })
+            if let Some(s) = store.sessions.get_mut(&ev.player) {
+                let was_active = s.auto.enabled || s.auto.pause.is_some() || s.auto.mining.is_some();
+                let mine = s.stop_auto();
+                (was_active, mine)
+            } else {
+                (false, None)
+            }
         };
         if stopped {
             self.shared.mark_hud_dirty();
+        }
+        if let Some(mine) = mine
+            && let Some(player) = host.player(ev.player)
+        {
+            auto_place::clear_mining_host(host, player, mine);
         }
         if prefs.enabled && let Some(player) = host.player(ev.player) {
             self.shared
@@ -822,16 +846,22 @@ impl Hooks for SchemPlanner {
 
     fn player_logged_out(&self, host: &mut dyn ServerHost, ev: &mut PlayerLoggedOutEvent<'_>) {
         let mut store = Store::lock(&self.shared.store);
-        let had_sidebar = store
+        let (had_sidebar, mine) = store
             .sessions
-            .get(&ev.player)
-            .is_some_and(|s| s.sidebar_shown);
+            .get_mut(&ev.player)
+            .map_or((false, None), |s| {
+                let mine = s.auto.mining.take().or_else(|| s.take_orphan_mine());
+                (s.sidebar_shown, mine)
+            });
         store.sessions.remove(&ev.player);
         let now = store.tick;
         store.ensure_saved_loaded(host);
         store.mark_saved(ev.player, now);
         let _ = store.flush_saved(host);
         drop(store);
+        if let (Some(player), Some(mine)) = (host.player(ev.player), mine) {
+            auto_place::clear_mining_host(host, player, mine);
+        }
         if had_sidebar && let Some(player) = host.player(ev.player) {
             let _ = player.set_sidebar(host, None);
         }
@@ -897,9 +927,15 @@ impl Hooks for SchemPlanner {
             let clear_holo = self.shared.sidebars_active.swap(false, Ordering::Relaxed);
             self.shared.auto_active.store(false, Ordering::Relaxed);
             let mut holo_offline = Vec::new();
+            let mut stopped_mines = Vec::new();
             for p in players {
                 if let Some(s) = store.sessions.get_mut(&p.uuid()) {
-                    s.stop_auto();
+                    if let Some(mine) = s.stop_auto() {
+                        stopped_mines.push((p, mine));
+                    }
+                    if let Some(mine) = s.take_orphan_mine() {
+                        stopped_mines.push((p, mine));
+                    }
                     if clear_holo && s.sidebar_shown {
                         let _ = p.set_sidebar(host, None);
                         s.sidebar_shown = false;
@@ -910,6 +946,9 @@ impl Hooks for SchemPlanner {
                 }
             }
             drop(store);
+            for (p, mine) in stopped_mines {
+                auto_place::clear_mining_host(host, p, mine);
+            }
             for (p, dim) in holo_offline {
                 self.shared.holo.send_cleared(&self.shared, host, p, dim);
             }
@@ -923,10 +962,15 @@ impl Hooks for SchemPlanner {
         // Auto-placer work is collected first so an enabled placer never starves behind the HUD /
         // hologram idle fast path. Every `auto_place::run` call happens after `store` is dropped.
         let mut auto_due = Vec::new();
+        let mut stopped_mines = Vec::new();
         let mut any_auto = false;
         if !prefs.auto_place_allow {
-            for s in store.sessions.values_mut() {
-                s.stop_auto();
+            for &p in &players {
+                if let Some(s) = store.sessions.get_mut(&p.uuid())
+                    && let Some(mine) = s.stop_auto()
+                {
+                    stopped_mines.push((p, mine));
+                }
             }
         }
 
@@ -941,9 +985,12 @@ impl Hooks for SchemPlanner {
             let Some(session) = store.sessions.get_mut(&uuid) else {
                 continue;
             };
+            if let Some(mine) = session.take_orphan_mine() {
+                stopped_mines.push((p, mine));
+            }
             if session.auto.enabled && prefs.auto_place_allow {
                 any_auto = true;
-                if session.auto.due(now, prefs.auto_interval) {
+                if session.auto.due(now, prefs.auto_interval) || session.auto.mining.is_some() {
                     auto_due.push(p);
                 }
             }
@@ -954,7 +1001,7 @@ impl Hooks for SchemPlanner {
                 update_hud(host, p, session, prefs, now, false);
             }
             any_sidebar |= session.sidebar_shown;
-            if flush_holo {
+            if flush_holo || session.holo_fast_flush() {
                 let sig = holo_sig(&session.holo_sync(prefs));
                 if session.holo_pending() || session.last_holo_sig != Some(sig) {
                     holo_players.push(p);
@@ -966,6 +1013,9 @@ impl Hooks for SchemPlanner {
             .store(any_sidebar, Ordering::Relaxed);
         self.shared.auto_active.store(any_auto, Ordering::Relaxed);
         drop(store);
+        for (p, mine) in stopped_mines {
+            auto_place::clear_mining_host(host, p, mine);
+        }
         for p in auto_due {
             auto_place::run(&self.shared, host, p, now, false);
         }
@@ -991,8 +1041,19 @@ impl Hooks for SchemPlanner {
             }
             store.mark_saved(uuid, now);
         }
+        let mines: Vec<(u128, crate::auto_core::MineTarget)> = store
+            .sessions
+            .iter_mut()
+            .filter_map(|(&uuid, s)| s.auto.mining.take().map(|m| (uuid, m)))
+            .collect();
         store.sessions.clear();
         let _ = store.flush_saved(host);
+        drop(store);
+        for (uuid, mine) in mines {
+            if let Some(p) = host.player(uuid) {
+                auto_place::clear_mining_host(host, p, mine);
+            }
+        }
         self.shared.sidebars_active.store(false, Ordering::Relaxed);
         self.shared.auto_active.store(false, Ordering::Relaxed);
     }
@@ -1005,7 +1066,7 @@ impl Hooks for SchemPlanner {
         let mut store = Store::lock(&self.shared.store);
         for session in store.sessions.values_mut() {
             if !prefs.enabled || !prefs.auto_place_allow {
-                session.stop_auto();
+                session.stop_auto_readonly();
             }
             // Only fluid inclusion changes plan contents; other settings take effect on next HUD read.
             if session.plan.include_fluids != prefs.include_fluids {
@@ -1041,6 +1102,7 @@ mod tests {
         assert!(p.hud_compact);
         // Auto-place permission gate is configurable, but every player's `AutoState` starts OFF.
         assert!(!crate::auto_core::AutoState::default().enabled);
+        assert!(p.auto_replace_wrong);
         assert!((1..=20).contains(&p.auto_interval));
         assert!((1..=4).contains(&p.auto_burst));
         assert!((20..=50).contains(&p.auto_reach_tenths));

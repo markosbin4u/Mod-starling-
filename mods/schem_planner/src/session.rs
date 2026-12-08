@@ -19,7 +19,7 @@ use schem_core::report::item_for_state;
 use schem_core::schematic::BlockState as SchemState;
 use schem_core::transform::Mirror;
 
-use crate::auto_core::{AutoState, PlaceCost};
+use crate::auto_core::{AutoState, MineTarget, PlaceCost};
 use crate::holo_core::{
     FrameMode, HoloColors, HoloMode, HoloSync, MAX_DIRTY_CHUNKS, MAX_DIRTY_POSITIONS, PlacedStyle,
     TintMode, encode_layer, fnv1a64,
@@ -43,6 +43,24 @@ pub const SAVE_DEBOUNCE_TICKS: u64 = 40;
 pub const STATE_FILE: &str = "schem_planner.state.tsv";
 /// Minimum server ticks between coalesced hologram dirty flushes (0.2 s at 20 TPS).
 pub const HOLO_FLUSH_INTERVAL: u64 = 4;
+/// Small per-edit batches (manual placement / breaking and `auto_burst <= 4` + companions) flush on
+/// the next server tick instead of waiting for the 4-tick coalescing window. Integrated servers do
+/// not fire `client_block_changed`, so this removes up to 150 ms of stale-shell overlap on phones.
+pub const FAST_HOLO_DIRTY_MAX: usize = 8;
+/// Phone-safe sidebar width caps: a narrower box keeps the centered title clear of Starling's
+/// top-right touch key button (`M`) while fitting label + `have/need` stacks on one row.
+const SIDEBAR_NAME_COMPACT: usize = 12;
+const SIDEBAR_NAME_FULL: usize = 16;
+const SIDEBAR_ITEM_COMPACT: usize = 13;
+const SIDEBAR_ITEM_FULL: usize = 18;
+
+pub fn sidebar_width_caps(compact: bool) -> (usize, usize) {
+    if compact {
+        (SIDEBAR_NAME_COMPACT, SIDEBAR_ITEM_COMPACT)
+    } else {
+        (SIDEBAR_NAME_FULL, SIDEBAR_ITEM_FULL)
+    }
+}
 /// Default ghost model opacity percentage (`12..=90`): clearer true block models than v0.3.0's 45%.
 pub const DEFAULT_HOLO_ALPHA: u32 = 60;
 /// Default verifier face overlay opacity percentage (`0..=80`) for wrong/extra/optional shells.
@@ -86,6 +104,10 @@ pub struct Prefs {
     /// Tenths of a block (`45` = 4.5 blocks).
     pub auto_reach_tenths: u32,
     pub auto_sound: bool,
+    /// Replace wrong (red / orange) schematic cells from real carried items, mining the wrong block
+    /// at vanilla speed with hotbar tool-harvest checks first. **Default ON** in mod Settings;
+    /// auto-place itself still starts OFF per player.
+    pub auto_replace_wrong: bool,
 }
 
 impl Default for Prefs {
@@ -119,6 +141,7 @@ impl Default for Prefs {
             auto_burst: crate::auto_core::DEFAULT_AUTO_BURST,
             auto_reach_tenths: crate::auto_core::DEFAULT_REACH_TENTHS,
             auto_sound: true,
+            auto_replace_wrong: true,
         }
     }
 }
@@ -472,8 +495,13 @@ pub struct Session {
     pub last_holo_sig: Option<u64>,
     pub last_holo_flush_tick: u64,
     pub move_step: i32,
+    /// Per-session wrong-block replacement override (`None` follows Settings, default ON).
+    pub auto_replace_wrong_override: Option<bool>,
     /// Opt-in Survival auto-placer state (always starts OFF; never persisted).
     pub auto: AutoState,
+    /// Dig cancelled from a `&dyn Host`-only hook (`rebuild` / `setting_changed`); `server_tick`
+    /// clears its crack stage and restores the hotbar slot once `&mut dyn ServerHost` is available.
+    pub orphan_mine: Option<MineTarget>,
     pub last_control_tick: Option<u64>,
     pub sidebar_shown: bool,
     pub last_hud_tick: u64,
@@ -539,7 +567,9 @@ impl Session {
             last_holo_sig: None,
             last_holo_flush_tick: 0,
             move_step: 1,
+            auto_replace_wrong_override: None,
             auto: AutoState::default(),
+            orphan_mine: None,
             last_control_tick: None,
             sidebar_shown: false,
             last_hud_tick: 0,
@@ -554,7 +584,7 @@ impl Session {
     pub fn rebuild(&mut self, host: &dyn Host, include_fluids: bool) {
         // Moving / rotating / mirroring changes world targets: pause auto-place so the player
         // explicitly re-arms it for the new transform instead of writing into shifted cells.
-        self.auto.stop();
+        self.stop_auto_readonly();
         let items = RefCell::new(std::mem::take(&mut self.items));
         let mapping = LiveMapping {
             host,
@@ -571,11 +601,41 @@ impl Session {
         self.invalidate_hud();
     }
 
-    pub fn stop_auto(&mut self) {
-        if self.auto.enabled || self.auto.pause.is_some() {
+    /// Stop auto-place and return any active dig so the caller (outside `Store`) can clear its
+    /// crack packet and restore an auto-selected hotbar tool slot.
+    pub fn stop_auto(&mut self) -> Option<MineTarget> {
+        let mine = self.auto.mining.take();
+        if self.auto.enabled || self.auto.pause.is_some() || mine.is_some() {
             self.auto.stop();
             self.invalidate_hud();
         }
+        mine
+    }
+
+    /// Cancel only an active wrong-block dig (auto-place itself keeps running on missing cells).
+    pub fn cancel_mining(&mut self) -> Option<MineTarget> {
+        let mine = self.auto.mining.take();
+        if mine.is_some() {
+            self.invalidate_hud();
+        }
+        mine
+    }
+
+    /// Stop auto-place where only `&dyn Host` exists: park any active dig for `server_tick` cleanup.
+    pub fn stop_auto_readonly(&mut self) {
+        let mine = self.stop_auto();
+        if let Some(mine) = mine {
+            self.orphan_mine = Some(mine);
+        }
+    }
+
+    pub fn take_orphan_mine(&mut self) -> Option<MineTarget> {
+        self.orphan_mine.take()
+    }
+
+    pub fn effective_replace_wrong(&self, prefs: Prefs) -> bool {
+        self.auto_replace_wrong_override
+            .unwrap_or(prefs.auto_replace_wrong)
     }
 
     pub fn invalidate_hud(&mut self) {
@@ -708,6 +768,11 @@ impl Session {
 
     pub fn holo_pending(&self) -> bool {
         self.holo_full || !self.holo_dirty.is_empty() || !self.holo_chunks.is_empty()
+    }
+
+    /// Tiny bounded edit batch worth sending on the very next tick rather than at the 4-tick mark.
+    pub fn holo_fast_flush(&self) -> bool {
+        fast_holo_batch(self.holo_full, self.holo_dirty.len(), self.holo_chunks.len())
     }
 
     /// Personal clientbound snapshot. Callers send after dropping the `Store` lock and then
@@ -1116,6 +1181,12 @@ fn signature(text: &str) -> u64 {
     h
 }
 
+/// Pure predicate for next-tick hologram edit flushes (small block-edit batches only; full
+/// refreshes, chunk-load batches and large explosions keep the 4-tick coalescing window).
+pub fn fast_holo_batch(full: bool, dirty: usize, chunks: usize) -> bool {
+    !full && chunks == 0 && dirty > 0 && dirty <= FAST_HOLO_DIRTY_MAX
+}
+
 pub fn progress_pct(p: &LayerProgress) -> u64 {
     // `u64::MAX.saturating_mul(100) / u64::MAX` would collapse to 1%; widening `u64 * 100` to
     // `u128` cannot overflow, and an empty probe counts as complete (100%).
@@ -1128,7 +1199,11 @@ pub fn progress_pct(p: &LayerProgress) -> u64 {
 pub fn auto_hud_status(session: &Session, now: u64) -> Option<(Text, &'static str, String)> {
     let recent = session.auto.last_placed_tick > 0
         && now.saturating_sub(session.auto.last_placed_tick) < 100;
-    if !session.auto.enabled && session.auto.pause.is_none() && !recent {
+    if !session.auto.enabled
+        && session.auto.pause.is_none()
+        && session.auto.mining.is_none()
+        && !recent
+    {
         return None;
     }
     let fresh_place = now.saturating_sub(session.auto.last_placed_tick) < 2;
@@ -1150,6 +1225,15 @@ pub fn auto_hud_status(session: &Session, now: u64) -> Option<(Text, &'static st
         ));
     }
     if session.auto.enabled {
+        if let Some(mine) = &session.auto.mining {
+            let pct = mine.percent();
+            let stage = crate::auto_core::crack_stage(mine.progress_micro);
+            return Some((
+                tr1("sidebar.auto_mining", "Mine %s%%", s(pct)),
+                GOLD,
+                format!("mine:{:?}:{pct}:{stage}", mine.pos),
+            ));
+        }
         Some((
             tr1("sidebar.auto_on", "On +%s", s(session.auto.placed_total)),
             GREEN,
@@ -1242,7 +1326,8 @@ pub fn update_hud(
             .then(|| session.summary_for(LayerMode::Single(p.y), sort))
     });
     let bar_summary = layer_summary.as_ref().unwrap_or(&summary);
-    let name = truncate_chars(&session.placement.file_name, if compact { 15 } else { 18 });
+    let (name_cap, item_cap) = sidebar_width_caps(compact);
+    let name = truncate_chars(&session.placement.file_name, name_cap);
     let top = bar_summary.rows.first();
     let auto_status = auto_hud_status(session, now);
 
@@ -1441,17 +1526,19 @@ pub fn update_hud(
             if shown >= budget {
                 let more = summary.rows.len().saturating_sub(shown);
                 if more > 0 && lines.len() < 15 {
+                    let more_text = if compact {
+                        tr1("sidebar.more_short", "+%s more", s(more))
+                    } else {
+                        tr1("sidebar.more", "+%s more (/schem materials)", s(more))
+                    };
                     lines.push(SidebarLine {
-                        text: colored(
-                            tr1("sidebar.more", "+%s more (/schem materials)", s(more)),
-                            GRAY,
-                        ),
+                        text: colored(more_text, GRAY),
                         value: None,
                     });
                 }
                 break;
             }
-            let label = truncate_chars(&session.items.name_of(&r.item), if compact { 16 } else { 22 });
+            let label = truncate_chars(&session.items.name_of(&r.item), item_cap);
             let (color, value) = if r.to_gather == 0 {
                 (GREEN, format!("{} ✓", plan::compact_stacks(r.total, r.need.stack_size)))
             } else {
@@ -1693,6 +1780,30 @@ mod tests {
         }
         assert_eq!(dirty.len(), MAX_DIRTY_POSITIONS);
         assert!(full);
+    }
+
+    #[test]
+    fn replace_wrong_defaults_on_and_fast_holo_flush_is_bounded() {
+        let prefs = Prefs::default();
+        assert!(prefs.auto_replace_wrong, "Settings default: replace wrong blocks ON");
+        assert!(!AutoState::default().enabled, "auto-place itself still starts OFF per player");
+        assert!(AutoState::default().mining.is_none());
+
+        assert!(!fast_holo_batch(false, 0, 0));
+        assert!(fast_holo_batch(false, 1, 0));
+        assert!(fast_holo_batch(false, FAST_HOLO_DIRTY_MAX, 0));
+        assert!(!fast_holo_batch(false, FAST_HOLO_DIRTY_MAX + 1, 0));
+        assert!(!fast_holo_batch(true, 1, 0), "full refreshes stay on the 4-tick cadence");
+        assert!(!fast_holo_batch(false, 1, 1), "chunk batches stay coalesced");
+    }
+
+    #[test]
+    fn phone_sidebar_width_caps_keep_centered_title_clear_of_touch_keys() {
+        let (cn, ci) = sidebar_width_caps(true);
+        let (fn_, fi) = sidebar_width_caps(false);
+        assert!(cn < fn_ && ci < fi);
+        assert!(cn <= 12 && ci <= 13, "compact box stays narrow beside top-right touch keys");
+        assert!(fi <= 18);
     }
 
     #[test]

@@ -972,22 +972,32 @@ class NativeSdkCheckTests(unittest.TestCase):
             )
         en_guide = (ROOT / "mods" / "schem_planner" / "README.md").read_text(encoding="utf-8")
         ar_guide = (ROOT / "mods" / "schem_planner" / "README_AR.md").read_text(encoding="utf-8")
-        self.assertIn("v`0.3.1`", en_guide)
-        self.assertIn("الإصدار `0.3.1`", ar_guide)
-        # v0.3.1 player-facing contract: opt-in default-OFF Survival-fair placer, Controls parity,
-        # Balanced tint, single-layer floor ring, feet/ground alignment, and 339 paired EN/AR keys.
+        self.assertIn("v`0.3.2`", en_guide)
+        self.assertIn("الإصدار `0.3.2`", ar_guide)
+        # v0.3.2 player-facing contract: opt-in default-OFF Survival-fair placer, default-ON fair wrong-block
+        # replacement, Controls parity, Balanced tint, single-layer floor ring, and 353 paired EN/AR keys.
         for needle in (
             "/schem auto on",
             "/schem place once",
             "/schemkeys",
             "Balanced",
             "OFF",
-            "339",
+            "353",
             "/schem origin ground",
+            "/schem auto replace on",
         ):
-            self.assertIn(needle, en_guide, f"schem_planner/README.md missing v0.3.1 contract: {needle}")
-        for needle in ("/schem auto on", "/schem place once", "/schemkeys", "متوازن", "339", "/schem origin ground"):
-            self.assertIn(needle, ar_guide, f"schem_planner/README_AR.md missing v0.3.1 contract: {needle}")
+            self.assertIn(needle, en_guide, f"schem_planner/README.md missing v0.3.2 contract: {needle}")
+        for needle in (
+            "/schem auto on",
+            "/schem auto replace on",
+            "/schem place once",
+            "/schemkeys",
+            "متوازن",
+            "353",
+            "/schem origin ground",
+            "يدك فارغة",
+        ):
+            self.assertIn(needle, ar_guide, f"schem_planner/README_AR.md missing v0.3.2 contract: {needle}")
         manifest = (ROOT / "mods" / "schem_planner" / "sunrise-mod.toml").read_text(encoding="utf-8")
         catalog_meta = (ROOT / "mods" / "schem_planner" / "mod.json").read_text(encoding="utf-8")
         for text in (manifest, catalog_meta, en_guide, ar_guide):
