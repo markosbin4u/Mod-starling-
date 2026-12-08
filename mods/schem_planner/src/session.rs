@@ -110,9 +110,11 @@ pub struct Prefs {
     pub auto_replace_wrong: bool,
     /// Policy gate for one-click Easy Place (Litematica `easyPlaceMode`).
     pub easy_place_allow: bool,
-    /// Default per-player Easy Place state when `enabled_override` is `None` (**OFF**, like Litematica).
+    /// Default per-player Easy Place state when `enabled_override` is `None` (**ON** since v0.3.6;
+    /// `/schem easy off` opts out for the session). Still requires `enabled && easy_place_allow`.
     pub easy_place_default: bool,
-    /// Litematica `easyPlaceHoldEnabled` (**ON**): holding Use keeps placing at vanilla's repeat delay.
+    /// Litematica `easyPlaceHoldEnabled` (**ON**): holding Use keeps placing at vanilla's repeat delay;
+    /// `/schem easy hold` overrides it per session.
     pub easy_place_hold: bool,
 }
 
@@ -123,7 +125,7 @@ impl Default for Prefs {
             include_fluids: true,
             restore_on_join: true,
             hud_mode: 1,
-            hud_lines: 6,
+            hud_lines: 4,
             hud_compact: true,
             layer_scope: 0,
             range_span: 5,
@@ -149,7 +151,7 @@ impl Default for Prefs {
             auto_sound: true,
             auto_replace_wrong: true,
             easy_place_allow: true,
-            easy_place_default: false,
+            easy_place_default: true,
             easy_place_hold: true,
         }
     }
@@ -508,7 +510,7 @@ pub struct Session {
     pub auto_replace_wrong_override: Option<bool>,
     /// Opt-in Survival auto-placer state (always starts OFF; never persisted).
     pub auto: AutoState,
-    /// One-click Easy Place state (default OFF via Settings; never instant-breaks wrong blocks).
+    /// One-click Easy Place state (default ON via Settings; never instant-breaks wrong blocks).
     pub easy: crate::easy_core::EasyState,
     /// Dig cancelled from a `&dyn Host`-only hook (`rebuild` / `setting_changed`); `server_tick`
     /// clears its crack stage and restores the hotbar slot once `&mut dyn ServerHost` is available.
@@ -653,6 +655,10 @@ impl Session {
     pub fn effective_easy_place(&self, prefs: Prefs) -> bool {
         self.easy
             .effective(prefs.easy_place_allow, prefs.easy_place_default)
+    }
+
+    pub fn effective_easy_hold(&self, prefs: Prefs) -> bool {
+        self.easy.hold(prefs.easy_place_hold)
     }
 
     pub fn invalidate_hud(&mut self) {
@@ -819,7 +825,7 @@ impl Session {
             tint_mode: self.effective_holo_tint(prefs) as u8,
             frame_mode: self.effective_holo_frame(prefs) as u8,
             easy_on: self.effective_easy_place(prefs),
-            easy_hold: prefs.easy_place_hold,
+            easy_hold: self.effective_easy_hold(prefs),
             easy_reach: prefs.auto_reach_tenths as u8,
             focus_y: self.focus_y(),
             alpha_override: self
@@ -1271,6 +1277,20 @@ pub fn auto_hud_status(session: &Session, now: u64) -> Option<(Text, &'static st
     }
 }
 
+/// Plain `have/total` for phone sidebars: both numbers mean the same thing as layer progress
+/// (`placed/total`), never mixing carried with remaining (`10/36`) or `39×64+34` stack math.
+fn hud_item_value(row: &plan::GatherRow) -> (&'static str, String) {
+    if row.to_gather == 0 {
+        (GREEN, format!("{} ✓", row.total))
+    } else {
+        let have = row.carried.min(row.total);
+        (
+            if have > 0 { YELLOW } else { WHITE },
+            format!("{have}/{}", row.total),
+        )
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 pub fn update_hud(
     host: &mut dyn ServerHost,
@@ -1355,17 +1375,20 @@ pub fn update_hud(
     let auto_status = auto_hud_status(session, now);
 
     let (base_action, mut action_plain) = if let Some(p) = complete_progress {
-        let (item_name, have, left) = top.map_or_else(
+        let (item_name, have, total) = top.map_or_else(
             || ("-".to_string(), 0, 0),
             |r| {
                 (
                     truncate_chars(&session.items.name_of(&r.item), if compact { 10 } else { 14 }),
                     r.carried.min(r.total),
-                    r.to_gather,
+                    r.total,
                 )
             },
         );
-        let plain = format!("Y={} {}/{} {} {}/{}", p.y, p.placed, p.total, item_name, have, left);
+        let plain = format!(
+            "Y={} {}/{} {} {}/{}",
+            p.y, p.placed, p.total, item_name, have, total
+        );
         let line = tr6(
             "actionbar",
             "Y=%s %s/%s | %s %s/%s",
@@ -1374,47 +1397,51 @@ pub fn update_hud(
             s(p.total),
             s(&item_name),
             s(have),
-            s(left),
+            s(total),
         );
         (
             colored(line, if p.placed >= p.total { GREEN } else { YELLOW }),
             plain,
         )
     } else {
-        let (item_name, left) = top.map_or_else(
-            || ("-".to_string(), 0),
+        let (item_name, have, total) = top.map_or_else(
+            || ("-".to_string(), 0, 0),
             |r| {
                 (
                     truncate_chars(&session.items.name_of(&r.item), if compact { 10 } else { 14 }),
-                    r.to_gather,
+                    r.carried.min(r.total),
+                    r.total,
                 )
             },
         );
         let plain = format!(
-            "{:?} {}/{} shulk {} {} left {}",
+            "{:?} need {} sh {} {} {}/{}",
             mat_mode,
-            summary.useful_carried_units,
-            summary.total_units,
+            summary.to_gather_units,
             summary.remaining_shulker_boxes,
             item_name,
-            left
+            have,
+            total
         );
         let line = tr6(
             "actionbar_scope",
-            "%s %s/%s | Shulk %s | %s -%s",
+            "%s: need %s (%s sh) | %s %s/%s",
             short_layer_label(mat_mode),
-            s(summary.useful_carried_units),
-            s(summary.total_units),
+            s(summary.to_gather_units),
             s(summary.remaining_shulker_boxes),
             s(&item_name),
-            s(left),
+            s(have),
+            s(total),
         );
-        (colored(line, AQUA), plain)
+        (
+            colored(line, if summary.to_gather_units == 0 { GREEN } else { AQUA }),
+            plain,
+        )
     };
     let action = if let Some((auto_text, auto_color, auto_sig)) = &auto_status {
         action_plain.push_str(&format!(" | auto:{auto_sig}"));
         base_action.append(colored(
-            tr1("actionbar_auto_suffix", " | A:%s", auto_text.clone()),
+            tr1("actionbar_auto_suffix", " | Auto: %s", auto_text.clone()),
             auto_color,
         ))
     } else {
@@ -1472,7 +1499,7 @@ pub fn update_hud(
                 let val = colored(s(format!("{}/{} {pct}%", p.placed, p.total)), color);
                 if compact {
                     lines.push(SidebarLine {
-                        text: tr1("sidebar.layer_y", "Layer Y=%s", s(p.y)),
+                        text: tr1("sidebar.layer_y", "Y=%s", s(p.y)),
                         value: Some(val),
                     });
                 } else {
@@ -1488,7 +1515,7 @@ pub fn update_hud(
             }
             (true, Some(p)) => {
                 lines.push(SidebarLine {
-                    text: tr1("sidebar.layer_y", "Layer Y=%s", s(p.y)),
+                    text: tr1("sidebar.layer_y", "Y=%s", s(p.y)),
                     value: Some(colored(s(format!("+{}", p.placed)), YELLOW)),
                 });
                 if !compact {
@@ -1501,37 +1528,41 @@ pub fn update_hud(
             _ => {}
         }
 
-        // Unify layer progress and material math: `Items: <scope>` (or `Scope` + `Carried / need`
-        // in full mode) names the exact scope that `have/need`, shulkers and rows below use.
-        if compact {
-            lines.push(SidebarLine {
-                text: tr1("sidebar.items_scope", "Items: %s", short_layer_label(mat_mode)),
-                value: Some(s(format!(
-                    "{}/{}",
-                    summary.useful_carried_units, summary.total_units
-                ))),
-            });
-        } else {
+        // One plain summary row: `Need` (with `· N sh` when whole shulkers remain, naming the scope
+        // only when it differs from the tracked layer) -> units still to gather. Full mode keeps an
+        // explicit `Scope` row above it. No second `have/total` fraction next to layer progress.
+        let shulk = summary.remaining_shulker_boxes;
+        let left = summary.to_gather_units;
+        let same_layer_scope =
+            complete_progress.is_some_and(|p| mat_mode == LayerMode::Single(p.y));
+        if !compact {
             lines.push(SidebarLine {
                 text: tr0("sidebar.scope", "Scope"),
                 value: Some(layer_label(mat_mode)),
             });
-            lines.push(SidebarLine {
-                text: tr0("sidebar.carried", "Carried / need"),
-                value: Some(s(format!(
-                    "{}/{}",
-                    summary.useful_carried_units, summary.total_units
-                ))),
-            });
         }
-        let shulk_label = if compact {
-            tr0("sidebar.shulk_short", "Shulk left")
+        let need_text = if compact && !same_layer_scope {
+            if shulk > 0 {
+                tr2(
+                    "sidebar.need_scope_shulk",
+                    "Need %s · %s sh",
+                    short_layer_label(mat_mode),
+                    s(shulk),
+                )
+            } else {
+                tr1("sidebar.need_scope", "Need: %s", short_layer_label(mat_mode))
+            }
+        } else if shulk > 0 {
+            tr1("sidebar.need_shulk", "Need · %s sh", s(shulk))
         } else {
-            tr0("sidebar.shulkers", "Shulkers left")
+            tr0("sidebar.need", "Need")
         };
         lines.push(SidebarLine {
-            text: shulk_label,
-            value: Some(colored(s(summary.remaining_shulker_boxes), GOLD)),
+            text: need_text,
+            value: Some(colored(
+                if left == 0 { s("0 ✓") } else { s(left) },
+                if left == 0 { GREEN } else { GOLD },
+            )),
         });
         if let Some((auto_text, auto_color, _)) = &auto_status {
             lines.push(SidebarLine {
@@ -1562,20 +1593,7 @@ pub fn update_hud(
                 break;
             }
             let label = truncate_chars(&session.items.name_of(&r.item), item_cap);
-            let (color, value) = if r.to_gather == 0 {
-                (GREEN, format!("{} ✓", plan::compact_stacks(r.total, r.need.stack_size)))
-            } else {
-                let have = r.carried.min(r.total);
-                let color = if have > 0 { YELLOW } else { WHITE };
-                (
-                    color,
-                    format!(
-                        "{}/{}",
-                        plan::compact_stacks(have, r.need.stack_size),
-                        plan::compact_stacks(r.to_gather, r.need.stack_size)
-                    ),
-                )
-            };
+            let (color, value) = hud_item_value(r);
             lines.push(SidebarLine {
                 text: s(label),
                 value: Some(colored(s(value), color)),
@@ -1818,6 +1836,59 @@ mod tests {
         assert!(!fast_holo_batch(false, FAST_HOLO_DIRTY_MAX + 1, 0));
         assert!(!fast_holo_batch(true, 1, 0), "full refreshes stay on the 4-tick cadence");
         assert!(!fast_holo_batch(false, 1, 1), "chunk batches stay coalesced");
+    }
+
+    #[test]
+    fn v036_defaults_start_easy_and_hold_on_with_four_plain_hud_rows() {
+        let prefs = Prefs::default();
+        assert!(prefs.easy_place_default, "Easy Place starts ON out of the box");
+        assert!(prefs.easy_place_hold);
+        assert_eq!(prefs.hud_lines, 4, "short default material list on phones");
+        assert!(!AutoState::default().enabled, "hands-free Auto still starts OFF");
+
+        let mut easy = crate::easy_core::EasyState::default();
+        assert!(easy.effective(prefs.easy_place_allow, prefs.easy_place_default));
+        assert!(easy.hold(prefs.easy_place_hold));
+        easy.enabled_override = Some(false);
+        easy.hold_override = Some(false);
+        assert!(
+            !easy.effective(prefs.easy_place_allow, prefs.easy_place_default),
+            "per-session opt-out wins"
+        );
+        assert!(!easy.hold(prefs.easy_place_hold));
+        easy.enabled_override = None;
+        easy.hold_override = None;
+        let blocked = Prefs {
+            easy_place_allow: false,
+            easy_place_hold: false,
+            ..prefs
+        };
+        assert!(
+            !easy.effective(blocked.easy_place_allow, blocked.easy_place_default),
+            "policy gate still wins"
+        );
+        assert!(!easy.hold(blocked.easy_place_hold));
+    }
+
+    #[test]
+    fn hud_item_value_shows_have_over_total_never_have_over_remaining() {
+        let needed = BTreeMap::from([("minecraft:stone".to_string(), 46u64)]);
+        for (carried, expected_color, expected) in [
+            (0u64, WHITE, "0/46"),
+            (10, YELLOW, "10/46"),
+            (46, GREEN, "46 ✓"),
+            (60, GREEN, "46 ✓"),
+        ] {
+            let summary = plan::gather(
+                &needed,
+                &BTreeMap::from([("minecraft:stone".to_string(), carried)]),
+                &|_| 64,
+                MaterialSort::ToGather,
+            );
+            let (color, value) = hud_item_value(&summary.rows[0]);
+            assert_eq!(color, expected_color, "carried={carried}");
+            assert_eq!(value, expected, "carried={carried}");
+        }
     }
 
     #[test]

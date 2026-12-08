@@ -46,7 +46,7 @@ use crate::{
         reach_blocks, rotating_window, usable_slot, within_border, within_break_reach, within_reach,
     },
     session::{CellStatus, Session, Store, TargetState, classify_with},
-    text::{GRAY, RED, YELLOW, auto_pause_label, colored, s, tr1},
+    text::{AQUA, GRAY, GREEN, YELLOW, auto_pause_label, colored, s, tr1},
 };
 use schem_core::BlockState as SchemState;
 use schem_core::LayerMode;
@@ -608,54 +608,73 @@ fn notify(
     item: Option<&str>,
 ) {
     let reason = auto_pause_label(pause, item);
-    let color = if matches!(
-        pause,
-        PlacePause::LayerDone
-            | PlacePause::Vetoed
-            | PlacePause::Protected
-            | PlacePause::WrongOff
-            | PlacePause::WrongPresent
-            | PlacePause::NeedsTool
-            | PlacePause::UnsafeBreak
-    ) {
-        YELLOW
-    } else if matches!(
-        pause,
-        PlacePause::OutOfReach | PlacePause::NoCandidate | PlacePause::Busy
-    ) {
-        GRAY
-    } else {
-        RED
+    // Pauses are normal builder feedback, not errors: green when a layer finished, gray for
+    // expected waits / manual-only cells, yellow when an item, tool or setting needs attention.
+    let color = match pause {
+        PlacePause::LayerDone => GREEN,
+        PlacePause::OutOfReach
+        | PlacePause::NoCandidate
+        | PlacePause::Busy
+        | PlacePause::Unloaded
+        | PlacePause::NotAlive
+        | PlacePause::Obstructed
+        | PlacePause::CannotSurvive
+        | PlacePause::NoSupportFace
+        | PlacePause::UnsupportedBlock => GRAY,
+        _ => YELLOW,
     };
-    let mut msg = colored(
-        tr1("msg.auto_paused", "[Auto-place paused] %s", reason),
-        color,
-    );
-    if let Some(btn) = pause_button(pause) {
+    let mut msg = colored(tr1("msg.auto_paused", "Auto: %s", reason), color);
+    for btn in pause_buttons(pause) {
         msg = msg.append(s(" ")).append(btn);
     }
     let _ = player.tell(host, msg);
 }
 
-fn pause_button(pause: PlacePause) -> Option<mod_api::Text> {
+fn pause_buttons(pause: PlacePause) -> Vec<mod_api::Text> {
     use crate::text::{run_button, tr0};
     match pause {
-        PlacePause::MissingItem | PlacePause::OnlySpecialItems => Some(run_button(
+        PlacePause::MissingItem | PlacePause::OnlySpecialItems => vec![run_button(
             tr0("msg.auto_btn_materials", "[Materials]"),
             "/schem materials".to_string(),
             YELLOW,
-        )),
-        PlacePause::OutOfReach | PlacePause::LayerDone | PlacePause::NoCandidate => Some(run_button(
+        )],
+        PlacePause::LayerDone => vec![
+            run_button(
+                tr0("msg.auto_btn_next_layer", "[Next layer]"),
+                "/schem layer next".to_string(),
+                GREEN,
+            ),
+            run_button(
+                tr0("msg.auto_btn_layers", "[Layers]"),
+                "/schem layer".to_string(),
+                YELLOW,
+            ),
+        ],
+        PlacePause::OutOfReach | PlacePause::NoCandidate => vec![run_button(
             tr0("msg.auto_btn_layers", "[Layers]"),
             "/schem layer".to_string(),
             YELLOW,
-        )),
-        PlacePause::WrongOff => Some(run_button(
-            tr0("msg.auto_btn_replace_on", "[Replace: ON]"),
-            "/schem auto replace on".to_string(),
-            YELLOW,
-        )),
-        _ => None,
+        )],
+        PlacePause::NoSupportFace | PlacePause::CannotSurvive | PlacePause::UnsupportedBlock => {
+            vec![run_button(
+                tr0("msg.ctl_easy_on", "[Easy: ON]"),
+                "/schem easy on".to_string(),
+                AQUA,
+            )]
+        }
+        PlacePause::WrongOff | PlacePause::WrongPresent => vec![
+            run_button(
+                tr0("msg.auto_btn_replace_on", "[Replace: ON]"),
+                "/schem auto replace on".to_string(),
+                YELLOW,
+            ),
+            run_button(
+                tr0("msg.auto_btn_fix_auto", "[Fix with auto]"),
+                "/schem auto on".to_string(),
+                GREEN,
+            ),
+        ],
+        _ => Vec::new(),
     }
 }
 

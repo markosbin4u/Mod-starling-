@@ -250,21 +250,24 @@ pub fn auto_pause_label(pause: crate::auto_core::PlacePause, item: Option<&str>)
         PlacePause::NotAlive => tr0("msg.auto_pause.dead", "waiting for respawn"),
         PlacePause::Spectator => tr0("msg.auto_pause.spectator", "unavailable in Spectator mode"),
         PlacePause::MayNotBuild => tr0("msg.auto_pause.build", "game mode / permissions forbid building"),
-        PlacePause::OutOfReach => tr0("msg.auto_pause.reach", "out of reach - move closer"),
-        PlacePause::LayerDone => tr0("msg.auto_pause.done", "active layer(s) complete nearby"),
-        PlacePause::NoCandidate => tr0("msg.auto_pause.none", "no placeable schematic cell in reach"),
-        PlacePause::MissingItem => tr1("msg.auto_pause.item", "missing in inventory: %s", s(name)),
+        PlacePause::OutOfReach => tr0("msg.auto_pause.reach", "too far - walk closer"),
+        PlacePause::LayerDone => tr0("msg.auto_pause.done", "nearby layer(s) done - pick the next layer"),
+        PlacePause::NoCandidate => tr0("msg.auto_pause.none", "nothing placeable in reach"),
+        PlacePause::MissingItem => tr1("msg.auto_pause.item", "need %s in your inventory", s(name)),
         PlacePause::OnlySpecialItems => tr1(
             "msg.auto_pause.special",
-            "only renamed / NBT / container stacks of %s (bring plain items)",
+            "%s: only renamed / NBT stacks carried - bring plain items",
             s(name),
         ),
-        PlacePause::Obstructed => tr0("msg.auto_pause.blocked", "entity obstructs target cell"),
-        PlacePause::CannotSurvive => tr0("msg.auto_pause.support", "needs support / space to survive"),
-        PlacePause::NoSupportFace => tr0("msg.auto_pause.face", "no adjacent block face to click"),
+        PlacePause::Obstructed => tr0("msg.auto_pause.blocked", "an entity is in the way"),
+        PlacePause::CannotSurvive => tr0("msg.auto_pause.support", "needs a supporting block or open space"),
+        PlacePause::NoSupportFace => tr0(
+            "msg.auto_pause.face",
+            "floating ghost: no neighbor block face in reach",
+        ),
         PlacePause::UnsupportedBlock => tr0(
             "msg.auto_pause.unsupported",
-            "fluid / block-entity / companion / unresolved state skipped",
+            "place manually (water, chest, sign or special part)",
         ),
         PlacePause::WorldBorder => tr0("msg.auto_pause.border", "outside world border"),
         PlacePause::Protected => tr0("msg.auto_pause.protected", "spawn protection / region refused"),
@@ -273,19 +276,19 @@ pub fn auto_pause_label(pause: crate::auto_core::PlacePause, item: Option<&str>)
         PlacePause::Busy => tr0("msg.auto_pause.busy", "retrying safely (transaction busy / break cooldown)"),
         PlacePause::WrongOff => tr0(
             "msg.auto_pause.wrong_off",
-            "wrong block in the way - enable Replace wrong in Settings or /schem auto replace on",
+            "wrong block in the way - turn on Replace wrong",
         ),
         PlacePause::NeedsTool => tr0(
             "msg.auto_pause.needs_tool",
-            "needs a harvesting hotbar tool so drops are kept",
+            "put a matching tool in your hotbar to keep drops",
         ),
         PlacePause::UnsafeBreak => tr0(
             "msg.auto_pause.unsafe_break",
-            "refused unsafe break (unbreakable / block entity / protected / no progress)",
+            "won't break this block (protected, container or unbreakable)",
         ),
         PlacePause::WrongPresent => tr0(
             "msg.auto_pause.wrong_present",
-            "wrong block already placed - break it first or use /schem auto replace on",
+            "wrong block here - break it or use /schem auto on",
         ),
     }
 }
@@ -299,24 +302,25 @@ pub fn auto_pause_short(pause: crate::auto_core::PlacePause, item: Option<&str>)
             "Need %s",
             s(truncate_chars(item.unwrap_or("?"), 12)),
         ),
-        PlacePause::OutOfReach => tr0("msg.auto_short.reach", "Reach"),
-        PlacePause::LayerDone => tr0("msg.auto_short.done", "Done"),
-        PlacePause::NoCandidate => tr0("msg.auto_short.none", "None near"),
-        PlacePause::Obstructed => tr0("msg.auto_short.blocked", "Blocked"),
-        PlacePause::CannotSurvive | PlacePause::NoSupportFace => tr0("msg.auto_short.support", "Support"),
+        PlacePause::OutOfReach => tr0("msg.auto_short.reach", "Move closer"),
+        PlacePause::LayerDone => tr0("msg.auto_short.done", "Layer done"),
+        PlacePause::NoCandidate => tr0("msg.auto_short.none", "None in reach"),
+        PlacePause::Obstructed => tr0("msg.auto_short.blocked", "In the way"),
+        PlacePause::CannotSurvive => tr0("msg.auto_short.support", "Needs support"),
+        PlacePause::NoSupportFace => tr0("msg.auto_short.no_neighbor", "No neighbor"),
         PlacePause::Protected | PlacePause::Vetoed | PlacePause::WorldBorder => {
             tr0("msg.auto_short.protected", "Protected")
         }
-        PlacePause::UnsupportedBlock => tr0("msg.auto_short.unsupported", "Fluid/NBT"),
-        PlacePause::Unloaded => tr0("msg.auto_short.chunk", "Chunk"),
+        PlacePause::UnsupportedBlock => tr0("msg.auto_short.unsupported", "Manual"),
+        PlacePause::Unloaded => tr0("msg.auto_short.chunk", "Unloaded"),
         PlacePause::NotAlive => tr0("msg.auto_short.dead", "Respawn"),
         PlacePause::DisabledByPolicy | PlacePause::OtherDimension | PlacePause::Spectator | PlacePause::MayNotBuild => {
-            tr0("msg.auto_short.mode", "Mode/Dim")
+            tr0("msg.auto_short.mode", "Mode/dim")
         }
-        PlacePause::Busy => tr0("msg.auto_short.busy", "Retry"),
+        PlacePause::Busy => tr0("msg.auto_short.busy", "Retrying"),
         PlacePause::WrongOff => tr0("msg.auto_short.wrong_off", "Wrong block"),
         PlacePause::NeedsTool => tr0("msg.auto_short.needs_tool", "Need tool"),
-        PlacePause::UnsafeBreak => tr0("msg.auto_short.unsafe_break", "No break"),
+        PlacePause::UnsafeBreak => tr0("msg.auto_short.unsafe_break", "Can't break"),
         PlacePause::WrongPresent => tr0("msg.auto_short.wrong_present", "Wrong block"),
     }
 }

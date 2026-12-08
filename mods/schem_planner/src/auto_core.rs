@@ -29,8 +29,9 @@ pub const MAX_AUTO_CANDIDATES: usize = 128;
 pub const MAX_AUTO_PROBES: usize = 24;
 /// Minimum server ticks between two keybind / control-packet actions from one player.
 pub const CONTROL_MIN_INTERVAL: u64 = 2;
-/// Minimum ticks before an unchanged pause reason may be repeated in chat (HUD updates freely).
-pub const PAUSE_CHAT_INTERVAL: u64 = 100;
+/// Minimum ticks between two *different* pause chat notices without progress (anti-flap). An
+/// unchanged pause never repeats in chat: the sidebar / action bar carries its live state instead.
+pub const PAUSE_FLAP_MIN_INTERVAL: u64 = 20;
 /// Full block mined (`destroy_progress` sums to `1.0`), tracked in integer millionths so `AutoState`
 /// stays `Eq` and accumulates without float drift.
 pub const MINE_DONE_MICRO: u64 = 1_000_000;
@@ -343,6 +344,7 @@ impl AutoState {
         self.pause = None;
         self.pause_item = None;
         self.mining = None;
+        self.last_notice = None;
     }
 
     pub fn mark_run(&mut self, now: u64) {
@@ -375,6 +377,8 @@ impl AutoState {
         self.placed_last_pass = true;
         self.pause = None;
         self.pause_item = None;
+        // Real progress starts a fresh episode: the next stall announces once, never on a timer.
+        self.last_notice = None;
     }
 
     pub fn record_replaced(&mut self, count: usize, now: u64) {
@@ -386,18 +390,20 @@ impl AutoState {
         self.placed_last_pass = true;
         self.pause = None;
         self.pause_item = None;
+        self.last_notice = None;
     }
 
-    /// Record a pause; returns `true` when a throttled chat notice should be sent now.
+    /// Record a pause; returns `true` at most once per new `(pause, item)` stall episode.
+    /// An unchanged pause stays in the HUD / action bar only — never re-spammed to chat.
     pub fn record_pause(&mut self, pause: PlacePause, item: Option<String>, now: u64) -> bool {
         let key = (pause, item.clone().unwrap_or_default());
         let changed = self.pause != Some(pause) || self.pause_item != item;
         self.pause = Some(pause);
         self.pause_item = item;
-        let should_notice = self.last_notice.as_ref().is_none_or(|prev| {
-            now.saturating_sub(self.last_notice_tick) >= PAUSE_CHAT_INTERVAL
-                || (changed && *prev != key)
-        });
+        let should_notice = changed
+            && self.last_notice.as_ref() != Some(&key)
+            && (self.last_notice.is_none()
+                || now.saturating_sub(self.last_notice_tick) >= PAUSE_FLAP_MIN_INTERVAL);
         if should_notice {
             self.last_notice = Some(key);
             self.last_notice_tick = now;
@@ -674,7 +680,7 @@ mod tests {
     }
 
     #[test]
-    fn auto_state_defaults_off_respects_rate_and_throttles_repeat_notices() {
+    fn auto_state_defaults_off_and_announces_each_stall_once_without_chat_spam() {
         let mut st = AutoState::default();
         assert!(!st.enabled);
         assert!(!st.due(100, DEFAULT_AUTO_INTERVAL));
@@ -689,23 +695,39 @@ mod tests {
 
         assert!(st.record_pause(PlacePause::MissingItem, Some("minecraft:stone".into()), 10));
         assert!(!st.record_pause(PlacePause::MissingItem, Some("minecraft:stone".into()), 20));
-        st.pause = Some(PlacePause::OutOfReach);
         assert!(
-            !st.record_pause(PlacePause::MissingItem, Some("minecraft:stone".into()), 30),
-            "flapping back to an already-notified reason inside 100 ticks stays in HUD only"
+            !st.record_pause(PlacePause::OutOfReach, None, 25),
+            "a second distinct reason inside the 20t anti-flap window stays in HUD only"
         );
-        assert!(st.record_pause(PlacePause::OutOfReach, None, 31));
-        assert!(!st.record_pause(PlacePause::OutOfReach, None, 32));
         assert!(
-            st.record_pause(PlacePause::OutOfReach, None, 31 + PAUSE_CHAT_INTERVAL),
-            "an unchanged pause re-notifies once the 100-tick quiet window elapses"
+            !st.record_pause(PlacePause::OutOfReach, None, 10_000),
+            "an unchanged pause never re-notifies in chat, even long after 100 ticks"
         );
-        st.record_placed(2, 40);
+        st.pause = Some(PlacePause::Busy);
+        assert!(
+            !st.record_pause(PlacePause::MissingItem, Some("minecraft:stone".into()), 10_010),
+            "flapping back to the already-notified reason stays in HUD only"
+        );
+        assert!(
+            st.record_pause(PlacePause::OutOfReach, None, 10_030),
+            "a distinct reason suppressed by the flap window announces once once it settles"
+        );
+        assert!(!st.record_pause(PlacePause::OutOfReach, None, 10_500));
+        assert!(st.record_pause(PlacePause::UnsupportedBlock, None, 10_520));
+        assert!(!st.record_pause(PlacePause::UnsupportedBlock, None, 10_900));
+
+        st.record_placed(2, 11_000);
         assert!(st.placed_last_pass);
         assert_eq!(st.placed_total, 2);
         assert_eq!(st.pause, None);
+        assert!(
+            st.record_pause(PlacePause::MissingItem, Some("minecraft:stone".into()), 11_001),
+            "progress opens a new stall episode: one fresh notice, then quiet"
+        );
+        assert!(!st.record_pause(PlacePause::MissingItem, Some("minecraft:stone".into()), 11_500));
         st.stop();
         assert!(!st.enabled);
+        assert!(st.last_notice.is_none(), "stop -> start announces a fresh episode once");
     }
 
     #[test]
