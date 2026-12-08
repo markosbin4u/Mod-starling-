@@ -60,6 +60,7 @@ impl PlaceCost {
             },
             MappedState::Unresolved { per, fluid } => Self {
                 item: None,
+                item_id: None,
                 units: u32::try_from(*per).unwrap_or(u32::MAX),
                 fluid: *fluid,
                 companion_only: false,

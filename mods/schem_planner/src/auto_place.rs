@@ -33,11 +33,12 @@ use crate::{
         PlacePause, face_from_offset, in_reach_box, plan_consumption, rank_cell, reach_blocks,
         rotating_window, usable_slot, within_border, within_reach,
     },
-    session::{CellStatus, Prefs, Store, TargetState, classify_with},
+    session::{CellStatus, Store, TargetState, classify_with},
     text::{GRAY, RED, YELLOW, auto_pause_label, colored, s, tr1},
 };
 use schem_core::BlockState as SchemState;
-use schem_core::plan::{LayerMode, PlacementPlan};
+use schem_core::LayerMode;
+use schem_core::plan::{MappedState, PlacementPlan};
 
 /// Support offsets from target to clicked neighbour: floor first, sides, then ceiling.
 const SUPPORT_OFFSETS: [[i32; 3]; 6] = [
@@ -60,21 +61,38 @@ pub fn active_layers(plan: &PlacementPlan, mode: LayerMode, focus: i32, max: usi
         LayerMode::Single(y) => plan.layer(y).filter(|l| l.totals.blocks > 0).map(|_| vec![y]).unwrap_or_default(),
         LayerMode::Range(a, b) => collect_up(plan, a.min(b), b.max(b), max),
         LayerMode::Above(y) => collect_up(plan, y, i32::MAX, max),
-        LayerMode::Below(y) => {
-            let lo = y.saturating_sub(max.saturating_sub(1) as i32);
-            collect_up(plan, lo, y, max)
+        LayerMode::Below(y) => collect_down(plan, y, max),
+        LayerMode::All => {
+            let up = collect_up(plan, focus, i32::MAX, max);
+            if up.is_empty() {
+                // Standing above the whole build still starts from its lowest non-empty layers.
+                collect_up(plan, i32::MIN, i32::MAX, max)
+            } else {
+                up
+            }
         }
-        LayerMode::All => collect_up(plan, focus, i32::MAX, max),
     }
 }
 
 fn collect_up(plan: &PlacementPlan, lo: i32, hi: i32, max: usize) -> Vec<i32> {
     plan.layers()
-        .iter()
         .filter(|row| row.y >= lo && row.y <= hi && row.totals.blocks > 0)
         .take(max)
         .map(|row| row.y)
         .collect()
+}
+
+/// Lowest `max` non-empty layers `<= y` in bottom-up order, independent of gaps between layers.
+fn collect_down(plan: &PlacementPlan, y: i32, max: usize) -> Vec<i32> {
+    let mut out: Vec<i32> = plan
+        .layers()
+        .rev()
+        .filter(|row| row.y <= y && row.totals.blocks > 0)
+        .take(max)
+        .map(|row| row.y)
+        .collect();
+    out.reverse();
+    out
 }
 
 /// Companion cell written by `Block.setPlacedBy` for two-cell blocks (`None` for single-cell).
@@ -98,6 +116,22 @@ pub fn companion_pos(pos: [i32; 3], state: &SchemState) -> Option<[i32; 3]> {
         ]);
     }
     None
+}
+
+/// Whether the schematic cell at the companion position is this block's own upper half / bed head.
+/// Anything else wanted there (a solid block, another door, or explicit air from region precedence)
+/// conflicts with `Block.setPlacedBy` writing the companion cell.
+pub fn companion_matches(base: &SchemState, comp: &SchemState) -> bool {
+    if comp.name != base.name || comp.is_air() || comp.is_void() {
+        return false;
+    }
+    if base.prop("half") == Some("lower") {
+        return comp.prop("half") == Some("upper");
+    }
+    if base.prop("part") == Some("foot") {
+        return comp.prop("part") == Some("head") && comp.prop("facing") == base.prop("facing");
+    }
+    false
 }
 
 /// A stack is consumable only when it matches `key` and carries no component patch or damage
@@ -182,10 +216,10 @@ pub fn run(
     once: bool,
 ) {
     // Phase 0: gate + snapshot under `Store` (arithmetic + player pose only, no level writes).
+    let prefs = shared.prefs(host);
     let (reach_tenths, sound_on, burst, snap) = {
         let mut store = Store::lock(&shared.store);
         store.tick = store.tick.max(now);
-        let prefs = store.prefs;
         let Some(session) = store.sessions.get_mut(&player.uuid()) else {
             return;
         };
@@ -345,7 +379,7 @@ fn build_snapshot(
         },
     );
     ranked.sort_by_key(|&(_, r)| r);
-    ranked.dedup_by_key(|&(w, _)| w);
+    ranked.dedup_by_key(|(w, _)| *w);
     // Fair rotating window: layers larger than 128 nearby cells rotate across passes instead of
     // starving cells beyond the cap. Only rotated when nothing closer was placed last pass.
     let (start, count) = if std::mem::take(&mut session.auto.placed_last_pass) {
@@ -375,7 +409,7 @@ fn build_snapshot(
         if want.is_air() || want.is_void() {
             continue;
         }
-        let (Some(&target), Some(&cost)) = (
+        let (Some(&target), Some(cost)) = (
             session.targets.get(r.0).and_then(|p| p.get(r.1 as usize)),
             session.place_costs.get(r.0).and_then(|p| p.get(r.1 as usize)),
         ) else {
@@ -386,7 +420,7 @@ fn build_snapshot(
             session
                 .placement
                 .wanted(comp)
-                .is_some_and(|w| !w.is_air() && !w.is_void())
+                .is_some_and(|cw| !cw.is_void() && !companion_matches(want, cw))
         });
         candidates.push(Candidate {
             pos,
@@ -491,7 +525,6 @@ fn execute(
         if placed >= burst || probes >= MAX_AUTO_PROBES {
             break;
         }
-        let read: &dyn Host = &*host;
         let pos = cand.pos;
         if border.is_some_and(|b| !within_border(pos, b)) {
             last_pause = Some((PlacePause::WorldBorder, None));
@@ -506,116 +539,129 @@ fn execute(
             continue;
         };
         probes += 1;
-        let got = level.block_state(read, pos);
-        if got.is_none() {
-            last_pause = Some((PlacePause::Unloaded, None));
-            continue;
-        }
-        match classify_with(&read.block_states(), cand.target, false, got) {
-            CellStatus::Placed => {
-                saw_in_scope = true;
-                continue;
-            }
-            CellStatus::Wrong => {
-                saw_in_scope = true;
-                continue; // never break or overwrite wrong blocks
-            }
-            CellStatus::Unknown => {
+
+        // Immutable read scope A: live target classification + companion cells. Ends before any
+        // `&mut dyn ServerHost` hook (`update_from_neighbour_shapes`, `player_place_canceled`).
+        {
+            let read: &dyn Host = &*host;
+            let got = level.block_state(read, pos);
+            if got.is_none() {
                 last_pause = Some((PlacePause::Unloaded, None));
                 continue;
             }
-            CellStatus::Missing => {}
-        }
-        saw_missing = true;
-
-        if cand.companion_conflict {
-            last_pause = Some((PlacePause::Obstructed, None));
-            continue;
-        }
-        if let Err(pause) = check_companions(read, level, pos, &cand.want, eye, reach, border) {
-            if pause == PlacePause::OutOfReach {
-                saw_out_of_reach = true;
+            match classify_with(&read.block_states(), cand.target, false, got) {
+                CellStatus::Placed | CellStatus::Wrong => {
+                    // Never break or overwrite an already placed or wrong block.
+                    saw_in_scope = true;
+                    continue;
+                }
+                CellStatus::Unknown => {
+                    last_pause = Some((PlacePause::Unloaded, None));
+                    continue;
+                }
+                CellStatus::Missing => {}
             }
-            last_pause = Some((pause, None));
-            continue;
+            saw_missing = true;
+
+            if cand.companion_conflict {
+                last_pause = Some((PlacePause::Obstructed, None));
+                continue;
+            }
+            if let Err(pause) =
+                check_companions(read, level, pos, &cand.want, want_game, eye, reach, border)
+            {
+                if pause == PlacePause::OutOfReach {
+                    saw_out_of_reach = true;
+                }
+                last_pause = Some((pause, None));
+                continue;
+            }
         }
-        let fitted = match level.update_from_neighbour_shapes(read, pos, want_game) {
+
+        let fitted = match level.update_from_neighbour_shapes(host, pos, want_game) {
             Ok(st) => st,
             Err(_) => {
                 last_pause = Some((PlacePause::Unloaded, None));
                 continue;
             }
         };
-        if read.block_states().has_block_entity(fitted) == Some(true) {
-            last_pause = Some((PlacePause::UnsupportedBlock, cand.item_name.clone()));
-            continue;
-        }
-        match level.can_survive(read, pos, fitted) {
-            Ok(true) => {}
-            Ok(false) => {
-                last_pause = Some((PlacePause::CannotSurvive, None));
+
+        // Immutable read scope B: block-entity / survival / obstruction / support / pristine items.
+        let (support, face, consumption) = {
+            let read: &dyn Host = &*host;
+            if read.block_states().has_block_entity(fitted) == Some(true) {
+                last_pause = Some((PlacePause::UnsupportedBlock, cand.item_name.clone()));
                 continue;
             }
-            Err(_) => {
-                last_pause = Some((PlacePause::Unloaded, None));
+            match level.can_survive(read, pos, fitted) {
+                Ok(true) => {}
+                Ok(false) => {
+                    last_pause = Some((PlacePause::CannotSurvive, None));
+                    continue;
+                }
+                Err(_) => {
+                    last_pause = Some((PlacePause::Unloaded, None));
+                    continue;
+                }
+            }
+            match level.is_unobstructed(read, pos, fitted) {
+                Ok(true) => {}
+                Ok(false) => {
+                    last_pause = Some((PlacePause::Obstructed, None));
+                    continue;
+                }
+                Err(_) => {
+                    last_pause = Some((PlacePause::Unloaded, None));
+                    continue;
+                }
+            }
+            let Some((support, face)) = pick_support(read, level, pos, eye, reach) else {
+                last_pause = Some((PlacePause::NoSupportFace, None));
+                continue;
+            };
+            if !within_reach(eye, pos, support, reach) {
+                saw_out_of_reach = true;
+                last_pause = Some((PlacePause::OutOfReach, None));
                 continue;
             }
-        }
-        match level.is_unobstructed(read, pos, fitted) {
-            Ok(true) => {}
-            Ok(false) => {
-                last_pause = Some((PlacePause::Obstructed, None));
+
+            if inv_dirty || inventory.is_none() {
+                inventory = Some(snapshot_stacks(read, player, key));
+                inv_dirty = false;
+            } else if let Some(inv) = &mut inventory {
+                refresh_item_slots(read, player, inv, key);
+            }
+            let simple: Vec<(u32, u32, bool)> = inventory
+                .as_ref()
+                .into_iter()
+                .flatten()
+                .filter(|(_, k, _, _)| *k == key)
+                .map(|&(slot, _, count, plain)| (slot, count, plain))
+                .collect();
+            let units = cand.cost.units.max(1);
+            let consumption = plan_consumption(&simple, units, infinite);
+            if let Consumption::Missing { plain, special } = consumption {
+                let pause = if special > 0 && plain < units {
+                    PlacePause::OnlySpecialItems
+                } else {
+                    PlacePause::MissingItem
+                };
+                return TickOutcome {
+                    placed,
+                    pause: Some((pause, cand.item_name.clone())),
+                };
+            }
+
+            let click_stack = ItemStack::of(key);
+            if player.may_use_item_at(read, pos, face, &click_stack) == Some(false)
+                || player.may_use_item_at(read, support, opposite(face), &click_stack) == Some(false)
+            {
+                last_pause = Some((PlacePause::Protected, None));
                 continue;
             }
-            Err(_) => {
-                last_pause = Some((PlacePause::Unloaded, None));
-                continue;
-            }
-        }
-        let Some((support, face)) = pick_support(read, level, pos, eye, reach) else {
-            last_pause = Some((PlacePause::NoSupportFace, None));
-            continue;
+            (support, face, consumption)
         };
-        if !within_reach(eye, pos, support, reach) {
-            saw_out_of_reach = true;
-            last_pause = Some((PlacePause::OutOfReach, None));
-            continue;
-        }
 
-        if inv_dirty || inventory.is_none() {
-            inventory = Some(snapshot_stacks(read, player, key));
-            inv_dirty = false;
-        } else if let Some(inv) = &mut inventory {
-            refresh_item_slots(read, player, inv, key);
-        }
-        let simple: Vec<(u32, u32, bool)> = inventory
-            .as_ref()
-            .into_iter()
-            .flatten()
-            .filter(|(_, k, _, _)| *k == key)
-            .map(|&(slot, _, count, plain)| (slot, count, plain))
-            .collect();
-        let units = cand.cost.units.max(1);
-        let consumption = plan_consumption(&simple, units, infinite);
-        if let Consumption::Missing { plain, special } = consumption {
-            let pause = if special > 0 && plain < units {
-                PlacePause::OnlySpecialItems
-            } else {
-                PlacePause::MissingItem
-            };
-            return TickOutcome {
-                placed,
-                pause: Some((pause, cand.item_name.clone())),
-            };
-        }
-
-        let click_stack = ItemStack::of(key);
-        if player.may_use_item_at(read, pos, face, &click_stack) == Some(false)
-            || player.may_use_item_at(read, support, opposite(face), &click_stack) == Some(false)
-        {
-            last_pause = Some((PlacePause::Protected, None));
-            continue;
-        }
         if host.player_place_canceled(player, pos, face, fitted) == Some(true) {
             last_pause = Some((PlacePause::Vetoed, None));
             continue;
@@ -637,6 +683,7 @@ fn execute(
             Ok(true) => {
                 placed += 1;
                 inv_dirty = true;
+                saw_in_scope = true;
             }
             Ok(false) => {
                 last_pause = Some((PlacePause::Busy, None));
@@ -681,6 +728,7 @@ fn check_companions(
     level: LevelRef,
     pos: [i32; 3],
     want: &SchemState,
+    placed_state: GameState,
     eye: [f64; 3],
     reach: f64,
     border: Option<[f64; 4]>,
@@ -704,7 +752,9 @@ fn check_companions(
     if !clear {
         return Err(PlacePause::Obstructed);
     }
-    match level.is_unobstructed(host, comp, got) {
+    // Air has an empty collision shape and is trivially unobstructed; test the placed block's
+    // shape (doors / beds collide) so entities standing in the companion cell block placement.
+    match level.is_unobstructed(host, comp, placed_state) {
         Ok(true) => Ok(()),
         Ok(false) => Err(PlacePause::Obstructed),
         Err(_) => Err(PlacePause::Unloaded),
@@ -777,7 +827,7 @@ fn snapshot_stacks(host: &dyn Host, player: PlayerRef, key: ItemKey) -> Vec<(u32
 fn refresh_item_slots(
     host: &dyn Host,
     player: PlayerRef,
-    inv: &mut [(u32, ItemKey, u32, bool)],
+    inv: &mut Vec<(u32, ItemKey, u32, bool)>,
     key: ItemKey,
 ) {
     if inv.iter().any(|&(_, k, _, _)| k == key) {
@@ -861,6 +911,8 @@ fn commit_one(
                         if !pristine(&st, key) {
                             return Err(PlacePause::MissingItem);
                         }
+                        // `shrink` yields `None` when the stack empties; `set_inventory_slot`
+                        // takes `Option<ItemStack>` so an emptied slot is cleared atomically.
                         out.push((slot, st.shrink(take)));
                     }
                     Ok(out)
@@ -928,7 +980,8 @@ fn commit_one(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use schem_core::{Metadata, Placement, Region, Schematic};
+    use schem_core::schematic::{Metadata, Region};
+    use schem_core::{Placement, Schematic};
 
     fn plan_for(heights: &[i32]) -> PlacementPlan {
         let mut regions = Vec::new();
@@ -954,8 +1007,6 @@ mod tests {
         };
         PlacementPlan::build(&p, &map, false)
     }
-
-    use schem_core::plan::MappedState;
 
     #[test]
     fn active_layer_windows_are_bottom_up_and_skip_empty_layers() {
@@ -985,6 +1036,16 @@ mod tests {
             vec![-61, -59, -58]
         );
         assert!(active_layers(&plan, LayerMode::All, -61, 0).is_empty());
+        // Non-empty layers need not be adjacent Y values: `Below` still takes the lowest `max`.
+        assert_eq!(
+            active_layers(&plan, LayerMode::Below(-52), -52, 3),
+            vec![-58, -55, -52]
+        );
+        assert_eq!(
+            active_layers(&plan, LayerMode::All, 40, 4),
+            vec![-61, -59, -58, -55],
+            "above the whole build, `All` falls back to the lowest non-empty layers"
+        );
     }
 
     #[test]
@@ -1004,6 +1065,17 @@ mod tests {
             None,
             "overflowing companion must be refused, not wrapped"
         );
+        let door_upper = SchemState::new("minecraft:oak_door", &[("half", "upper"), ("facing", "north")]);
+        let bed_head = SchemState::new("minecraft:red_bed", &[("part", "head"), ("facing", "east")]);
+        let air = SchemState::air();
+        let void_cell = SchemState::new("minecraft:structure_void", &[]);
+        assert!(companion_matches(&door, &door_upper));
+        assert!(companion_matches(&bed, &bed_head));
+        assert!(!companion_matches(&door, &stone), "stone over a door base conflicts");
+        assert!(!companion_matches(&door, &air), "explicit air over a door base conflicts");
+        assert!(!companion_matches(&door, &void_cell));
+        assert!(!companion_matches(&door, &bed_head));
+        assert!(!companion_matches(&stone, &stone));
     }
 
     #[test]

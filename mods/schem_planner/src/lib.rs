@@ -788,6 +788,19 @@ impl Hooks for SchemPlanner {
             return;
         }
         let prefs = self.shared.prefs(host);
+        // Respawning moves the player to their spawn point (new body): never keep placing from the
+        // pre-death opt-in; require an explicit `/schem auto on` again.
+        let stopped = {
+            let mut store = Store::lock(&self.shared.store);
+            store.sessions.get_mut(&ev.player).is_some_and(|s| {
+                let was_active = s.auto.enabled || s.auto.pause.is_some();
+                s.stop_auto();
+                was_active
+            })
+        };
+        if stopped {
+            self.shared.mark_hud_dirty();
+        }
         if prefs.enabled && let Some(player) = host.player(ev.player) {
             self.shared
                 .holo
@@ -928,12 +941,10 @@ impl Hooks for SchemPlanner {
             let Some(session) = store.sessions.get_mut(&uuid) else {
                 continue;
             };
-            if session.auto.enabled {
-                if prefs.auto_place_allow {
-                    any_auto = true;
-                    if session.auto.due(now, prefs.auto_interval) {
-                        auto_due.push(p);
-                    }
+            if session.auto.enabled && prefs.auto_place_allow {
+                any_auto = true;
+                if session.auto.due(now, prefs.auto_interval) {
+                    auto_due.push(p);
                 }
             }
             if refresh_inv && session.effective_hud(prefs) != 0 {
