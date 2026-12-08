@@ -294,7 +294,6 @@ struct ServerGate {
     dimension: String,
     reach_tenths: u32,
     sound_on: bool,
-    now: u64,
 }
 
 /// Authoritative C2S handler; runs on the server thread from the typed payload callback.
@@ -315,7 +314,7 @@ pub(crate) fn handle_request(
 
     enum GateErr {
         Quiet,
-        Notice(mod_api::Text),
+        Notice(Box<mod_api::Text>),
     }
 
     let gate: Result<ServerGate, GateErr> = {
@@ -346,7 +345,8 @@ pub(crate) fn handle_request(
                 None
             };
             if let Some((pause, item)) = refused {
-                return Err(notice_line(session, pause, item, now).map_or(GateErr::Quiet, GateErr::Notice));
+                return Err(notice_line(session, pause, item, now)
+                    .map_or(GateErr::Quiet, |line| GateErr::Notice(Box::new(line))));
             }
             let Some(cand) = candidate_for(session, req.pos) else {
                 return Err(GateErr::Quiet);
@@ -357,7 +357,6 @@ pub(crate) fn handle_request(
                 dimension: session.dimension.clone(),
                 reach_tenths: prefs.auto_reach_tenths,
                 sound_on: prefs.auto_sound,
-                now,
             })
         })()
     };
@@ -365,7 +364,7 @@ pub(crate) fn handle_request(
     let gate = match gate {
         Ok(g) => g,
         Err(GateErr::Notice(line)) => {
-            let _ = player.action_bar(host, line);
+            let _ = player.action_bar(host, *line);
             return;
         }
         Err(GateErr::Quiet) => return,
@@ -379,7 +378,7 @@ pub(crate) fn handle_request(
         };
         if player
             .dimension(read)
-            .map_or(true, |d| d.as_str() != gate.dimension)
+            .is_none_or(|d| d.as_str() != gate.dimension)
         {
             return Err((PlacePause::OtherDimension, None));
         }

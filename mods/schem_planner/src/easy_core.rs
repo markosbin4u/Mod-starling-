@@ -50,15 +50,6 @@ impl EasyPlaceRequest {
     pub fn valid(&self) -> bool {
         self.load_id != 0 && valid_block_pos(self.pos) && valid_face(self.face)
     }
-
-    /// `(support_pos, target_from_support_offset)` when `support + face == pos` without overflow.
-    pub fn support(&self) -> Option<([i32; 3], [i32; 3])> {
-        if !self.valid() {
-            return None;
-        }
-        let support = step_pos(self.pos, self.face.map(|v| -v))?;
-        Some((support, self.face.map(|v| -v)))
-    }
 }
 
 /// One wanted cell hit by the client look ray.
@@ -301,7 +292,7 @@ pub fn trace_ray(
             if step[a] != 0 && t_max[a] <= t_next + TIE_EPS {
                 next[a] = next[a].checked_add(step[a])?;
                 t_max[a] += t_delta[a];
-                if face_axis.map_or(true, |b| dir[a].abs() > dir[b].abs() + 1.0e-12) {
+                if face_axis.is_none_or(|b| dir[a].abs() > dir[b].abs() + 1.0e-12) {
                     face_axis = Some(a);
                 }
             }
@@ -485,7 +476,7 @@ mod tests {
             EasyPlaceRequest { pos: [MAX_BLOCK_XZ + 1, 64, 0], face: [0, 1, 0], load_id: 1 },
         ] {
             assert!(!bad.valid(), "{bad:?}");
-            assert!(bad.support().is_none());
+            assert!(support_face_for(bad.pos, bad.face).is_none());
         }
         assert!(step_pos([i32::MAX, 0, 0], [1, 0, 0]).is_none());
         assert!(!valid_block_pos([i32::MIN, 0, 0]));
