@@ -250,7 +250,7 @@ pub(crate) fn pick_request(
     if load_id == 0 || !max_dist.is_finite() || max_dist <= 0.0 {
         return None;
     }
-    let wants = |pos: [i32; 3]| layer.contains(pos[1]) && missing(pos);
+    let mut wants = |pos: [i32; 3]| layer.contains(pos[1]) && missing(pos);
     let ch = crosshair.filter(|&(_, face, d)| valid_face(face) && d.is_finite() && d >= 0.0);
     let traced = crate::easy_core::trace_ray(eye, dir, max_dist, ch.map(|c| c.2), |pos, _, _| {
         wants(pos)

@@ -2222,7 +2222,7 @@ fn easy_cmd(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvoca
         }
         let on = session.effective_easy_place(prefs);
         let (label, _) = replace_state_text(on);
-        Ok(vec![ctl_line(tr1("msg.ctl_easy", "[Easy: %s]", label))])
+        Ok(vec![tr1("msg.ctl_easy", "[Easy: %s]", label)])
     })?;
     send(host, Some(player), lines);
     Ok(1)
