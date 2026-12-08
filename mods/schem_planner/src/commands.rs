@@ -2124,7 +2124,7 @@ fn auto_cmd(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvoca
     Ok(i32::from(on))
 }
 
-fn replace_state_text(on: bool) -> (Text, u32) {
+fn replace_state_text(on: bool) -> (Text, &'static str) {
     if on {
         (tr0("msg.state_on", "On"), GREEN)
     } else {

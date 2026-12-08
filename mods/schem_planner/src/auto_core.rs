@@ -198,8 +198,8 @@ pub fn mine_step_micro(step: f32) -> u32 {
     if step >= 1.0 {
         return MINE_DONE_MICRO as u32;
     }
-    ((f64::from(step) * f64::from(MINE_DONE_MICRO)).round() as u64)
-        .clamp(1, MINE_DONE_MICRO) as u32
+    // `MINE_DONE_MICRO` is 1_000_000 (< 2^53), exactly representable in `f64`.
+    ((f64::from(step) * (MINE_DONE_MICRO as f64)).round() as u64).clamp(1, MINE_DONE_MICRO) as u32
 }
 
 /// Vanilla `ServerLevel.destroyBlockProgress` crack stage `0..=9` for accumulated progress.

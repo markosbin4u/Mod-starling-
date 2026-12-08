@@ -827,6 +827,9 @@ impl ClientHolo {
 
         let mut budget = TickBudget::default();
         let read_host: &dyn ClientHost = host;
+        // `placement` / `index` borrow `self` across `build_section`; defer `&mut self` echo tracking
+        // until the loop ends (field-disjoint `dirty` / `sections` updates above stay in-loop).
+        let mut rebuilt = Vec::new();
         for (sec, _, _, _) in ordered {
             let fresh = self
                 .sections
@@ -854,13 +857,16 @@ impl ClientHolo {
             );
             if let Some(cached) = built {
                 self.dirty.remove(&sec);
-                self.note_rebuilt(sec);
                 self.sections.insert(sec, cached);
+                rebuilt.push(sec);
                 budget.finish_section();
             } else {
                 // Out of single-section headroom; keep drawing the old batch and resume next tick.
                 break;
             }
+        }
+        for sec in rebuilt {
+            self.note_rebuilt(sec);
         }
     }
 
