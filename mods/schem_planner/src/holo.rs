@@ -545,10 +545,6 @@ impl ClientHolo {
         });
     }
 
-    pub fn mark_pos(&mut self, dimension: &str, pos: [i32; 3]) {
-        self.mark_server_pos(dimension, pos);
-    }
-
     pub fn mark_chunk(&mut self, dimension: &str, chunk: [i32; 2]) {
         if !self.sync.as_ref().is_some_and(|s| s.active && s.dimension == dimension) {
             return;
@@ -1693,9 +1689,9 @@ mod tests {
         st.apply_sync(sample_sync());
         put_empty_section(&mut st, [1, 4, -1]);
         put_empty_section(&mut st, [2, 4, -1]);
-        st.mark_pos("minecraft:the_nether", [16, 64, -16]);
+        st.mark_server_pos("minecraft:the_nether", [16, 64, -16]);
         assert!(st.dirty.is_empty(), "other dimension ignored");
-        st.mark_pos("minecraft:overworld", [31, 64, -16]);
+        st.mark_server_pos("minecraft:overworld", [31, 64, -16]);
         assert!(st.dirty.contains(&[1, 4, -1]));
         assert!(st.dirty.contains(&[2, 4, -1]));
 

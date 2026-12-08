@@ -874,7 +874,7 @@ mod tests {
         };
         assert_eq!(final_step, MineStep::Ready);
         assert_eq!(ticks, 15);
-        assert!(swings >= 4 && swings <= 5, "initial swing + every 4th tick");
+        assert!((4..=5).contains(&swings), "initial swing + every 4th tick");
         assert_eq!(advance_progress(&mut acc, &mut ticks, 0.0), MineStep::NoProgress);
 
         let mut acc = 0u64;
@@ -914,8 +914,17 @@ mod tests {
         assert_eq!(effective_break_reach(4.5, None), 4.5);
         let eye = [0.5, 1.62, 0.5];
         assert!(within_break_reach(eye, [2, 1, 0], 4.5));
-        assert!(!within_break_reach(eye, [2, 1, 0], 1.5));
+        assert!(
+            within_break_reach(eye, [2, 1, 0], 1.5),
+            "closed AABB face at exactly 1.5 blocks from the eye is inclusive"
+        );
+        assert!(!within_break_reach(eye, [2, 1, 0], 1.49));
+        assert!(!within_break_reach(eye, [3, 1, 0], 1.5));
         assert!(!within_break_reach(eye, [8, 1, 0], 4.5));
+        assert!(
+            !within_break_reach([1.0, 1.0, 1.0], [1, 1, 1], 0.1),
+            "corner eye has AABB dist 0 <= 0.1 but centre dist ~0.866 exceeds reach + 0.75 (0.85)"
+        );
 
         assert!(creative_break_ready(false, 11, 10), "Survival ignores creative delay");
         assert!(creative_break_ready(true, 10, 0));
@@ -932,8 +941,10 @@ mod tests {
             assert_ne!(id, -1);
             assert!(id < 0);
         }
-        let mut st = AutoState::default();
-        st.enabled = true;
+        let mut st = AutoState {
+            enabled: true,
+            ..AutoState::default()
+        };
         st.record_replaced(2, 50);
         assert_eq!(st.replaced_total, 2);
         assert_eq!(st.last_break_tick, 50);
