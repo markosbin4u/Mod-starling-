@@ -1,4 +1,4 @@
-//! Litematica for Starling — unofficial Litematica-style port for Starling Preview 8 (Minecraft `26.3`).
+//! Litematica — unofficial Litematica-style port for Starling Preview 8 (Minecraft `26.3`).
 //!
 //! Touch-first, bilingual (English / Arabic) build planning with a Litematica-style world hologram:
 //! - imports `.litematic`, Sponge `.schem` (v1-v3), vanilla structure `.nbt` and MCEdit

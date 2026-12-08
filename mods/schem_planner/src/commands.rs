@@ -183,7 +183,7 @@ fn guard(shared: &Shared, host: &dyn Host) -> Result<Prefs, Box<Text>> {
     if !host.on(MOD_ID) || !prefs.enabled {
         return Err(fail(tr0(
             "msg.disabled",
-            "Litematica for Starling is disabled (Options > Mods > Litematica for Starling).",
+            "Litematica is disabled (Options > Mods > Litematica).",
         )));
     }
     Ok(prefs)
@@ -225,7 +225,7 @@ fn help_lines() -> Vec<Text> {
     vec![
         heading(tr0(
             "msg.help_header",
-            "Litematica for Starling - quick start",
+            "Litematica - quick start",
         )),
         colored(
             tr0(
@@ -499,7 +499,7 @@ fn holo_detail_lines(session: &Session, prefs: Prefs) -> Vec<Text> {
     vec![
         tr2(
             "msg.holo_layer",
-            "Layer filter: %s | Face overlay: %s%% (Options > Mods > Litematica for Starling > Hologram)",
+            "Layer filter: %s | Face overlay: %s%% (Options > Mods > Litematica > Hologram)",
             layer_label(session.layer_mode),
             s(prefs.holo_overlay_alpha),
         ),
@@ -2061,7 +2061,7 @@ fn set_auto_enabled(
         return Err(fail(colored(
             tr0(
                 "msg.auto_policy_off",
-                "Auto-place is disabled in Options > Mods > Litematica for Starling > Auto-place.",
+                "Auto-place is disabled in Options > Mods > Litematica > Auto-place.",
             ),
             RED,
         )));
@@ -2155,7 +2155,7 @@ fn easy_policy_error() -> Box<Text> {
     fail(colored(
         tr0(
             "msg.easy_policy_off",
-            "Easy Place is disabled in Options > Mods > Litematica for Starling > Auto-place.",
+            "Easy Place is disabled in Options > Mods > Litematica > Auto-place.",
         ),
         RED,
     ))
@@ -2406,7 +2406,7 @@ fn place_once(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvo
         return Err(fail(colored(
             tr0(
                 "msg.auto_policy_off",
-                "Auto-place is disabled in Options > Mods > Litematica for Starling > Auto-place.",
+                "Auto-place is disabled in Options > Mods > Litematica > Auto-place.",
             ),
             RED,
         )));
@@ -2565,7 +2565,7 @@ pub fn run_control(
                         return Err(fail(colored(
                             tr0(
                                 "msg.auto_policy_off",
-                                "Auto-place is disabled in Options > Mods > Litematica for Starling > Auto-place.",
+                                "Auto-place is disabled in Options > Mods > Litematica > Auto-place.",
                             ),
                             RED,
                         )));
@@ -2592,7 +2592,7 @@ pub fn run_control(
                         return Err(fail(colored(
                             tr0(
                                 "msg.auto_policy_off",
-                                "Auto-place is disabled in Options > Mods > Litematica for Starling > Auto-place.",
+                                "Auto-place is disabled in Options > Mods > Litematica > Auto-place.",
                             ),
                             RED,
                         )));

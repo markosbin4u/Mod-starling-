@@ -1,6 +1,6 @@
 id = "schem_planner"
-name = "Litematica for Starling"
-version = "0.3.4"
+name = "Litematica"
+version = "0.3.5"
 description = "Unofficial Litematica-style port for Starling Preview (not affiliated with masa). Touch-first EN/AR holograms with flicker-free true-colour models, Models / Balanced / Full verifier tint, a single-layer floor ring, feet & ground alignment, a unified /litematica (/schem) touch panel and compact 15-line HUD, rebindable vanilla Controls (/schemkeys), opt-in (default OFF) Easy Place (/litematica easy: aim at a missing ghost and press/hold Use to place the exact needed block + facing from real plain carried items, never placing a wrong held block first or breaking wrong blocks), and an opt-in (default OFF per player) Survival-fair auto-placer with wrong-block replacement (Settings default ON, /litematica auto replace) from real plain carried items even with an empty hand: vanilla dig speed, tool/harvest & drop checks, reach and vetoes, block entities never broken, no created items, one rollback-safe transaction per placement."
 authors = ["markosbin4u"]
 license = "MIT"

@@ -339,6 +339,33 @@ class RepoDocsTests(unittest.TestCase):
                 self.assertNotIn("githubusercontent.com/markosbin4u/Mod-starling-/arena/", text, str(doc))
                 self.assertNotIn("mods.yml/badge.svg?branch=arena/", text, str(doc))
 
+    def test_no_unshipped_planned_mods_are_advertised(self) -> None:
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        roadmap = (ROOT / "docs" / "ROADMAP.md").read_text(encoding="utf-8")
+        add_mod = (ROOT / "docs" / "ADD_MOD.md").read_text(encoding="utf-8")
+        banned = (
+            "Veinminer",
+            "veinminer_timber",
+            "Harvest & Care",
+            "harvest_care",
+            "Gravestones",
+            "gravestones",
+            "Deco / Food",
+            "Planned mod",
+            "Planned next",
+            "3–5 well-tested",
+            "mod #2 and #3",
+            "no-compile content mod with original pixel art",
+        )
+        for name, text in (("README.md", readme), ("docs/ROADMAP.md", roadmap), ("docs/ADD_MOD.md", add_mod)):
+            for needle in banned:
+                self.assertNotIn(needle, text, f"{name} still advertises unshipped work: {needle}")
+        self.assertNotIn("\n## Roadmap\n", readme)
+        self.assertNotIn("## Planned mods", roadmap)
+        for shipped in ("Infinite Villager Trades", "Litematica"):
+            self.assertIn(shipped, readme)
+            self.assertIn(shipped, roadmap)
+
 
 class SchemPlannerGateTests(unittest.TestCase):
     """Stage 2 native `.smod` guardrails: SDK-only deps, exact vendored core, EN/AR arity, non-cheat."""
@@ -1007,12 +1034,12 @@ class NativeSdkCheckTests(unittest.TestCase):
             )
         en_guide = (ROOT / "mods" / "schem_planner" / "README.md").read_text(encoding="utf-8")
         ar_guide = (ROOT / "mods" / "schem_planner" / "README_AR.md").read_text(encoding="utf-8")
-        self.assertIn("v`0.3.4`", en_guide)
-        self.assertIn("الإصدار `0.3.4`", ar_guide)
-        # v0.3.3–v0.3.4 player-facing contract: opt-in default-OFF Easy Place (exact needed block on aimed
+        self.assertIn("v`0.3.5`", en_guide)
+        self.assertIn("الإصدار `0.3.5`", ar_guide)
+        # v0.3.3–v0.3.5 player-facing contract: opt-in default-OFF Easy Place (exact needed block on aimed
         # ghosts, never placing a wrong held block first or breaking wrong blocks) + default-OFF Survival-fair
         # placer, default-ON fair wrong-block replacement, 14-action Controls parity, Balanced tint,
-        # single-layer floor ring, 369 paired EN/AR keys, and Litematica for Starling + /litematica alias.
+        # single-layer floor ring, 369 paired EN/AR keys, and exact Litematica display name + /litematica alias.
         for needle in (
             "/schem easy on",
             "/schem easy [on|off|toggle|default|status]",
@@ -1028,11 +1055,11 @@ class NativeSdkCheckTests(unittest.TestCase):
             "369",
             "/schem origin ground",
             "/schem auto replace on",
-            "Litematica for Starling",
+            "Litematica",
             "/litematica",
             "masa",
         ):
-            self.assertIn(needle, en_guide, f"schem_planner/README.md missing v0.3.4 contract: {needle}")
+            self.assertIn(needle, en_guide, f"schem_planner/README.md missing v0.3.5 contract: {needle}")
         for needle in (
             "/schem easy on",
             "/schem easy [on|off|toggle|default|status]",
@@ -1048,11 +1075,11 @@ class NativeSdkCheckTests(unittest.TestCase):
             "369",
             "/schem origin ground",
             "يدك فارغة",
-            "Litematica for Starling",
+            "Litematica",
             "/litematica",
             "masa",
         ):
-            self.assertIn(needle, ar_guide, f"schem_planner/README_AR.md missing v0.3.4 contract: {needle}")
+            self.assertIn(needle, ar_guide, f"schem_planner/README_AR.md missing v0.3.5 contract: {needle}")
         manifest = (ROOT / "mods" / "schem_planner" / "sunrise-mod.toml").read_text(encoding="utf-8")
         catalog_meta = (ROOT / "mods" / "schem_planner" / "mod.json").read_text(encoding="utf-8")
         for text in (manifest, catalog_meta, en_guide, ar_guide):
@@ -1063,8 +1090,8 @@ class NativeSdkCheckTests(unittest.TestCase):
         mod = ROOT / "mods" / "schem_planner"
         manifest = tomllib.loads((mod / "sunrise-mod.toml").read_text(encoding="utf-8"))
         self.assertEqual(manifest["id"], "schem_planner")
-        self.assertEqual(manifest["name"], "Litematica for Starling")
-        self.assertEqual(manifest["version"], "0.3.4")
+        self.assertEqual(manifest["name"], "Litematica")
+        self.assertEqual(manifest["version"], "0.3.5")
         self.assertIn("not affiliated with masa", manifest["description"])
 
         meta = json.loads((mod / "mod.json").read_text(encoding="utf-8"))
@@ -1078,13 +1105,17 @@ class NativeSdkCheckTests(unittest.TestCase):
         ar = json.loads((lang_dir / "ar_sa.json").read_text(encoding="utf-8"))
         self.assertEqual(len(en), 369)
         self.assertEqual(set(en), set(ar))
-        self.assertEqual(en["schem_planner.keys.category"], "Litematica for Starling")
-        self.assertEqual(ar["schem_planner.keys.category"], "Litematica for Starling")
+        self.assertEqual(en["schem_planner.keys.category"], "Litematica")
+        self.assertEqual(ar["schem_planner.keys.category"], "Litematica")
         for side in (en, ar):
             self.assertIn("/litematica", side["schem_planner.msg.help_brand"])
             self.assertIn("masa", side["schem_planner.msg.help_brand"])
             for key, value in side.items():
                 self.assertNotIn("Schematic Build Planner", value, key)
+                self.assertNotIn("Litematica for Starling", value, key)
+
+        for rel in ("sunrise-mod.toml", "mod.json", "README.md", "README_AR.md"):
+            self.assertNotIn("Litematica for Starling", (mod / rel).read_text(encoding="utf-8"), rel)
 
         commands = (mod / "src" / "commands.rs").read_text(encoding="utf-8")
         self.assertIn('const COMMAND_ALIAS: &str = "litematica";', commands)

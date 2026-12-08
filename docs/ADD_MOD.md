@@ -18,11 +18,11 @@ Requires **Python 3.11+** (standard library only):
 ```bash
 # Native mod: Cargo.toml, #[mod_api::sunrise_mod] Hooks impl, live `enabled` setting,
 # EN/AR locales, pure function + unit test, monogram icon, mod.json, README.md
-python3 tools/smod.py new veinminer_timber \
-  --name "Veinminer & Timber" \
+python3 tools/smod.py new example_tweaks \
+  --name "Example Tweaks" \
   --type native \
   --theme emerald \
-  --summary "Bounded vein and tree harvesting that respects tools, durability, and Creative mode."
+  --summary "Example native gameplay toggles with safe defaults and EN/AR localization."
 
 # Content mod: glowing amethyst block, blockstate/model/item definition, recipe,
 # block loot table, pickaxe mineable tag, EN/AR names, icon, mod.json, README.md

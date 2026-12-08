@@ -45,15 +45,15 @@
     },
     {
       "id": "schem_planner",
-      "name": "Litematica for Starling",
-      "version": "0.3.4",
+      "name": "Litematica",
+      "version": "0.3.5",
       "kind": "native",
       "side": "both",
       "license": "MIT",
       "authors": [
         "markosbin4u"
       ],
-      "summary_en": "Litematica for Starling (unofficial port inspired by Litematica, not affiliated with masa): touch-first EN/AR holograms with flicker-free true-colour models, Balanced five-color verification, a single-layer floor ring, feet/ground alignment, a unified /litematica (/schem) touch panel, a compact 15-line HUD, rebindable Controls (/schemkeys), opt-in (default OFF) Easy Place one-click exact-block placement on aimed ghosts (/litematica easy), and an opt-in (default OFF) Survival-fair auto-placer with fair wrong-block replacement (default ON) from real plain items, even with an empty hand.",
+      "summary_en": "Litematica — an unofficial Starling Preview port inspired by the Litematica schematic mod (not affiliated with masa): touch-first EN/AR holograms with flicker-free true-colour models, Balanced five-color verification, a single-layer floor ring, feet/ground alignment, a unified /litematica (/schem) touch panel, a compact 15-line HUD, rebindable Controls (/schemkeys), opt-in (default OFF) Easy Place one-click exact-block placement on aimed ghosts (/litematica easy), and an opt-in (default OFF) Survival-fair auto-placer with fair wrong-block replacement (default ON) from real plain items, even with an empty hand.",
       "features": [
         "Readable holograms: true-colour block-state ghost models (60% default opacity) with Models / Balanced (default) / Full tint; Balanced omits the cyan missing-shell wash while keeping wrong-block, wrong-state and extra shells, and equal-status shared shell faces are culled.",
         "Single-layer floor guide by default: Off / Layer ring / Full box (one 4-edge ring at block floor Y + RGB origin axes instead of a Y+1 plane; /schem holo box remains as a compatibility alias).",
@@ -77,8 +77,8 @@
       "source": "mods/schem_planner",
       "readme": "mods/schem_planner/README.md",
       "package": "dist/schem_planner.smod",
-      "size": 291209,
-      "sha256": "fd362f326468f5c53420516482cfbc5f5c0de6137f08b9fdc76ef3099249b196",
+      "size": 291186,
+      "sha256": "05d16bcf4a1edd88e0b7d2ca3689b5a15f4b24af370e2494db983856b24af2ef",
       "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod"
     }
   ]

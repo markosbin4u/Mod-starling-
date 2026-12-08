@@ -7,7 +7,7 @@ Every package below targets **Starling Preview 8** (`preview-2026.12.05`) · Min
 | Mod | ID | Type | Version | Status | Package |
 | --- | --- | :---: | :---: | :---: | :---: |
 | [Infinite Villager Trades](mods/infinite_trades/README.md) | `infinite_trades` | ⚙️ `Native` | `0.1.0` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/infinite_trades.smod) |
-| [Litematica for Starling](mods/schem_planner/README.md) | `schem_planner` | ⚙️ `Native` | `0.3.4` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
+| [Litematica](mods/schem_planner/README.md) | `schem_planner` | ⚙️ `Native` | `0.3.5` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
 
 ---
 
@@ -35,11 +35,11 @@ Unlimited villager and wandering trader trades: never out of stock, no demand pr
 
 ---
 
-## <img src="mods/schem_planner/icon.png" width="48" height="48" alt="Litematica for Starling icon"> Litematica for Starling
+## <img src="mods/schem_planner/icon.png" width="48" height="48" alt="Litematica icon"> Litematica
 
-`schem_planner` · v`0.3.4` · ⚙️ `Native` · `side = "both"` · MIT
+`schem_planner` · v`0.3.5` · ⚙️ `Native` · `side = "both"` · MIT
 
-Litematica for Starling (unofficial port inspired by Litematica, not affiliated with masa): touch-first EN/AR holograms with flicker-free true-colour models, Balanced five-color verification, a single-layer floor ring, feet/ground alignment, a unified /litematica (/schem) touch panel, a compact 15-line HUD, rebindable Controls (/schemkeys), opt-in (default OFF) Easy Place one-click exact-block placement on aimed ghosts (/litematica easy), and an opt-in (default OFF) Survival-fair auto-placer with fair wrong-block replacement (default ON) from real plain items, even with an empty hand.
+Litematica — an unofficial Starling Preview port inspired by the Litematica schematic mod (not affiliated with masa): touch-first EN/AR holograms with flicker-free true-colour models, Balanced five-color verification, a single-layer floor ring, feet/ground alignment, a unified /litematica (/schem) touch panel, a compact 15-line HUD, rebindable Controls (/schemkeys), opt-in (default OFF) Easy Place one-click exact-block placement on aimed ghosts (/litematica easy), and an opt-in (default OFF) Survival-fair auto-placer with fair wrong-block replacement (default ON) from real plain items, even with an empty hand.
 
 **Highlights**
 
@@ -56,7 +56,7 @@ Litematica for Starling (unofficial port inspired by Litematica, not affiliated 
 | --- | --- |
 | **Status** | 🧪 Experimental |
 | **Tags** | `utility`, `building`, `litematica`, `schematics`, `touch`, `bilingual` |
-| **Package** | [`dist/schem_planner.smod`](dist/schem_planner.smod) (291,209 bytes) |
+| **Package** | [`dist/schem_planner.smod`](dist/schem_planner.smod) (291,186 bytes) |
 | **Direct download** | [⬇️ `schem_planner.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
-| **SHA-256** | `fd362f326468f5c53420516482cfbc5f5c0de6137f08b9fdc76ef3099249b196` |
+| **SHA-256** | `05d16bcf4a1edd88e0b7d2ca3689b5a15f4b24af370e2494db983856b24af2ef` |
 | **Guide & source** | [`mods/schem_planner/README.md`](mods/schem_planner/README.md) · [`mods/schem_planner/`](mods/schem_planner/) |
