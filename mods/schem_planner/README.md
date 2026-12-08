@@ -191,7 +191,7 @@ All 13 quick actions appear in **Options > Controls > Schematic Build Planner** 
 | `toggle_compact_hud` | Unbound | `/schem hud compact` |
 
 - Bindings use `KeyConflictContext::InGame`, so typing in chat or an open screen never triggers them.
-- Client polling (`client_tick_pre` → `mod_key_mapping_consume_click`) spaces sends by ≥2 client ticks and backs off calmly when disconnected or talking to a server without the optional channel. On a vanilla-only server, `/schemkeys` still works locally and chat buttons / `/schem` remain unchanged.
+- Client polling (`client_tick_pre` → `ModKeyMappingRef::consume_click`) spaces sends by ≥2 client ticks and backs off calmly when disconnected or talking to a server without the optional channel. On a vanilla-only server, `/schemkeys` still works locally and chat buttons / `/schem` remain unchanged.
 - Each press sends **one closed `ControlAction`** over `.optional()` typed `schem_planner:control` v1 — never a free-form command string. The server enforces `control_allowed` (≥2 server ticks between control packets per player, first press at tick 0 allowed) and runs `commands::run_control` with the same `Prefs` guard, HUD invalidation, save debounce, lock-free holo sync / `wake_auto` / `auto_place::run` ordering as the chat buttons.
 
 ## Live settings (Options > Mods > Schematic Build Planner)

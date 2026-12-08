@@ -7,8 +7,8 @@ use std::fs;
 use std::sync::Arc;
 
 use mod_api::{
-    Command, CommandArgumentValue, CommandInvocation, Host, PlayerRef, RegisterCommandsEvent,
-    ServerHost, Text,
+    Command, CommandArgumentValue, CommandInvocation, Host, HostBlockStates, PlayerRef,
+    RegisterCommandsEvent, ServerHost, Text,
 };
 use schem_core::formats::{self, Format};
 use schem_core::placement::{LayerMode, Placement};

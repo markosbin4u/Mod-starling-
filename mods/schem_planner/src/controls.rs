@@ -306,7 +306,7 @@ impl ControlsHub {
             };
             let mut clicks = 0u8;
             for _ in 0..2 {
-                match host.mod_key_mapping_consume_click(handle) {
+                match handle.consume_click(host) {
                     Ok(true) => clicks += 1,
                     Ok(false) => break,
                     Err(_) => {
@@ -430,7 +430,8 @@ fn run_keys_command(
             for (i, spec) in KEY_SPECS.iter().enumerate() {
                 let bound = handles[i]
                     .and_then(|h| {
-                        host.mod_key_mapping_binding(h)
+                        // `binding` borrows from `host`; format into an owned `String` immediately.
+                        h.binding(host)
                             .ok()
                             .map(|(k, m)| short_binding(k, m))
                     })
@@ -490,7 +491,7 @@ fn run_keys_command(
                 ));
                 return Some(0);
             };
-            match host.mod_key_mapping_set_binding(handle, &key, mods) {
+            match handle.set_binding(host, &key, mods) {
                 Ok(()) => {
                     let _ = host.chat_line(colored(
                         tr2(
@@ -522,7 +523,7 @@ fn run_keys_command(
             if action.eq_ignore_ascii_case("all") {
                 let mut done = 0i32;
                 for handle in handles.into_iter().flatten() {
-                    if host.mod_key_mapping_reset_binding(handle).is_ok() {
+                    if handle.reset_binding(host).is_ok() {
                         done += 1;
                     }
                 }
@@ -546,7 +547,7 @@ fn run_keys_command(
                 ));
                 return Some(0);
             };
-            match host.mod_key_mapping_reset_binding(handle) {
+            match handle.reset_binding(host) {
                 Ok(()) => {
                     let _ = host.chat_line(colored(
                         tr1("msg.keys_reset_one", "Reset %s to its default key.", spec_label(&KEY_SPECS[idx])),

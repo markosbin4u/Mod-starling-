@@ -662,7 +662,7 @@ fn execute(
             (support, face, consumption)
         };
 
-        if host.player_place_canceled(player, pos, face, fitted) == Some(true) {
+        if player.place_canceled(host, pos, face, fitted) == Some(true) {
             last_pause = Some((PlacePause::Vetoed, None));
             continue;
         }
@@ -957,7 +957,7 @@ fn commit_one(
             );
         }
         if let Some((id, amount)) = &stat {
-            tx_host.player_award_stat(player, StatType::Used, id, *amount);
+            player.award_stat(tx_host, StatType::Used, id, *amount);
         }
         Ok(())
     });
@@ -965,7 +965,7 @@ fn commit_one(
     match result {
         Ok(()) => {
             if let Some(living) = host.living(player.entity()) {
-                host.living_swing(living, Hand::Main, true);
+                living.swing(host, Hand::Main, true);
             }
             Ok(true)
         }

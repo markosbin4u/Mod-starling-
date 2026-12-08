@@ -192,7 +192,7 @@
 | `toggle_compact_hud` | غير مربوط | `/schem hud compact` |
 
 - سياق التعارض `KeyConflictContext::InGame`: الكتابة في الشات أو فتح شاشة لا يُطلق الاختصارات.
-- العميل يفحص `mod_key_mapping_consume_click` في `client_tick_pre` بفاصل ≥2 تك بين الإرسالات ويتريّث بهدوء عند قطع الاتصال أو غياب القناة الاختيارية. وعلى سيرفر فانيلا بلا المود يبقى `/schemkeys` محلياً وتبقى الأزرار وأوامر `/schem` كما هي.
+- العميل يفحص `ModKeyMappingRef::consume_click` في `client_tick_pre` بفاصل ≥2 تك بين الإرسالات ويتريّث بهدوء عند قطع الاتصال أو غياب القناة الاختيارية. وعلى سيرفر فانيلا بلا المود يبقى `/schemkeys` محلياً وتبقى الأزرار وأوامر `/schem` كما هي.
 - كل ضغطة ترسل **`ControlAction` مغلقاً واحداً** عبر قناة `.optional()` المنوّعة `schem_planner:control` v1 — لا نصوص أوامر حرة ولا حزم تعديل عالم. والخادم يفرض `control_allowed` (≥2 تك خادم بين إجراءين لكل لاعب، وأول ضغطة عند التك 0 مقبولة) ويمرّرها إلى `commands::run_control` بنفس حارس `Prefs` وتحديث الواجهة والحفظ المؤجل وترتيب إسقاط القفل قبل `holo.sync_player` / `wake_auto` / `auto_place::run` كما في الأزرار والأوامر.
 
 ## 8. الإعدادات المباشرة (Options > Mods > Schematic Build Planner)
