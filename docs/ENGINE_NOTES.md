@@ -1,12 +1,12 @@
 # Starling / Sunrise Engine Notes
 
-Practical notes verified against `starling-client/starling` tag **`preview-2026.12.05`** (`7a34d592d5da792abe8a003eaab564f2711a83fb`, Minecraft: Java Edition **`26.3`**). Re-check these against upstream when `starling.json` moves to a newer Preview tag.
+Practical notes verified against `starling-client/starling` tag **`v0.9.1`** (`8eb271b31629aa7941618596b70ca93fc576fcb5`, Minecraft: Java Edition **`26.3`**). Re-check these against upstream when `starling.json` moves to a newer Starling tag. The Previews of 28 Nov onward and v0.9.1 are all Sunrise, so a pin move between them changes the SDK the mods build against, not the package format.
 
 ## Version & package matrix
 
 | Channel | Engine | Package | PC tool | On-device build |
 | --- | --- | --- | --- | --- |
-| **Starling Preview 8+** | Sunrise (Horizon fork) — MC Java **26.3** | `.smod` (`sunrise-mod.toml`, derived `api = "0.2"`) | `cargo sunrise-mod` (Rust 1.95+) | Content: none · Native: **Compile v2** → `lib<id>.so` (Android ARM64) |
+| **Starling Preview 8+ and v0.9.1** | Sunrise (Horizon fork) — MC Java **26.3** | `.smod` (`sunrise-mod.toml`, derived `api = "0.2"`) | `cargo sunrise-mod` (Rust 1.95+) | Content: none · Native: **Compile v2** → `lib<id>.so` (Android ARM64) |
 | **Starling 0.9.0 (stable)** | Horizon + Horizon mod loader | `.hmod` / prebuilt `.smod` | Horizon toolchain | Different pipeline — **not** the target of this repository |
 
 ### Import flow (`sunrise-client/src/import.rs`, `AndroidManifest.xml`)
@@ -34,14 +34,14 @@ Sources: `sunrise-client-gameplay/src/game/starling/native_builds.rs` and `tools
 
 Packaging checks alone never type-check `mods/*/src/*.rs`. Before v0.2.1, an invalid root import (`mod_api::{TextClick, TextStyle}`) survived every Python gate and failed only inside on-device Compile v2 (`E0432`).
 
-`cargo sunrise-mod check` normally downloads `sdk-<full-sha>` from `sunrise_addresses::SDK_RELEASES` (`sunrise-org/sunrise`). Our pin `7a34d592d5da792abe8a003eaab564f2711a83fb` is the `starling-client/starling` Preview 8 commit and has **no** published `sdk-<sha>` release on either repository, so CI fetches the source tarball directly:
+`cargo sunrise-mod check` normally downloads `sdk-<full-sha>` from `sunrise_addresses::SDK_RELEASES` (`sunrise-org/sunrise`). Our pin `8eb271b31629aa7941618596b70ca93fc576fcb5` is the `starling-client/starling` v0.9.1 commit and has **no** published `sdk-<sha>` release on either repository, so CI fetches the source tarball directly:
 
 1. `plan` / `discover_native_mods` verifies every `[native]` mod against `starling.json` (`sunrise` + `game`), refuses `[native.mixin/module/bridge/loop]` mods on this host-only path, and requires `sunrise-mod-api` to keep the exact sentinel `path = ".sunrise/sdk/api/crates/sunrise-mod-api"` (inline, sub-table, renamed `package =`, or `target.*` form) plus in-package local path deps only.
 2. `run` downloads `target.upstream` at `target.commit` (or accepts `--starling-src`), extracting without traversal, hardlinks, devices or size bombs; in-tree doc symlinks such as `CLAUDE.md -> AGENTS.md` are materialized as ordinary file copies.
 3. `stage` copies only build inputs (`Cargo.toml`, optional `Cargo.lock` / `build.rs`, `src/`, local path-dep dirs; never `target/`, `.sunrise/`, `__pycache__/`, or symlinks) into a scratch directory and rewrites **only** the sentinel path in that staged `Cargo.toml` to `<starling>/crates/sunrise-mod-api`, re-verifying every dependency table with `tomllib`. `mods/<id>/` is never modified. In place, `sunrise-mod-api` inherits Starling's workspace dependencies/lints and runs `sunrise-mod-api-gen` via its `build.rs` (9 local crates + 23 pure-Rust registry crates; no NDK, ALSA/udev, or Minecraft assets).
 4. `run` executes `cargo check --all-targets`, `cargo test --all-targets`, then `cargo clippy --all-targets -- -D warnings -A clippy::question_mark` per mod against one shared `CARGO_TARGET_DIR`, rewrites staged `--> src/...` locations back to `mods/<id>/src/...`, and publishes up to 12 unique full-frame file-linked diagnostics per mod (deduplicating `lib` / `lib test` repeats by error code + primary location, with an overflow notice listing every remaining `path:line:col: message`) through `tools/ci_annotate.py` plus the job summary. Only the purely stylistic `clippy::question_mark` lint (widened in Clippy 1.100 to `let … else { return None; }`) is allowed so frozen, phone-verified mods such as `infinite_trades` v0.1.0 stay byte-identical across stable-Clippy updates; correctness, suspicious, complexity and perf lints remain denied.
 
-Pinned `7a34d592` surface details worth keeping in mind:
+Pinned `8eb271b` surface details worth keeping in mind:
 
 - `mod_api` root re-exports `Text`, `TextHover`, `TextFormError`, `InlineImageReplacement`; `TextClick` and `TextStyle` live under **`mod_api::text::`**. `TextStyle` is `#[non_exhaustive]`: cross-crate `TextStyle { …, ..TextStyle::default() }` literals fail `E0639` — mutate public fields on an owned `Text` (`text.style.color = …`, `text.style.click = …`) as Starling's own native tests do.
 - Calling `block_states()` on `&dyn Host` requires the extension trait **`mod_api::HostBlockStates`** in scope (`LevelHost` provides it directly). Domain handles (`BlockKey`, `ItemKey`, `PlayerRef`, `LevelRef`, `BlockChangedEvent`, lifecycle events, …) are root-exported via `exports/domains.rs` (`types::*` globs) and generated hooks.

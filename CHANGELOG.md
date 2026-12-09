@@ -4,6 +4,11 @@ Notable releases and workshop changes are recorded here, loosely following [Keep
 
 ## [Unreleased]
 
+### Changed
+- **Every package now targets Starling v0.9.1** (`8eb271b31629aa7941618596b70ca93fc576fcb5`, MC `26.3`), the first stable Starling built on Sunrise. `starling.json` and all three `[native]` pins moved together, so Compile builds each mod against the API of the Starling it runs on. The Preview and 0.9.1 are both Sunrise: same `.smod` package, same `cargo sunrise-mod` tool, same registry — the pin is what makes a build reproducible, not a format difference.
+- **No source change was needed.** All 71 `mod_api` names, hook events and host methods these mods use still exist in the v0.9.1 SDK, and of the 76 sync-3 records that may need a change, the ones that name something we use are additive (`LevelRef::check_light`, `is_unobstructed`, client `camera()` returning `None` outside a level, `level.dimension()`). The 79 `schem_planner` unit tests and the tooling suite still pass; the host `cargo check` / `test` / `clippy` gate runs on the new pin in CI.
+- **Wording:** player-facing text, guides and tool templates say **Starling** instead of **Starling Preview**, and `Compile v2` reads `Compile` (0.9.1's name for it). The stale "not for stable 0.9.0 / Horizon `.hmod`" notes in `starling.json`, `README.md` and `MODS.md` are replaced with the accurate relationship.
+
 ## [schem_planner 0.3.6] - 2026-12-08
 
 ### Changed

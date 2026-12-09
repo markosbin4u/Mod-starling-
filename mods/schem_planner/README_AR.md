@@ -1,6 +1,6 @@
 # Litematica — دليل الاستخدام بالعربية
 
-`schem_planner` · الإصدار `0.3.6` · لـ **Starling Preview 8** (ماينكرافت جافا `26.3` على أندرويد ARM64) · **[English guide](README.md)**
+`schem_planner` · الإصدار `0.3.6` · لـ **Starling v0.9.1** (ماينكرافت جافا `26.3` على أندرويد ARM64) · **[English guide](README.md)**
 
 > **بورت غير رسمي لـ Starling Preview مستوحى من Litematica — غير تابع لـ masa.** كان يظهر سابقاً بعنوان *مخطط البناء (Schematic Build Planner)*. منذ الإصدار `0.3.5` اسمه الظاهر **Litematica** فقط (مع أيقونة **LM** ومرآة **`/litematica …`** الكاملة التي أضيفت في `0.3.4`، ويبقى `/schem …` يعمل أيضاً). يبقى المعرف الداخلي **`schem_planner`** (`schem_planner.smod` و`libschem_planner.so` وقنوات `schem_planner:*`) حتى **يتحدّث فوق `0.3.1`–`0.3.5` مباشرةً** بلا مود مكرر وبلا ضياع موضع المخطط المحفوظ، وتُبقي `0.3.6` قنوات `schem_planner:holo` v3 و`schem_planner:control` v2 (14 إجراءً) و`schem_planner:easy` v1 وملفات `schem_planner.state*` كما هي.
 

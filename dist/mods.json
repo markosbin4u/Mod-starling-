@@ -1,12 +1,12 @@
 {
   "target": {
-    "channel": "Starling Preview",
-    "release_name": "Starling Preview 8",
-    "release_tag": "preview-2026.12.05",
+    "channel": "Starling Stable",
+    "release_name": "Starling v0.9.1",
+    "release_tag": "v0.9.1",
     "game": "26.3",
-    "commit": "7a34d592d5da792abe8a003eaab564f2711a83fb",
+    "commit": "8eb271b31629aa7941618596b70ca93fc576fcb5",
     "abi": "arm64-v8a",
-    "package_format": ".smod (Sunrise API 0.2)",
+    "package_format": ".smod (Sunrise API)",
     "upstream": "https://github.com/starling-client/starling"
   },
   "count": 3,
@@ -41,8 +41,8 @@
       "source": "mods/atlas_map",
       "readme": "mods/atlas_map/README.md",
       "package": "dist/atlas_map.smod",
-      "size": 51493,
-      "sha256": "bf572542701b142628c95a1a33962ccfa79ef4be5b0afdd3027de066e398ddf0",
+      "size": 51507,
+      "sha256": "03c7cae1e5524419596fbb50bde885f89451edb3d610590a5b2625caaedcb1f0",
       "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/atlas_map.smod"
     },
     {
@@ -69,12 +69,12 @@
         "server-logic"
       ],
       "status": "tested",
-      "tested_on": "Starling Preview 8 — Android ARM64 (compiled via Compile v2, verified in-game)",
+      "tested_on": "Starling v0.9.1 — Android ARM64 (compiled via Compile, verified in-game)",
       "source": "mods/infinite_trades",
       "readme": "mods/infinite_trades/README.md",
       "package": "dist/infinite_trades.smod",
-      "size": 8087,
-      "sha256": "de96fd80c83b399bfa911b7b620aad78b383bc7469a40e355066fbd661cf76b0",
+      "size": 8040,
+      "sha256": "6dc9e6872c8a1979f723f3a14f697ef12921e6425bb1dbabc7fe8db9a2d70bc6",
       "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/infinite_trades.smod"
     },
     {
@@ -87,7 +87,7 @@
       "authors": [
         "markosbin4u"
       ],
-      "summary_en": "Litematica — an unofficial Starling Preview port inspired by the Litematica schematic mod (not affiliated with masa): touch-first EN/AR true-colour holograms with Balanced five-color verification, a single-layer floor ring, feet/ground alignment, a tidy /litematica (/schem) touch panel, a short phone HUD (Y progress, Need + shulkers, plain have/total items, <= 15 lines), rebindable Controls (/schemkeys), Easy Place ON by default (aim at a ghost & tap/hold Place; /litematica easy off opts out per session), and an opt-in (default OFF) Survival-fair auto-placer with fair wrong-block replacement (default ON), quiet once-per-stall pause notices and real plain items, even with an empty hand.",
+      "summary_en": "Litematica — an unofficial Starling port inspired by the Litematica schematic mod (not affiliated with masa): touch-first EN/AR true-colour holograms with Balanced five-color verification, a single-layer floor ring, feet/ground alignment, a tidy /litematica (/schem) touch panel, a short phone HUD (Y progress, Need + shulkers, plain have/total items, <= 15 lines), rebindable Controls (/schemkeys), Easy Place ON by default (aim at a ghost & tap/hold Place; /litematica easy off opts out per session), and an opt-in (default OFF) Survival-fair auto-placer with fair wrong-block replacement (default ON), quiet once-per-stall pause notices and real plain items, even with an empty hand.",
       "features": [
         "Readable holograms: true-colour block-state ghost models (60% default opacity) with Models / Balanced (default) / Full tint; Balanced omits the cyan missing-shell wash while keeping wrong-block, wrong-state and extra shells, and equal-status shared shell faces are culled.",
         "Single-layer floor guide by default: Off / Layer ring / Full box (one 4-edge ring at block floor Y + RGB origin axes instead of a Y+1 plane; /schem holo box remains as a compatibility alias).",
@@ -111,8 +111,8 @@
       "source": "mods/schem_planner",
       "readme": "mods/schem_planner/README.md",
       "package": "dist/schem_planner.smod",
-      "size": 296416,
-      "sha256": "338e83ccfb7e0339cf50b377de989d7d002d8d18cd5ccd1c129082c0b9212a5b",
+      "size": 296400,
+      "sha256": "932aa0792b373258e98c649d2dc0e143ed98dc95fee5bf468a4fd34882e88ed4",
       "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod"
     }
   ]

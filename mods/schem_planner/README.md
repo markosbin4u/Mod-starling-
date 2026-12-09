@@ -8,7 +8,7 @@ Touch-first, English/Arabic build planner and **Litematica-style world hologram*
 
 | Field | Value |
 | --- | --- |
-| **Target** | Starling Preview 8 (`preview-2026.12.05`) · Minecraft Java `26.3` · Sunrise `7a34d592` |
+| **Target** | Starling v0.9.1 (`8eb271b`) · Minecraft Java `26.3` |
 | **Status** | `experimental` (v0.2.1 planner + v0.3.2 import/hologram/HUD exercised on Android ARM64; v0.3.3 Easy Place + v0.3.5 exact Litematica name & `/litematica` alias + v0.3.6 UX/HUD & default-ON Easy packaged + host-SDK CI-gated, Easy Place pending on-device verification) |
 | **Package** | [`dist/schem_planner.smod`](../../dist/schem_planner.smod) |
 | **Runtime dependencies** | `sunrise-mod-api` + vendored `schem-core` (safe Rust, **zero crates.io packages**) |

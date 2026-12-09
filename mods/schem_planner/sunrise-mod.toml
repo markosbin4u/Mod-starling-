@@ -1,15 +1,15 @@
 id = "schem_planner"
 name = "Litematica"
 version = "0.3.6"
-description = "Unofficial Litematica-style port for Starling Preview (not affiliated with masa). Touch-first EN/AR holograms with flicker-free true-colour models, Models / Balanced / Full verifier tint, a single-layer floor ring, feet & ground alignment, a tidy /litematica (/schem) touch panel and short phone HUD (Y progress, one Need + shulker row, plain have/total items, <= 15 lines), rebindable vanilla Controls (/schemkeys), Easy Place ON by default (/litematica easy off opts out per session; /litematica easy hold toggles hold-to-build): aim at a missing ghost and tap/hold Place to put the exact needed block + facing from real plain carried items, never placing a wrong held block first or breaking wrong blocks, plus an opt-in (default OFF per player) Survival-fair auto-placer with wrong-block replacement (Settings default ON, /litematica auto replace), once-per-stall quiet pause notices with action buttons, vanilla dig speed, tool/harvest & drop checks, reach and vetoes, block entities never broken, no created items, and one rollback-safe transaction per placement."
+description = "Unofficial Litematica-style port for Starling on Sunrise (not affiliated with masa). Touch-first EN/AR holograms with flicker-free true-colour models, Models / Balanced / Full verifier tint, a single-layer floor ring, feet & ground alignment, a tidy /litematica (/schem) touch panel and short phone HUD (Y progress, one Need + shulker row, plain have/total items, <= 15 lines), rebindable vanilla Controls (/schemkeys), Easy Place ON by default (/litematica easy off opts out per session; /litematica easy hold toggles hold-to-build): aim at a missing ghost and tap/hold Place to put the exact needed block + facing from real plain carried items, never placing a wrong held block first or breaking wrong blocks, plus an opt-in (default OFF per player) Survival-fair auto-placer with wrong-block replacement (Settings default ON, /litematica auto replace), once-per-stall quiet pause notices with action buttons, vanilla dig speed, tool/harvest & drop checks, reach and vetoes, block entities never broken, no created items, and one rollback-safe transaction per placement."
 authors = ["markosbin4u"]
 license = "MIT"
 homepage = "https://github.com/markosbin4u/Mod-starling-"
 issues = "https://github.com/markosbin4u/Mod-starling-/issues"
 side = "both"
 
-# Pinned to Starling Preview 8 (preview-2026.12.05).
-# Starling's Compile v2 builds this against the exact Preview APK on the phone.
+# Pinned to Starling v0.9.1 (8eb271b).
+# Starling's Compile builds this against the exact Starling APK on the phone.
 [native]
 game = "26.3"
-sunrise = "7a34d592d5da792abe8a003eaab564f2711a83fb"
+sunrise = "8eb271b31629aa7941618596b70ca93fc576fcb5"

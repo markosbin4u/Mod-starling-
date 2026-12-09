@@ -1,21 +1,23 @@
 {
   "repository": "markosbin4u/Mod-starling-",
   "default_branch": "main",
-  "work_branch": "arena/7fbc5fa3-mod-starling",
+  "work_branch": "arena/ad200f6c-mod-starling",
   "download_branch": "main",
-  "default_authors": ["markosbin4u"],
+  "default_authors": [
+    "markosbin4u"
+  ],
   "license": "MIT",
   "target": {
-    "channel": "Starling Preview",
-    "release_name": "Starling Preview 8",
-    "release_tag": "preview-2026.12.05",
+    "channel": "Starling Stable",
+    "release_name": "Starling v0.9.1",
+    "release_tag": "v0.9.1",
     "game": "26.3",
-    "commit": "7a34d592d5da792abe8a003eaab564f2711a83fb",
+    "commit": "8eb271b31629aa7941618596b70ca93fc576fcb5",
     "abi": "arm64-v8a",
-    "package_format": ".smod (Sunrise API 0.2)",
+    "package_format": ".smod (Sunrise API)",
     "upstream": "https://github.com/starling-client/starling"
   },
   "notes": {
-    "stable_warning": "Stable Starling 0.9.0 uses Horizon .hmod packages; mods here target the Sunrise-based Starling Preview."
+    "stable_warning": "Starling v0.9.1 and the Previews are both built on Sunrise: the same .smod package, the same cargo sunrise-mod tool and the same registry. A native mod is rebuilt against the SDK of the Starling it runs on, so this pin is the one these packages are built and tested against. Starling 0.9.0 and earlier ran Horizon and took .hmod packages, which these are not."
   }
 }
