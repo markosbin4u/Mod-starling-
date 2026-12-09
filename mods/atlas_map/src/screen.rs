@@ -15,6 +15,20 @@ use crate::{lock, Core, Draft};
 
 /// Tallest the list gets before it scrolls, in rows.
 pub const MAX_ROWS: usize = 6;
+/// The shared Sunrise dark card, the same tones the disc and the settings pages use.
+const CARD: u32 = 0xF20F1118;
+/// Sunrise orange: the accent edge, the selected row, the focus ring.
+const ACCENT: u32 = 0xFFF9801D;
+const ACCENT_DIM: u32 = 0x3DF9801D;
+/// The list's own well, a shade below the card.
+const WELL: u32 = 0xC80A0C12;
+/// Row hover, and the selected row.
+const HOVER: u32 = 0x18FFFFFF;
+/// Text: a waypoint's name, a saved level's label, the title, the muted line.
+const TEXT: u32 = 0xFFE8EAEE;
+const TEXT_LEVEL: u32 = 0xFF8FD6A9;
+const TITLE: u32 = 0xFFF9801D;
+const MUTED: u32 = 0xFF9AA2AE;
 /// Height of one row, in GUI pixels.
 const ROW_H: f32 = 13.0;
 
@@ -194,7 +208,7 @@ impl ScreenWidget for List {
         let visible = visible_rows(self.rect);
         let scroll = scroll.min(list.len().saturating_sub(visible.min(list.len())));
         let [x, y, w, h] = self.rect;
-        draw.fill([x, y, w, h], 0xB0_10_10_14);
+        draw.fill([x, y, w, h], WELL);
         let hovering = if hovered { self.slot_at(mouse) } else { None };
         for slot in 0..visible {
             let index = scroll + slot;
@@ -203,15 +217,13 @@ impl ScreenWidget for List {
             };
             let top = y + slot as f32 * ROW_H;
             if selected.as_ref() == Some(&row.key()) {
-                draw.fill([x, top, w, ROW_H], 0x50_FF_D9_66);
+                // Selected: an accent bar down the left and a wash across the row.
+                draw.fill([x, top, w, ROW_H], ACCENT_DIM);
+                draw.fill([x, top, 2.0, ROW_H], ACCENT);
             } else if hovering == Some(slot) {
-                draw.fill([x, top, w, ROW_H], 0x28_FF_FF_FF);
+                draw.fill([x, top, w, ROW_H], HOVER);
             }
-            let colour = if row.level.is_some() {
-                0xFF_8F_D6_A9
-            } else {
-                0xFF_EE_EE_EE
-            };
+            let colour = if row.level.is_some() { TEXT_LEVEL } else { TEXT };
             let line = trim(&row.line, w);
             draw.text(&line, [x + 2.0, top + 2.0], colour, false);
         }
@@ -471,15 +483,19 @@ pub fn render(
     let preset = lock(core).preset;
     let empty = rows(&lock(core)).is_empty();
 
-    event.draw.fill(layout.panel, 0xE8_10_14_18);
     event.draw.fill(
         [
             layout.panel[0] + 1.0,
-            layout.panel[1] + 1.0,
-            layout.panel[2] - 2.0,
-            1.0,
+            layout.panel[1] + 2.0,
+            layout.panel[2],
+            layout.panel[3],
         ],
-        0xFF_4A_94_6A,
+        0x55000000,
+    );
+    event.draw.fill(layout.panel, CARD);
+    event.draw.fill(
+        [layout.panel[0], layout.panel[1], layout.panel[2], 2.0],
+        ACCENT,
     );
     let pinned = match preset {
         Some(y) => text::tr1("gui.pinned", "Slice pinned at Y %s", text::s(y)),
@@ -511,13 +527,13 @@ pub fn render(
     // One group: a refusal anywhere drops the whole panel decoration rather than half of it.
     let _ = event.draw.draw_gui(&mut |canvas| {
         let title = text::tr0("gui.title", "Atlas Map — Waypoints");
-        canvas.text(&title, layout.title, 0xFF_8F_D6_A9, true)?;
-        canvas.text(&pinned, pinned_at, 0xFF_A0_A8_B0, false)?;
+        canvas.text(&title, layout.title, TITLE, true)?;
+        canvas.text(&pinned, pinned_at, MUTED, false)?;
         if empty {
             let notice = text::tr0("gui.empty", "No points yet: name one and tap Add here.");
-            canvas.text(&notice, hint_at, 0xFF_C8_C8_C8, false)?;
+            canvas.text(&notice, hint_at, MUTED, false)?;
         }
-        canvas.text(&message, layout.status, 0xFF_FF_D9_66, false)
+        canvas.text(&message, layout.status, ACCENT, false)
     });
 }
 
@@ -538,7 +554,7 @@ mod tests {
                 y: 2,
                 z: 3,
                 name: "Base".into(),
-                argb: 0xFF_FF_FF_FF,
+                argb: 0xFFFFFFFF,
             }
         ));
         core
@@ -565,7 +581,7 @@ mod tests {
                 y: 9,
                 z: 9,
                 name: "Aaa".into(),
-                argb: 0xFF_FF_FF_FF,
+                argb: 0xFFFFFFFF,
             }
         ));
         let moved = rows(&core).iter().position(|row| row.key() == key);

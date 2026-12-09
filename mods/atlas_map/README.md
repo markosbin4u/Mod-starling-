@@ -1,12 +1,13 @@
 # Atlas Map
 
-`atlas_map` · `native` · v`0.1.0` · `side = "both"`
+`atlas_map` · `native` · v`0.1.0` · `side = "client"`
 
 > **Unofficial companion mod for Starling Preview — not affiliated with JourneyMap, Xaero's, or any other map mod.**
 
-Phone-first minimap for Starling Preview. A spinning circular map on the HUD, cave slices
-and saved Y levels, waypoints you drop from a touch screen, and an optional radar that only
-shows what is inside the map's own radius.
+A phone-first minimap for Starling Preview. A round map in the corner that turns with your
+view, drawn from each block's **own top texture** so the world looks like the world, with hill
+shading, five zoom steps, cave slices and saved Y levels, waypoints on the disc and in the
+world, and an optional radar that only shows what is inside the disc.
 
 | Field | Value |
 | --- | --- |
@@ -17,19 +18,34 @@ shows what is inside the map's own radius.
 
 ## What it does
 
-- **Spinning circular HUD map:** a round map in the corner that turns with your view, drawn from
-  blocks the client already has — no new world reads, no chunk loading, no files.
+- **Real block colours.** Each block's colour is the average of its own top texture, read from
+  the resource packs you are using (`RenderAssets::atlas_sprite_pixels`). Stone reads as stone,
+  a pack's look carries onto the map, and nothing is invented for a block the packs cannot draw.
+- **Hill shading.** Light falls from the north-west, water darkens with its depth, and high
+  ground lifts a touch, so hills and valleys read as land instead of a flat carpet.
+- **Five zoom steps** on `=` and `-`, one block a pixel in the middle. Zooming in draws more
+  texels per block instead of blurring, and the window follows the zoom.
+- **Keeps up with you.** Every column read is kept for the current slice, so walking into ground
+  already seen costs no world reads at all; new ground is read a few hundred columns a tick,
+  nearest the player first.
+- **Touch buttons that work.** Three buttons under the disc — HUD on/off, zoom out, zoom in —
+  hit-tested in `mouse_button_post` against `host.cursor()`, because a HUD drawn over the world
+  receives no clicks of its own. The row is a real 16-pixel touch target.
 - **Cave view:** the map reads a horizontal slice at your feet, or at a saved Y level, so you can
-  see the shape of a cave instead of the surface above it. One button cycles the slice; the
-  level list is saved per world.
-- **Waypoints:** open the touch screen, type a name, and the waypoint is stored at your feet
-  with its colour. It draws on the map and on a beam you can see in the world, with the
-  distance in the HUD.
-- **Radar inside the map radius only:** players and mobs that are inside the map's own radius
-  show as dots. Nothing outside that radius, and no ores through stone.
+  see the shape of a cave instead of the surface above it.
+- **Waypoints:** open the waypoint page, type a name, and the waypoint is stored at your feet
+  with its colour: a marker on the disc, a beam in the world, and the distance beside the disc.
+- **Radar inside the disc only:** players and mobs inside the drawn circle, never past 96
+  blocks. No ores, no chests, nothing through stone.
 - **Bilingual:** every label and setting ships in English and Arabic.
-- **Fair play:** the mod draws only. It never places, breaks, gives, teleports, or sends
+- **Fair play:** the mod reads only. It never places, breaks, gives, teleports, or sends
   world-changing packets.
+
+## Credits
+
+The block-colour, hill-shading and cover logic follows [Frontier](https://github.com/Zekrenlight/frontier)
+by **Zekrenlight** (MIT). This implementation reads the engine's stitched block atlas instead of
+decoding the packs' PNG files, and adds the zoom, the tile store and the touch button row.
 
 ## Commands and keys
 
