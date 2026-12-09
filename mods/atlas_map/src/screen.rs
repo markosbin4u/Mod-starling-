@@ -213,7 +213,7 @@ impl ScreenWidget for List {
                 0xFF_EE_EE_EE
             };
             let line = trim(&row.line, w);
-            let _ = draw.text(&line, [x + 2.0, top + 2.0], colour, false);
+            draw.text(&line, [x + 2.0, top + 2.0], colour, false);
         }
     }
 
@@ -526,8 +526,10 @@ mod tests {
     use super::*;
 
     fn sample() -> Core {
-        let mut core = Core::default();
-        core.dimension = "d".into();
+        let mut core = Core {
+            dimension: "d".into(),
+            ..Core::default()
+        };
         assert!(core.book.save_level("d", "Cave", -20));
         assert!(core.book.insert(
             "d",

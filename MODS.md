@@ -29,9 +29,9 @@ Phone-first minimap for Starling Preview: spinning circular map, cave slices and
 | --- | --- |
 | **Status** | 🧪 Experimental |
 | **Tags** | `gameplay`, `utility`, `hud` |
-| **Package** | [`dist/atlas_map.smod`](dist/atlas_map.smod) (38,411 bytes) |
+| **Package** | [`dist/atlas_map.smod`](dist/atlas_map.smod) (38,527 bytes) |
 | **Direct download** | [⬇️ `atlas_map.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/atlas_map.smod) |
-| **SHA-256** | `46c239ee866b3f68cbdd1051e3226013d9bb45d625f455b6b856e453787d4134` |
+| **SHA-256** | `20c8d2a5577639dfb29eb9b1493c9645145f51e8183d2b155df4abd61a67490a` |
 | **Guide & source** | [`mods/atlas_map/README.md`](mods/atlas_map/README.md) · [`mods/atlas_map/`](mods/atlas_map/) |
 
 ---

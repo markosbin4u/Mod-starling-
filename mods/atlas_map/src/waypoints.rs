@@ -50,7 +50,7 @@ impl Book {
     /// Whether one dimension holds no points at all.
     #[cfg(test)]
     pub fn is_empty(&self, dimension: &str) -> bool {
-        self.dims.get(dimension).map_or(true, BTreeMap::is_empty)
+        self.dims.get(dimension).is_none_or(BTreeMap::is_empty)
     }
 
     /// The level cycling list: the base slice first (`None`), then each saved Y.

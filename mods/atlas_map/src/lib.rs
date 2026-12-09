@@ -171,7 +171,14 @@ impl Mod {
     }
 
     /// Add (or replace) a waypoint at the player's feet.
-    fn add_here(host: &mut dyn ClientHost, core: &mut Core, name: &str) -> Result<String, Text> {
+    // A localized `Text` is ~400 bytes by construction, and the message goes straight to the
+    // action bar and chat, so boxing it would only unwrap again at every call site.
+    #[allow(clippy::result_large_err)]
+    fn add_here(
+        host: &mut dyn ClientHost,
+        core: &mut Core,
+        name: &str,
+    ) -> Result<String, Text> {
         let Some(player) = host.local_player() else {
             return Err(tr0("msg.no_world", "Join a world first."));
         };
@@ -200,7 +207,12 @@ impl Mod {
     }
 
     /// Save the player's current Y level under `label`.
-    fn save_level(host: &mut dyn ClientHost, core: &mut Core, label: &str) -> Result<i32, Text> {
+    #[allow(clippy::result_large_err)]
+    fn save_level(
+        host: &mut dyn ClientHost,
+        core: &mut Core,
+        label: &str,
+    ) -> Result<i32, Text> {
         let Some(player) = host.local_player() else {
             return Err(tr0("msg.no_world", "Join a world first."));
         };
@@ -217,6 +229,7 @@ impl Mod {
     }
 
     /// Delete the selected row (a waypoint, or a saved Y level).
+    #[allow(clippy::result_large_err)]
     fn delete_selected(
         host: &mut dyn ClientHost,
         core: &mut Core,
@@ -254,10 +267,7 @@ impl Mod {
                     .iter()
                     .position(|(_, y)| *y == current)
                     .map(|i| i + 1);
-                match next.and_then(|i| levels.get(i)) {
-                    Some((_, y)) => Some(*y),
-                    None => None,
-                }
+                next.and_then(|i| levels.get(i)).map(|(_, y)| *y)
             }
         };
         core.preset
