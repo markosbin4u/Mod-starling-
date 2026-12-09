@@ -22,12 +22,13 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use mod_api::prelude::*;
 use mod_api::{
     self, ClientBlockChangedEvent, ClientHost, ClientLevelLoadEvent, ClientLevelUnloadEvent,
-    ClientSetupContext, ClientSetupEvent, ClientTickPreEvent, Command, Hooks, KeyConflictContext,
-    KeyRegistration, ModKeyMappingRef, Registrar, RegistrationContext, RegisterClientCommandsEvent,
-    RenderGuiPostEvent, ScreenInitPostEvent, ScreenRenderPostEvent, SettingKey, SettingSpec,
-    SubmitCustomGeometryEvent, Text, WorldDepth, WorldLine,
+    ClientSetupContext, ClientSetupEvent, ClientTickPreEvent, Command, Host, Hooks,
+    KeyConflictContext, KeyRegistration, ModKeyMappingRef, Registrar, RegistrationContext,
+    RegisterClientCommandsEvent, RenderGuiPostEvent, ScreenInitPostEvent, ScreenRenderPostEvent,
+    SettingKey, SettingSpec, SubmitCustomGeometryEvent, Text, WorldDepth, WorldLine,
 };
 
+use crate::text::{tr0, tr1, tr2};
 use map_core::{MapPrefs, CELLS_PER_TICK};
 use sampler::{Painter, ScanKey};
 
@@ -125,7 +126,7 @@ impl Default for Core {
 
 /// Draft and selection state of the waypoint screen.
 #[derive(Default)]
-struct Draft {
+pub(crate) struct Draft {
     name: String,
     /// The selected row, by its stable key, so inserting a point never moves the selection.
     selected: Option<screen::Key>,
@@ -140,7 +141,7 @@ struct Mod {
     draft: Arc<Mutex<Draft>>,
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
