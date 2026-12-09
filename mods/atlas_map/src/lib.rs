@@ -342,11 +342,6 @@ fn status_sheet(host: &mut dyn ClientHost, core: &Core) -> Option<i32> {
     Some(1)
 }
 
-/// A tappable chat button with a translated label, running a fixed command built here.
-fn button(label: &str, command: &str, color: &str) -> Text {
-    text::run_button(Text::literal(label), command.to_string(), color)
-}
-
 #[mod_api::sunrise_mod]
 impl Hooks for Mod {
     fn register(&self, registrar: &mut dyn Registrar, _: &RegistrationContext) {

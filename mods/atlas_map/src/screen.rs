@@ -98,41 +98,55 @@ struct Layout {
 }
 
 impl Layout {
+    /// Fit the panel to `rect`: shrink the list first, then the button rows, so the whole panel
+    /// always stays inside a phone-sized screen.
     fn new(rect: [f32; 4]) -> Self {
-        let width = (rect[2] - 16.0).min(330.0).max(160.0);
+        let width = (rect[2] - 16.0).clamp(160.0, 330.0);
         let left = rect[0] + (rect[2] - width) / 2.0;
         let top = rect[1] + 14.0;
-        let list_top = top + 14.0;
-        // Leave room for the field, four button rows and the status line below the list.
-        let spare = (rect[3] - 150.0).max(ROW_H * 2.0);
-        let rows = ((spare / ROW_H).floor() as usize).clamp(2, MAX_ROWS);
-        let list_height = rows as f32 * ROW_H;
-        let field_top = list_top + list_height + 6.0;
-        let buttons_top = field_top + 24.0;
-        let bw = (width - 8.0) / 2.0;
+        let title_h = 14.0;
+        let field_h = 20.0;
+        let field_gap = 6.0;
+        let row_gap = 4.0;
+        // Four rows of two buttons, then the status line and the panel's own padding.
+        let button_rows = 4.0;
         let bh = 20.0;
+        // Everything above and below the list, including the panel's own padding: 10 px above
+        // the title, the status line, and 14 px below it.
+        let fixed = 10.0
+            + title_h
+            + field_h
+            + field_gap
+            + row_gap
+            + button_rows * (bh + row_gap)
+            + 2.0
+            + 14.0;
+        let spare = (rect[3] - fixed).max(0.0);
+        let rows = ((spare / ROW_H).floor() as usize).clamp(2, MAX_ROWS);
+        let list_top = top + title_h;
+        let list_height = rows as f32 * ROW_H;
+        let field_top = list_top + list_height + field_gap;
+        let buttons_top = field_top + field_h + row_gap;
+        let bw = (width - 8.0) / 2.0;
         let mut buttons = [[0.0; 4]; 8];
         for (index, slot) in buttons.iter_mut().enumerate() {
             let column = (index % 2) as f32;
             let row = (index / 2) as f32;
             *slot = [
                 left + column * (bw + 8.0),
-                buttons_top + row * (bh + 4.0),
+                buttons_top + row * (bh + row_gap),
                 bw,
                 bh,
             ];
         }
-        let status_top = buttons_top + 4.0 * (bh + 4.0) + 2.0;
+        let status_top = buttons_top + button_rows * (bh + row_gap) + 2.0;
+        // A screen shorter than the fixed furniture still gets a panel that ends inside it.
+        let panel_height = (status_top - top + 24.0).min((rect[1] + rect[3]) - (top - 10.0));
         Self {
-            panel: [
-                left - 8.0,
-                top - 10.0,
-                width + 16.0,
-                status_top - top + 24.0,
-            ],
+            panel: [left - 8.0, top - 10.0, width + 16.0, panel_height],
             title: [left, top],
             list: [left, list_top, width, list_height],
-            field: [left, field_top, width, 20.0],
+            field: [left, field_top, width, field_h],
             buttons,
             status: [left, status_top],
         }
@@ -180,7 +194,7 @@ impl ScreenWidget for List {
         let visible = visible_rows(self.rect);
         let scroll = scroll.min(list.len().saturating_sub(visible.min(list.len())));
         let [x, y, w, h] = self.rect;
-        let _ = draw.fill([x, y, w, h], 0xB0_10_10_14);
+        draw.fill([x, y, w, h], 0xB0_10_10_14);
         let hovering = if hovered { self.slot_at(mouse) } else { None };
         for slot in 0..visible {
             let index = scroll + slot;
@@ -189,9 +203,9 @@ impl ScreenWidget for List {
             };
             let top = y + slot as f32 * ROW_H;
             if selected.as_ref() == Some(&row.key()) {
-                let _ = draw.fill([x, top, w, ROW_H], 0x50_FF_D9_66);
+                draw.fill([x, top, w, ROW_H], 0x50_FF_D9_66);
             } else if hovering == Some(slot) {
-                let _ = draw.fill([x, top, w, ROW_H], 0x28_FF_FF_FF);
+                draw.fill([x, top, w, ROW_H], 0x28_FF_FF_FF);
             }
             let colour = if row.level.is_some() {
                 0xFF_8F_D6_A9
@@ -457,8 +471,8 @@ pub fn render(
     let preset = lock(core).preset;
     let empty = rows(&lock(core)).is_empty();
 
-    let _ = event.draw.fill(layout.panel, 0xE8_10_14_18);
-    let _ = event.draw.fill(
+    event.draw.fill(layout.panel, 0xE8_10_14_18);
+    event.draw.fill(
         [
             layout.panel[0] + 1.0,
             layout.panel[1] + 1.0,

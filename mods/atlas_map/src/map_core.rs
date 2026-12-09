@@ -123,6 +123,7 @@ pub fn cell_px(side: u32) -> u32 {
 }
 
 /// Texture row a cell row starts at.
+#[cfg(test)]
 pub fn tex_row(row: usize, side: u32) -> usize {
     row * cell_px(side) as usize
 }
@@ -297,8 +298,10 @@ mod tests {
         p.cave_mode = true;
         assert_eq!(slice_for(p, 40, None), Slice::Flat(39));
         assert_eq!(slice_for(p, 40, Some(-12)), Slice::Flat(-12));
-        let mut surface = MapPrefs::default();
-        surface.cave_mode = false;
+        let surface = MapPrefs {
+            cave_mode: false,
+            ..MapPrefs::default()
+        };
         assert_eq!(slice_for(surface, 40, Some(-12)), Slice::Flat(-12));
     }
 }

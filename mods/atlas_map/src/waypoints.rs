@@ -35,21 +35,21 @@ pub const MAX_POINTS: usize = 128;
 pub const MAX_LEVELS: usize = 8;
 
 impl Book {
+    /// One point by name, when the book holds it.
+    #[cfg(test)]
     pub fn get(&self, dimension: &str, name: &str) -> Option<&Waypoint> {
         self.dims.get(dimension)?.get(name)
+    }
+
+    /// How many points one dimension holds.
+    #[cfg(test)]
+    pub fn len(&self, dimension: &str) -> usize {
+        self.dims.get(dimension).map_or(0, BTreeMap::len)
     }
 
     /// Points of one dimension, in name order.
     pub fn list(&self, dimension: &str) -> impl Iterator<Item = &Waypoint> {
         self.dims.get(dimension).into_iter().flat_map(|d| d.values())
-    }
-
-    pub fn len(&self, dimension: &str) -> usize {
-        self.dims.get(dimension).map_or(0, BTreeMap::len)
-    }
-
-    pub fn is_empty(&self, dimension: &str) -> bool {
-        self.len(dimension) == 0
     }
 
     /// Add or replace a point. Returns `false` (and changes nothing) for a name that does not
@@ -119,25 +119,6 @@ impl Book {
         removed
     }
 
-    /// The level cycling list: the base slice first (`None`), then each saved Y.
-    pub fn level_list(&self, dimension: &str) -> Vec<(String, Option<i32>)> {
-        let mut out = vec![("Surface".to_string(), None)];
-        for (label, y) in self.levels(dimension) {
-            out.push((label.clone(), Some(*y)));
-        }
-        out
-    }
-
-    /// The next entry of [`Self::level_list`] after `current`, wrapping around.
-    pub fn next_level(&self, dimension: &str, current: Option<i32>) -> Option<i32> {
-        let levels = self.levels(dimension);
-        let slot = levels
-            .iter()
-            .position(|(_, y)| Some(*y) == current)
-            .map(|index| index + 1)
-            .unwrap_or(0);
-        levels.get(slot).map(|(_, y)| *y)
-    }
 }
 
 /// Trim, collapse inner spaces and refuse empty or over-long names. The result is what the

@@ -88,14 +88,9 @@ impl Painter {
     /// Make sure the texture exists before the first draw, so the HUD never draws a missing id.
     pub fn ensure_texture(&mut self, host: &mut dyn ClientHost) {
         let id = texture_id();
-        if host
-            .create_dynamic_texture(&id, SIDE as u32, SIDE as u32, 1, &blank())
-            .is_ok()
-        {
-            return;
-        }
         // Already created earlier in this session is the common case; a lost device is the
         // other, and the next `update` recreates it.
+        let _ = host.create_dynamic_texture(&id, SIDE as u32, SIDE as u32, 1, &blank());
     }
 
     /// Read and paint the next `budget` columns of the running rebuild.
