@@ -47,6 +47,34 @@ impl Book {
         self.dims.get(dimension).map_or(0, BTreeMap::len)
     }
 
+    /// Whether one dimension holds no points at all.
+    #[cfg(test)]
+    pub fn is_empty(&self, dimension: &str) -> bool {
+        self.dims.get(dimension).map_or(true, BTreeMap::is_empty)
+    }
+
+    /// The level cycling list: the base slice first (`None`), then each saved Y.
+    #[cfg(test)]
+    pub fn level_list(&self, dimension: &str) -> Vec<(String, Option<i32>)> {
+        let mut out = vec![("Surface".to_string(), None)];
+        for (label, y) in self.levels(dimension) {
+            out.push((label.clone(), Some(*y)));
+        }
+        out
+    }
+
+    /// The next entry of [`Self::level_list`] after `current`, or `None` to wrap to the surface.
+    #[cfg(test)]
+    pub fn next_level(&self, dimension: &str, current: Option<i32>) -> Option<i32> {
+        let levels = self.levels(dimension);
+        let slot = levels
+            .iter()
+            .position(|(_, y)| Some(*y) == current)
+            .map(|index| index + 1)
+            .unwrap_or(0);
+        levels.get(slot).map(|(_, y)| *y)
+    }
+
     /// Points of one dimension, in name order.
     pub fn list(&self, dimension: &str) -> impl Iterator<Item = &Waypoint> {
         self.dims.get(dimension).into_iter().flat_map(|d| d.values())
