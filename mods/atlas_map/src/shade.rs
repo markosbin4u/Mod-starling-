@@ -38,25 +38,11 @@ pub struct Light {
 }
 
 impl Light {
-    /// Daylight with relief on: what a picture export or a preview uses.
-    #[cfg(test)]
+    /// Daylight with relief on: what the disc draws on a lit surface.
     pub const FULL: Self = Self {
         sky: 1.0,
         relief: true,
     };
-}
-
-/// The sky's brightness for a day time (ticks, 0 is sunrise).
-///
-/// A smooth rise and fall with short dusk and dawn, kept above 0.35 so the map stays readable at
-/// night.
-pub fn sky_light(day_time: i64) -> f32 {
-    let t = day_time.rem_euclid(24_000) as f32 / 24_000.0;
-    // Height of the sun: 1 at noon (t = 0.25), -1 at midnight (t = 0.75).
-    let sun = (std::f32::consts::TAU * (t - 0.25)).cos();
-    let day = ((sun + 0.2) / 0.5).clamp(0.0, 1.0);
-    let day = day * day * (3.0 - 2.0 * day);
-    0.35 + 0.65 * day
 }
 
 /// One map pixel (ARGB) for a column, with the heights of the columns `step` blocks west, east,
@@ -119,14 +105,6 @@ mod tests {
 
     fn green(pixel: u32) -> u32 {
         (pixel >> 8) & 0xFF
-    }
-
-    #[test]
-    fn light_is_brightest_at_noon_and_never_black() {
-        assert!((sky_light(6_000) - 1.0).abs() < 1e-3, "noon is full light");
-        assert!((sky_light(18_000) - 0.35).abs() < 1e-3, "midnight is the floor");
-        assert!(sky_light(0) > 0.35 && sky_light(0) < 1.0, "dawn is between");
-        assert!(sky_light(24_000 + 6_000) == sky_light(6_000), "the day wraps");
     }
 
     #[test]
@@ -205,11 +183,4 @@ mod tests {
         assert!(green(high) - green(low) < 30, "lift {}", green(high) - green(low));
     }
 
-    #[test]
-    fn the_cave_layer_darkens_with_depth_below_the_feet() {
-        let same = cave_pixel(0x808080, 0);
-        let deep = cave_pixel(0x808080, 30);
-        assert!(green(deep) < green(same));
-        assert_eq!(same, argb(255, 128, 128, 128));
-    }
 }

@@ -257,15 +257,11 @@ impl Painter {
         // One GUI pixel covers `key.side / MAP_PX` blocks at this zoom, so a height difference
         // over that many blocks is the real slope.
         let step = (key.side as f32 / map_core::MAP_PX).max(1.0);
-        // The sky is carried in tenths, so dusk repaints a handful of times, not every tick.
         let light = if key.hillshade {
-            Light {
-                sky: f32::from(key.sky) / 10.0,
-                relief: true,
-            }
+            Light::FULL
         } else {
             Light {
-                sky: f32::from(key.sky) / 10.0,
+                sky: 1.0,
                 relief: false,
             }
         };

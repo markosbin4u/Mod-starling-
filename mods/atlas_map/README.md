@@ -21,8 +21,8 @@ world, and an optional radar that only shows what is inside the disc.
 - **Real block colours.** Each block's colour is the average of its own top texture, read from
   the resource packs you are using (`RenderAssets::atlas_sprite_pixels`). Stone reads as stone,
   a pack's look carries onto the map, and nothing is invented for a block the packs cannot draw.
-- **Hill shading.** Light falls from the north-west, water darkens with its depth, high ground
-  lifts a touch, and night cools the colours instead of blacking them out.
+- **Hill shading.** Light falls from the north-west, water darkens with its depth, and high
+  ground lifts a touch, so hills and valleys read as land instead of a flat carpet.
 - **Five zoom steps** on `=` and `-`, one block a pixel in the middle. Zooming in draws more
   texels per block instead of blurring, and the window follows the zoom.
 - **Keeps up with you.** Every column read is kept for the current slice, so walking into ground

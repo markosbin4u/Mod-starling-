@@ -190,9 +190,6 @@ pub struct ScanKey {
     /// Whether slopes and water depth shade the picture. Part of the key so turning it off
     /// repaints at once instead of at the next move.
     pub hillshade: bool,
-    /// The sky's brightness, in tenths: `0..=10`. Part of the key in steps of a tenth, so the
-    /// map follows dusk and dawn without repainting every tick.
-    pub sky: u8,
 }
 
 /// Whether `shown` is out of date for `wanted`, reading at most `drift` blocks of movement as
@@ -202,7 +199,6 @@ pub fn is_stale(shown: ScanKey, wanted: ScanKey, drift: i32) -> bool {
         || shown.side != wanted.side
         || shown.slice != wanted.slice
         || shown.hillshade != wanted.hillshade
-        || shown.sky != wanted.sky
         || (shown.centre[0] - wanted.centre[0]).abs() > drift
         || (shown.centre[1] - wanted.centre[1]).abs() > drift
 }
@@ -266,7 +262,6 @@ mod tests {
             side: 92,
             slice: Slice::Surface,
             hillshade: true,
-            sky: 10,
         };
         let mut wanted = shown;
         wanted.centre = [drift, -drift];
@@ -283,7 +278,6 @@ mod tests {
             side: 92,
             slice: Slice::Surface,
             hillshade: true,
-            sky: 10,
         };
         let mut other = shown;
         other.epoch = 2;
