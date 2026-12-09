@@ -9,8 +9,39 @@
     "package_format": ".smod (Sunrise API 0.2)",
     "upstream": "https://github.com/starling-client/starling"
   },
-  "count": 2,
+  "count": 3,
   "mods": [
+    {
+      "id": "atlas_map",
+      "name": "Atlas Map",
+      "version": "0.1.0",
+      "kind": "native",
+      "side": "both",
+      "license": "MIT",
+      "authors": [
+        "markosbin4u"
+      ],
+      "summary_en": "Phone-first minimap for Starling Preview: spinning circular map, cave slices and saved Y levels, waypoints with distance beam, and an opt-in full radar for friends' servers.",
+      "features": [
+        "A round map that turns with you: surface shading or a flat cave slice, at your feet or pinned to a saved Y level, drawn from blocks the client already holds in about ten ticks.",
+        "Waypoints with a coloured in-world beam and their distance beside the map, added from a dedicated touch screen (name a spot, save a level, delete a row) or with /atlas wp.",
+        "An opt-in radar (off by default) for players and mobs inside the drawn circle only, never past 96 blocks and never through stone.",
+        "Live settings for size, corner, cave slice, beams and names, plus two rebindable Controls keys, localized in English (en_us) and Arabic (ar_sa)."
+      ],
+      "tags": [
+        "gameplay",
+        "utility",
+        "hud"
+      ],
+      "status": "experimental",
+      "tested_on": "",
+      "source": "mods/atlas_map",
+      "readme": "mods/atlas_map/README.md",
+      "package": "dist/atlas_map.smod",
+      "size": 38058,
+      "sha256": "12d26fbf68ea51426cf41b566e2d89356978b1718d2e1b6c844520d9c94529b6",
+      "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/atlas_map.smod"
+    },
     {
       "id": "infinite_trades",
       "name": "Infinite Villager Trades",

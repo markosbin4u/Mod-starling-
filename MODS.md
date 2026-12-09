@@ -6,8 +6,33 @@ Every package below targets **Starling Preview 8** (`preview-2026.12.05`) · Min
 
 | Mod | ID | Type | Version | Status | Package |
 | --- | --- | :---: | :---: | :---: | :---: |
+| [Atlas Map](mods/atlas_map/README.md) | `atlas_map` | ⚙️ `Native` | `0.1.0` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/atlas_map.smod) |
 | [Infinite Villager Trades](mods/infinite_trades/README.md) | `infinite_trades` | ⚙️ `Native` | `0.1.0` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/infinite_trades.smod) |
 | [Litematica](mods/schem_planner/README.md) | `schem_planner` | ⚙️ `Native` | `0.3.6` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
+
+---
+
+## <img src="mods/atlas_map/icon.png" width="48" height="48" alt="Atlas Map icon"> Atlas Map
+
+`atlas_map` · v`0.1.0` · ⚙️ `Native` · `side = "both"` · MIT
+
+Phone-first minimap for Starling Preview: spinning circular map, cave slices and saved Y levels, waypoints with distance beam, and an opt-in full radar for friends' servers.
+
+**Highlights**
+
+- A round map that turns with you: surface shading or a flat cave slice, at your feet or pinned to a saved Y level, drawn from blocks the client already holds in about ten ticks.
+- Waypoints with a coloured in-world beam and their distance beside the map, added from a dedicated touch screen (name a spot, save a level, delete a row) or with /atlas wp.
+- An opt-in radar (off by default) for players and mobs inside the drawn circle only, never past 96 blocks and never through stone.
+- Live settings for size, corner, cave slice, beams and names, plus two rebindable Controls keys, localized in English (en_us) and Arabic (ar_sa).
+
+| Field | Details |
+| --- | --- |
+| **Status** | 🧪 Experimental |
+| **Tags** | `gameplay`, `utility`, `hud` |
+| **Package** | [`dist/atlas_map.smod`](dist/atlas_map.smod) (38,058 bytes) |
+| **Direct download** | [⬇️ `atlas_map.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/atlas_map.smod) |
+| **SHA-256** | `12d26fbf68ea51426cf41b566e2d89356978b1718d2e1b6c844520d9c94529b6` |
+| **Guide & source** | [`mods/atlas_map/README.md`](mods/atlas_map/README.md) · [`mods/atlas_map/`](mods/atlas_map/) |
 
 ---
 

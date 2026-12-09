@@ -1,0 +1,22 @@
+{
+  "summary_en": "Phone-first minimap for Starling Preview: spinning circular map, cave slices and saved Y levels, waypoints with distance beam, and an opt-in full radar for friends' servers.",
+  "features_en": [
+    "A round map that turns with you: surface shading or a flat cave slice, at your feet or pinned to a saved Y level, drawn from blocks the client already holds in about ten ticks.",
+    "Waypoints with a coloured in-world beam and their distance beside the map, added from a dedicated touch screen (name a spot, save a level, delete a row) or with /atlas wp.",
+    "An opt-in radar (off by default) for players and mobs inside the drawn circle only, never past 96 blocks and never through stone.",
+    "Live settings for size, corner, cave slice, beams and names, plus two rebindable Controls keys, localized in English (en_us) and Arabic (ar_sa)."
+  ],
+  "tags": [
+    "gameplay",
+    "utility",
+    "hud"
+  ],
+  "status": "experimental",
+  "tested_on": "",
+  "require_bilingual": true,
+  "icon": {
+    "kind": "monogram",
+    "text": "AM",
+    "theme": "emerald"
+  }
+}
