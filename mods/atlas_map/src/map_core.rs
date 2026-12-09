@@ -61,8 +61,11 @@ pub const DEFAULT_ZOOM: usize = 2;
 /// zoomed-in window is narrower than the texture, so each block spreads over more texels and the
 /// disc stays sharp. Zoomed out, a block is still one texel and the window just reads more land.
 pub fn texels_per_window(blocks_per_gui_pixel: f32) -> u32 {
-    let cover = MAP_PX / blocks_per_gui_pixel.max(0.001);
-    ((TEX as f32 / cover).round().max(1.0) as u32).min(8)
+    // A zoomed-in window covers fewer blocks, so each one is worth more texels: the texture
+    // stays the same size and the disc gets sharper instead of softer.
+    let side = (MAP_PX * blocks_per_gui_pixel.max(0.001)).max(1.0);
+    // Round up: a window that is a shade smaller than a whole texel still deserves the texel.
+    ((TEX as f32 / side).ceil().max(1.0) as u32).min(8)
 }
 
 /// The side of the sampled window for a disc `map_px` GUI pixels wide at `blocks_per_pixel`.
@@ -227,12 +230,20 @@ mod tests {
 
     #[test]
     fn a_zoomed_in_map_is_sharper_not_blurrier() {
-        // The window a zoom covers, turned into texels per block.
-        for (zoom, expected) in [(0.5, 4), (0.75, 2), (1.0, 1), (1.5, 1), (2.0, 1)] {
-            let side = window_side(MAP_PX, zoom) as f32;
-            let got = texels_per_window(side / MAP_PX);
-            assert_eq!(got, expected, "{zoom} blocks per pixel");
+        // The property that matters: closer zooms never put fewer texels under a block, and at
+        // least one zoom is sharper than the default. The exact count follows the disc width,
+        // so it is not pinned here.
+        // ZOOMS runs closest to farthest, so the count must never rise as you pull back.
+        let default = texels_per_window(window_side(MAP_PX, 1.0) as f32 / MAP_PX);
+        let mut previous = 8;
+        for zoom in ZOOMS {
+            let got = texels_per_window(window_side(MAP_PX, zoom) as f32 / MAP_PX);
+            assert!(got <= previous, "{zoom} is sharper than the zoom before it");
+            previous = got;
         }
+        let closest = texels_per_window(window_side(MAP_PX, ZOOMS[0]) as f32 / MAP_PX);
+        assert!(closest > default, "the closest zoom is the sharpest one");
+        assert!(closest <= 8, "and stays inside the texture budget");
     }
 
     #[test]

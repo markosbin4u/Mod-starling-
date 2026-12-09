@@ -205,8 +205,9 @@ mod tests {
 
     #[test]
     fn averages_count_only_what_shows() {
+        // One red pixel and one green one, both opaque: half of each channel.
         let pixels = [255, 0, 0, 255, 0, 255, 0, 255];
-        assert_eq!(average(&pixels), Some(0x808080));
+        assert_eq!(average(&pixels), Some(0x808000));
         assert_eq!(average(&[1, 2, 3, 0]), None, "a fully clear texture reads as nothing");
     }
 

@@ -45,19 +45,30 @@ impl Light {
     };
 }
 
-/// One map pixel (ARGB) for a column, with the heights of the columns `step` blocks west, east,
-/// north and south of it (a column's own height stands in for an unknown neighbour).
-pub fn pixel(
-    rgb: u32,
-    water_depth: u32,
-    height: i32,
-    west: i32,
-    east: i32,
-    north: i32,
-    south: i32,
-    step: f32,
-    light: Light,
-) -> u32 {
+/// One column of ground, packed for shading: its colour, its depth, its height and the heights
+/// of its four neighbours (a column's own height stands in for an unknown one).
+#[derive(Clone, Copy)]
+pub struct Cell {
+    pub rgb: u32,
+    pub water_depth: u32,
+    pub height: i32,
+    pub west: i32,
+    pub east: i32,
+    pub north: i32,
+    pub south: i32,
+}
+
+/// One map pixel (ARGB) for a column, `step` blocks between neighbouring columns.
+pub fn pixel(cell: Cell, step: f32, light: Light) -> u32 {
+    let Cell {
+        rgb,
+        water_depth,
+        height,
+        west,
+        east,
+        north,
+        south,
+    } = cell;
     let mut colour = channels(rgb);
     let mut bright = 1.0f32;
     if water_depth > 0 {
@@ -107,27 +118,40 @@ mod tests {
         (pixel >> 8) & 0xFF
     }
 
+    /// A column of `rgb` at `height`, its neighbours `step` away.
+    fn cell(rgb: u32, water_depth: u32, height: i32, west: i32, east: i32, north: i32, south: i32) -> Cell {
+        Cell {
+            rgb,
+            water_depth,
+            height,
+            west,
+            east,
+            north,
+            south,
+        }
+    }
+
     #[test]
     fn slopes_facing_the_light_are_brighter_the_other_way_darker() {
-        let flat = pixel(grey(128), 0, 64, 64, 64, 64, 64, 1.0, Light::FULL);
+        let flat = pixel(cell(grey(128), 0, 64, 64, 64, 64, 64), 1.0, Light::FULL);
         // A one-block step up to the west and north: the face leans into the light.
-        let lit = pixel(grey(128), 0, 64, 65, 64, 65, 64, 1.0, Light::FULL);
+        let lit = pixel(cell(grey(128), 0, 64, 65, 64, 65, 64), 1.0, Light::FULL);
         // A one-block step up to the east and south: the face leans away from it.
-        let shaded = pixel(grey(128), 0, 64, 64, 65, 64, 65, 1.0, Light::FULL);
+        let shaded = pixel(cell(grey(128), 0, 64, 64, 65, 64, 65), 1.0, Light::FULL);
         assert!(green(lit) > green(flat), "lit {lit:08x} vs flat {flat:08x}");
         assert!(green(flat) > green(shaded), "flat {flat:08x} vs shaded {shaded:08x}");
     }
 
     #[test]
     fn a_flat_column_is_not_shaded_away() {
-        let flat = pixel(grey(100), 0, 64, 64, 64, 64, 64, 1.0, Light::FULL);
+        let flat = pixel(cell(grey(100), 0, 64, 64, 64, 64, 64), 1.0, Light::FULL);
         assert_eq!(flat, argb(255, 100, 100, 100));
     }
 
     #[test]
     fn deep_water_is_darker() {
-        let shallow = pixel(grey(128), 1, 62, 0, 0, 0, 0, 1.0, Light::FULL);
-        let deep = pixel(grey(128), 25, 62, 0, 0, 0, 0, 1.0, Light::FULL);
+        let shallow = pixel(cell(grey(128), 1, 62, 0, 0, 0, 0), 1.0, Light::FULL);
+        let deep = pixel(cell(grey(128), 25, 62, 0, 0, 0, 0), 1.0, Light::FULL);
         assert!(green(deep) < green(shallow), "deep {deep:08x} shallow {shallow:08x}");
     }
 
@@ -135,13 +159,7 @@ mod tests {
     fn a_half_lit_sky_sits_between_noon_and_midnight() {
         let at = |sky: f32| {
             let pixel = pixel(
-                grey(200),
-                0,
-                64,
-                64,
-                64,
-                64,
-                64,
+                cell(grey(200), 0, 64, 64, 64, 64, 64),
                 1.0,
                 Light { sky, relief: true },
             );
@@ -153,15 +171,9 @@ mod tests {
 
     #[test]
     fn night_dims_and_cools_the_same_colour() {
-        let day = pixel(grey(200), 0, 64, 64, 64, 64, 64, 1.0, Light::FULL);
+        let day = pixel(cell(grey(200), 0, 64, 64, 64, 64, 64), 1.0, Light::FULL);
         let night = pixel(
-            grey(200),
-            0,
-            64,
-            64,
-            64,
-            64,
-            64,
+            cell(grey(200), 0, 64, 64, 64, 64, 64),
             1.0,
             Light {
                 sky: 0.35,
@@ -176,8 +188,8 @@ mod tests {
     #[test]
     fn high_ground_lifts_and_low_ground_sinks_a_little() {
         // A slope, so the relief branch runs; the lift is on top of it.
-        let low = pixel(grey(128), 0, -60, 65, 64, 65, 64, 1.0, Light::FULL);
-        let high = pixel(grey(128), 0, 200, 65, 64, 65, 64, 1.0, Light::FULL);
+        let low = pixel(cell(grey(128), 0, -60, 65, 64, 65, 64), 1.0, Light::FULL);
+        let high = pixel(cell(grey(128), 0, 200, 65, 64, 65, 64), 1.0, Light::FULL);
         assert!(green(high) > green(low), "high {high:08x} low {low:08x}");
         // The lift stays small: at most about a tenth of the colour, on top of the slope's own.
         assert!(green(high) - green(low) < 30, "lift {}", green(high) - green(low));

@@ -283,13 +283,15 @@ impl Painter {
                 let (west, east) = (neighbour(-1, 0), neighbour(1, 0));
                 let (north, south) = (neighbour(0, -1), neighbour(0, 1));
                 let pixel = shade::pixel(
-                    entry.rgb,
-                    u32::from(entry.depth),
-                    entry.height,
-                    west,
-                    east,
-                    north,
-                    south,
+                    shade::Cell {
+                        rgb: entry.rgb,
+                        water_depth: u32::from(entry.depth),
+                        height: entry.height,
+                        west,
+                        east,
+                        north,
+                        south,
+                    },
                     step,
                     light,
                 );
@@ -431,7 +433,7 @@ fn read_surface(
         top = height;
         core::ops::ControlFlow::Continue(())
     };
-    level
+    let _ = level
         .visit_surface_heights(host, &[(at[0], at[1])], Heightmap::WorldSurface, &mut fill)
         .ok()?;
     let mut y = top?;
