@@ -32,9 +32,9 @@ A phone-first minimap: a round map drawn from each block's real top texture with
 | --- | --- |
 | **Status** | 🧪 Experimental |
 | **Tags** | `gameplay`, `utility`, `hud` |
-| **Package** | [`dist/atlas_map.smod`](dist/atlas_map.smod) (51,416 bytes) |
+| **Package** | [`dist/atlas_map.smod`](dist/atlas_map.smod) (51,493 bytes) |
 | **Direct download** | [⬇️ `atlas_map.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/atlas_map.smod) |
-| **SHA-256** | `312c49ce802fc4fdb0215aac03d60b3cf5ee4a59902398542692951e257b7f69` |
+| **SHA-256** | `bf572542701b142628c95a1a33962ccfa79ef4be5b0afdd3027de066e398ddf0` |
 | **Guide & source** | [`mods/atlas_map/README.md`](mods/atlas_map/README.md) · [`mods/atlas_map/`](mods/atlas_map/) |
 
 ---
