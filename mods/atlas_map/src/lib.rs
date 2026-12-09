@@ -205,7 +205,7 @@ impl Mod {
             y: pos[1].floor() as i32,
             z: pos[2].floor() as i32,
             name: clean.clone(),
-            argb: 0xFF33_88FF,
+            argb: 0xFF3388FF,
         };
         if !core.book.insert(&core.dimension, wp) {
             return Err(tr0("msg.full", "The waypoint list is full."));
@@ -936,7 +936,7 @@ mod tests {
                 y: 2,
                 z: 3,
                 name: "Base".into(),
-                argb: 0xFFFF_FFFF,
+                argb: 0xFFFFFFFF,
             }
         ));
         let rows = screen::rows(&core);

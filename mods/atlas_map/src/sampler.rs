@@ -31,7 +31,7 @@ const MAX_COLUMN_STEPS: u32 = 320;
 /// How deep water is followed down.
 const MAX_WATER_DEPTH: u32 = 24;
 /// Water's colour before its biome tint, when the game gives none.
-const WATER_TINT: u32 = 0x3F_76_E4;
+const WATER_TINT: u32 = 0x3F76E4;
 /// Columns one tick may read before it stops, as a safety net on top of the count budget.
 const READ_TIME: Duration = Duration::from_micros(3_000);
 /// The picture is redrawn at most this often, so a still map costs nothing.
@@ -150,20 +150,6 @@ impl Painter {
     fn tiles_wanted(&self) -> usize {
         self.reading
             .map_or(0, |key| (key.side as usize) * (key.side as usize))
-    }
-
-    /// How much of the current read is done, 0..=100, for the status sheet.
-    pub fn progress(&self) -> u32 {
-        let wanted = self.tiles_wanted();
-        if wanted == 0 {
-            return 100;
-        }
-        ((self.done.min(wanted) * 100) / wanted) as u32
-    }
-
-    /// How many columns are in the tile store, for the status sheet.
-    pub fn tiles(&self) -> usize {
-        self.tiles.len()
     }
 
     /// Make sure the texture exists before the first draw, so the HUD never draws a missing id.
@@ -488,7 +474,7 @@ fn read_flat(
     if look.clear {
         // Air inside a cave reads as the dark of the rock behind it, so a cavern reads as a
         // cavern instead of a hole in the disc.
-        return Some(Column::new(shade::CAVE_ROCK & 0x00FF_FFFF, y, 0));
+        return Some(Column::new(shade::CAVE_ROCK & 0x00FFFFFF, y, 0));
     }
     Some(Column::new(
         colour_of(host, look, state, [at[0], y, at[1]]),
@@ -525,7 +511,7 @@ mod tests {
     #[test]
     fn a_pixel_lands_where_its_cell_is() {
         let mut image = vec![0u8; SIDE * SIDE * 4];
-        put(&mut image, 3, 2, 1, 0xFF_11_22_33);
+        put(&mut image, 3, 2, 1, 0xFF112233);
         let at = (2 * SIDE + 3) * 4;
         assert_eq!(&image[at..at + 4], &[0x11, 0x22, 0x33, 0xFF]);
         // Every other texel is still clear.
@@ -534,7 +520,7 @@ mod tests {
 
     #[test]
     fn a_column_is_capped_where_the_map_stops_following_water() {
-        let column = Column::new(0x00_00FF, 60, 999);
+        let column = Column::new(0x0000FF, 60, 999);
         assert_eq!(u32::from(column.depth), 999, "the store keeps the real depth");
     }
 
@@ -543,7 +529,5 @@ mod tests {
         let painter = Painter::default();
         assert!(painter.shown().is_none());
         assert!(!painter.scanning());
-        assert_eq!(painter.progress(), 100, "an idle painter reads as finished");
-        assert_eq!(painter.tiles(), 0);
     }
 }

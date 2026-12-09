@@ -283,7 +283,7 @@ mod tests {
             y: 64,
             z: 0,
             name: name.to_string(),
-            argb: 0xFF33_88FF,
+            argb: 0xFF3388FF,
         }
     }
 

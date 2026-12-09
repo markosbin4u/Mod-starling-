@@ -35,18 +35,18 @@ const BUTTON_H: f32 = 16.0;
 pub const BUTTONS: usize = 3;
 
 /// The shared Sunrise dark card, the same tones the settings pages use.
-const CARD: u32 = 0xF2_0F_11_18;
-const CARD_RIM: u32 = 0x14_FF_FF_FF;
+const CARD: u32 = 0xF20F1118;
+const CARD_RIM: u32 = 0x14FFFFFF;
 /// Sunrise orange, the accent every card uses.
-const ACCENT: u32 = 0xFF_F9_80_1D;
+const ACCENT: u32 = 0xFFF9801D;
 /// The disc's own dark backing, behind the texture.
-const BACKING: u32 = 0xFF_14_17_1F;
+const BACKING: u32 = 0xFF14171F;
 /// The ring just outside the texture.
-const RING: u32 = 0xFF_2C_31_3D;
+const RING: u32 = 0xFF2C313D;
 /// A button at rest and under the finger.
-const BUTTON: u32 = 0xFF_23_27_31;
-const BUTTON_HOT: u32 = 0xFF_33_39_45;
-const BUTTON_TEXT: u32 = 0xFF_E8_EA_EE;
+const BUTTON: u32 = 0xFF232731;
+const BUTTON_HOT: u32 = 0xFF333945;
+const BUTTON_TEXT: u32 = 0xFFE8EAEE;
 
 /// One dot: where it sits relative to the disc centre, and its colour.
 #[derive(Clone, Copy)]
@@ -164,7 +164,7 @@ pub fn draw(
         let alpha = if on_map.is_some() { 0xFF } else { 0x99 };
         dots.push(Dot {
             at,
-            argb: (alpha << 24) | (wp.argb & 0x00FF_FFFF),
+            argb: (alpha << 24) | (wp.argb & 0x00FFFFFF),
         });
         let distance = map_core::distance(
             [pos[0] as i32, pos[2] as i32],
@@ -206,7 +206,7 @@ pub fn draw(
                     &tex,
                     frame.disc,
                     GuiBlitRegion::new([0.0, 0.0], src, src),
-                    0xFFFF_FFFF,
+                    0xFFFFFFFF,
                 )
             },
         )?;
@@ -241,7 +241,7 @@ pub fn draw(
             let y = (frame.centre[1] + at[1] - 4.0)
                 .clamp(frame.centre[1] - frame.radius + 4.0, frame.centre[1] + half);
             let text = Text::literal(line.clone());
-            let _ = canvas.text(&text, [x, y], 0xFFE6_E9_EE, true);
+            let _ = canvas.text(&text, [x, y], 0xFFE6E9EE, true);
         }
         arrow(canvas, frame.centre)?;
         letters(canvas, frame, rot)?;
@@ -256,7 +256,7 @@ pub fn draw(
             let _ = canvas.text(&buttons[index], at, BUTTON_TEXT, false);
         }
         let slice = slice_label(core, prefs);
-        canvas.text(&slice, [frame.disc[0] + 3.0, frame.disc[1] + MAP_PX - 10.0], 0xFFCC_D0_D8, true)
+        canvas.text(&slice, [frame.disc[0] + 3.0, frame.disc[1] + MAP_PX - 10.0], 0xFFCCD0D8, true)
     });
     Some(frame)
 }
@@ -266,7 +266,7 @@ pub fn draw(
 fn card(canvas: &mut dyn GuiCanvas, frame: Frame) -> Result<(), GuiDrawError> {
     let [x, y, w, h] = frame.card;
     // A soft drop shadow, one pixel out on three sides.
-    canvas.fill([x + 1.0, y + 2.0, w, h], 0x55_00_00_00)?;
+    canvas.fill([x + 1.0, y + 2.0, w, h], 0x55000000)?;
     canvas.fill(frame.card, CARD)?;
     canvas.fill([x, y, w, 1.0], ACCENT)?;
     canvas.fill([x, y + h - 1.0, w, 1.0], CARD_RIM)
@@ -317,8 +317,8 @@ fn rim(centre: [i32; 2], rot: f32, radius: f32, world: [f64; 3]) -> [f32; 2] {
 
 /// The player arrow, drawn pointing up at the disc centre.
 fn arrow(canvas: &mut dyn GuiCanvas, centre: [f32; 2]) -> Result<(), GuiDrawError> {
-    let outline = 0xF0_0A_0C_11;
-    let body = 0xFF_FF_FF_FF;
+    let outline = 0xF00A0C11;
+    let body = 0xFFFFFFFF;
     let big = [
         GuiVertex {
             pos: [centre[0], centre[1] - 7.0],
@@ -375,7 +375,7 @@ fn letters(canvas: &mut dyn GuiCanvas, frame: Frame, rot: f32) -> Result<(), Gui
         let colour = if index == top_letter {
             ACCENT
         } else {
-            0xCC_D6_DA_E2
+            0xCCD6DAE2
         };
         let at = [
             frame.centre[0] + x * reach - 2.5,
@@ -477,10 +477,10 @@ fn radar(
 /// A dot colour per entity class; `None` leaves the entity off the radar.
 fn radar_colour(category: Option<MobCategory>, kind: &str) -> Option<u32> {
     if kind == "minecraft:player" {
-        return Some(0xFF_5A_A9_FF);
+        return Some(0xFF5AA9FF);
     }
     match category {
-        Some(MobCategory::Monster) => Some(0xFF_E8_5C_5C),
+        Some(MobCategory::Monster) => Some(0xFFE85C5C),
         Some(
             MobCategory::Creature
             | MobCategory::Ambient
@@ -488,7 +488,7 @@ fn radar_colour(category: Option<MobCategory>, kind: &str) -> Option<u32> {
             | MobCategory::WaterCreature
             | MobCategory::WaterAmbient
             | MobCategory::UndergroundWaterCreature,
-        ) => Some(0xFF_6F_CF_6F),
+        ) => Some(0xFF6FCF6F),
         _ => {
             // Villagers and golems are `misc` to vanilla but matter to a player.
             let friendly = [
@@ -498,7 +498,7 @@ fn radar_colour(category: Option<MobCategory>, kind: &str) -> Option<u32> {
                 "minecraft:snow_golem",
                 "minecraft:allay",
             ];
-            friendly.contains(&kind).then_some(0xFF_F2_C2_5C)
+            friendly.contains(&kind).then_some(0xFFF2C25C)
         }
     }
 }
@@ -518,19 +518,19 @@ mod tests {
     fn radar_colours_skip_clutter() {
         assert_eq!(
             radar_colour(Some(MobCategory::Monster), "minecraft:zombie"),
-            Some(0xFF_E8_5C_5C)
+            Some(0xFFE85C5C)
         );
-        assert_eq!(radar_colour(None, "minecraft:player"), Some(0xFF_5A_A9_FF));
+        assert_eq!(radar_colour(None, "minecraft:player"), Some(0xFF5AA9FF));
         assert_eq!(radar_colour(Some(MobCategory::Misc), "minecraft:item"), None);
         assert_eq!(
             radar_colour(Some(MobCategory::Misc), "minecraft:villager"),
-            Some(0xFF_F2_C2_5C)
+            Some(0xFFF2C25C)
         );
     }
 
     #[test]
     fn the_disc_fan_covers_the_circle() {
-        let fan = fan([10.0, 10.0], 20.0, 0xFFFF_FFFF);
+        let fan = fan([10.0, 10.0], 20.0, 0xFFFFFFFF);
         assert_eq!(fan.len(), 40);
         for triangle in &fan {
             for vertex in triangle {

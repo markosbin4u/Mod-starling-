@@ -16,19 +16,19 @@ use crate::{lock, Core, Draft};
 /// Tallest the list gets before it scrolls, in rows.
 pub const MAX_ROWS: usize = 6;
 /// The shared Sunrise dark card, the same tones the disc and the settings pages use.
-const CARD: u32 = 0xF2_0F_11_18;
+const CARD: u32 = 0xF20F1118;
 /// Sunrise orange: the accent edge, the selected row, the focus ring.
-const ACCENT: u32 = 0xFF_F9_80_1D;
-const ACCENT_DIM: u32 = 0x3D_F9_80_1D;
+const ACCENT: u32 = 0xFFF9801D;
+const ACCENT_DIM: u32 = 0x3DF9801D;
 /// The list's own well, a shade below the card.
-const WELL: u32 = 0xC8_0A_0C_12;
+const WELL: u32 = 0xC80A0C12;
 /// Row hover, and the selected row.
-const HOVER: u32 = 0x18_FF_FF_FF;
+const HOVER: u32 = 0x18FFFFFF;
 /// Text: a waypoint's name, a saved level's label, the title, the muted line.
-const TEXT: u32 = 0xFF_E8_EA_EE;
-const TEXT_LEVEL: u32 = 0xFF_8F_D6_A9;
-const TITLE: u32 = 0xFF_F9_80_1D;
-const MUTED: u32 = 0xFF_9A_A2_AE;
+const TEXT: u32 = 0xFFE8EAEE;
+const TEXT_LEVEL: u32 = 0xFF8FD6A9;
+const TITLE: u32 = 0xFFF9801D;
+const MUTED: u32 = 0xFF9AA2AE;
 /// Height of one row, in GUI pixels.
 const ROW_H: f32 = 13.0;
 
@@ -490,7 +490,7 @@ pub fn render(
             layout.panel[2],
             layout.panel[3],
         ],
-        0x55_00_00_00,
+        0x55000000,
     );
     event.draw.fill(layout.panel, CARD);
     event.draw.fill(
@@ -554,7 +554,7 @@ mod tests {
                 y: 2,
                 z: 3,
                 name: "Base".into(),
-                argb: 0xFF_FF_FF_FF,
+                argb: 0xFFFFFFFF,
             }
         ));
         core
@@ -581,7 +581,7 @@ mod tests {
                 y: 9,
                 z: 9,
                 name: "Aaa".into(),
-                argb: 0xFF_FF_FF_FF,
+                argb: 0xFFFFFFFF,
             }
         ));
         let moved = rows(&core).iter().position(|row| row.key() == key);

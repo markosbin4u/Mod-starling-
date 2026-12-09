@@ -8,9 +8,6 @@
 //! The shading follows Frontier by Zekrenlight (MIT, <https://github.com/Zekrenlight/frontier>),
 //! whose `shade.rs` shades the same way.
 
-/// What an unexplored spot looks like: fully transparent, so the disc's own backing shows.
-pub const UNKNOWN: u32 = 0x00_00_0000;
-
 /// Pack `a`, `r`, `g`, `b` into ARGB.
 pub fn argb(a: u32, r: u32, g: u32, b: u32) -> u32 {
     (a.min(255) << 24) | (r.min(255) << 16) | (g.min(255) << 8) | b.min(255)
@@ -127,7 +124,7 @@ pub fn cave_pixel(rgb: u32, below: i32) -> u32 {
 }
 
 /// A cave-mode spot that is solid rock all the way down: the dark you cannot see behind.
-pub const CAVE_ROCK: u32 = 0xFF_1C_1A_1E;
+pub const CAVE_ROCK: u32 = 0xFF1C1A1E;
 
 #[cfg(test)]
 mod tests {
@@ -207,8 +204,8 @@ mod tests {
 
     #[test]
     fn the_cave_layer_darkens_with_depth_below_the_feet() {
-        let same = cave_pixel(0x80_8080, 0);
-        let deep = cave_pixel(0x80_8080, 30);
+        let same = cave_pixel(0x808080, 0);
+        let deep = cave_pixel(0x808080, 30);
         assert!(green(deep) < green(same));
         assert_eq!(same, argb(255, 128, 128, 128));
     }

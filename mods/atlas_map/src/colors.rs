@@ -37,11 +37,11 @@ impl Look {
 }
 
 /// Used when a block's texture cannot be read.
-const FALLBACK: u32 = 0x7F_7A_72;
+const FALLBACK: u32 = 0x7F7A72;
 /// Water before its biome tint, when its texture cannot be read.
-const WATER_FALLBACK: u32 = 0xB0_B0_B0;
+const WATER_FALLBACK: u32 = 0xB0B0B0;
 /// Lava before its texture, when it cannot be read.
-const LAVA_FALLBACK: u32 = 0xD4_5A_12;
+const LAVA_FALLBACK: u32 = 0xD45A12;
 /// Below this alpha a pixel does not count towards a texture's average.
 const OPAQUE_ENOUGH: f64 = 0.1;
 /// The top side's index in `BlockSprites::sides`: `Direction::ALL` is down, up, north, south,
@@ -128,11 +128,6 @@ impl BlockColors {
         look
     }
 
-    /// How many block types have been worked out, for the status sheet.
-    pub fn known(&self) -> usize {
-        self.looks.len()
-    }
-
     fn work_out(&mut self, host: &dyn ClientHost, state: BlockState) -> Look {
         // A borrowed id: the state owns its name, so no copy is needed here.
         let id = state.block().id(host).unwrap_or_default();
@@ -177,11 +172,14 @@ impl BlockColors {
                 clear: false,
             };
         };
+        // Glass of every kind is looked through: plain glass has no map colour and is already
+        // Clear above, but stained and tinted glass do have one, and a player looking down
+        // through a roof wants the floor, not the glass.
         Look {
             rgb: self.sprite(host, face.sprite).unwrap_or(FALLBACK),
             tint: face.tint_index,
             water: false,
-            clear: false,
+            clear: is_glass(path),
         }
     }
 
@@ -208,7 +206,7 @@ mod tests {
     #[test]
     fn averages_count_only_what_shows() {
         let pixels = [255, 0, 0, 255, 0, 255, 0, 255];
-        assert_eq!(average(&pixels), Some(0x80_8080));
+        assert_eq!(average(&pixels), Some(0x808080));
         assert_eq!(average(&[1, 2, 3, 0]), None, "a fully clear texture reads as nothing");
     }
 
@@ -216,14 +214,14 @@ mod tests {
     fn clear_pixels_do_not_drag_the_colour_down() {
         // Half opaque white, half fully clear black: white, not grey.
         let pixels = [255, 255, 255, 255, 0, 0, 0, 0];
-        assert_eq!(average(&pixels), Some(0xFF_FFFF));
+        assert_eq!(average(&pixels), Some(0xFFFFFF));
     }
 
     #[test]
     fn a_tint_multiplies_each_channel() {
-        assert_eq!(tint(0xFF_FFFF, 0x80_8080), 0x80_8080);
-        assert_eq!(tint(0x00_FF00, 0xFF_FFFF), 0x00_FF00);
-        assert_eq!(tint(0x80_0000, 0x00_0000), 0);
+        assert_eq!(tint(0xFFFFFF, 0x808080), 0x808080);
+        assert_eq!(tint(0x00FF00, 0xFFFFFF), 0x00FF00);
+        assert_eq!(tint(0x800000, 0x000000), 0);
     }
 
     #[test]
@@ -256,6 +254,16 @@ mod tests {
             assert!(is_water(path), "{path}");
         }
         assert!(!is_water("lava"));
+    }
+
+    #[test]
+    fn stained_glass_keeps_its_colour_but_is_looked_through() {
+        // Plain glass is Clear before its texture is ever read; stained glass has a colour and
+        // must still read as see-through, or a glass roof would hide the room under it.
+        for id in ["white_stained_glass", "tinted_glass", "glass_pane"] {
+            assert!(is_glass(id), "{id}");
+        }
+        assert!(!is_glass("stone"));
     }
 
     #[test]
