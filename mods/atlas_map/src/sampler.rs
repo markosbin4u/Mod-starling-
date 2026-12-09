@@ -256,9 +256,6 @@ impl Painter {
         let Some(center) = map_core::cell_index(local, key.side) else {
             return false;
         };
-        let Some(states) = palette(host) else {
-            return false;
-        };
         let mut dirty: Vec<[i32; 2]> = Vec::with_capacity(9);
         for dz in -1..=1 {
             for dx in -1..=1 {
@@ -290,17 +287,25 @@ impl Painter {
                             return false;
                         }
                         match top {
-                            Some(top) => (
-                                palette_id(&states, level.block_state(host, [x, top - 1, z])),
-                                top,
-                            ),
+                            Some(top) => {
+                                let state = level.block_state(host, [x, top - 1, z]);
+                                let states = palette(host);
+                                let id = states
+                                    .as_ref()
+                                    .map_or(0, |states| palette_id(states, state));
+                                (id, top)
+                            }
                             None => (0, i32::MIN),
                         }
                     }
                     Slice::Flat(y) => {
                         let state = level.block_state(host, [x, y, z]);
                         let height = if state.is_some() { y } else { i32::MIN };
-                        (palette_id(&states, state), height)
+                        let states = palette(host);
+                        let id = states
+                            .as_ref()
+                            .map_or(0, |states| palette_id(states, state));
+                        (id, height)
                     }
                 };
                 self.ids[index] = id;
@@ -308,7 +313,7 @@ impl Painter {
                 dirty.push(cell);
             }
         }
-        self.upload_cells(host, key.side, &dirty, &states)
+        self.upload_cells(host, key.side, &dirty)
     }
 
     /// Upload the texels of `cells` (a small list) and their neighbours' shading.
@@ -317,9 +322,13 @@ impl Painter {
         host: &mut dyn ClientHost,
         side: u32,
         cells: &[[i32; 2]],
-        states: &BlockStates<'_>,
     ) -> bool {
         let Some(key) = self.key else {
+            return false;
+        };
+        // Taken here, after the caller's level reads are done, so no borrow of `host` from the
+        // patch walk is still alive when the upload starts.
+        let Some(states) = palette(host) else {
             return false;
         };
         let side_usize = side as usize;

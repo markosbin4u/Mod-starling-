@@ -38,8 +38,8 @@
       "source": "mods/atlas_map",
       "readme": "mods/atlas_map/README.md",
       "package": "dist/atlas_map.smod",
-      "size": 38086,
-      "sha256": "f01453f7021f7a12db46a3bae8f4106f36eddc6c730f51ba537f94e68e869cb0",
+      "size": 38188,
+      "sha256": "88b22ecdb78ca57cc28ed7c012bf88f93b202341e9755234132e32613548f674",
       "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/atlas_map.smod"
     },
     {

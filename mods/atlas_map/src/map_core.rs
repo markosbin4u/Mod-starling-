@@ -242,7 +242,7 @@ mod tests {
         assert!(!cell_in_circle([0, 0], side), "the corner is outside the disc");
         assert!(!cell_in_circle([63, 0], side));
         let inside = (0..side)
-            .flat_map(|x| (0..side).map(move |z| [x, z]))
+            .flat_map(|x| (0..side).map(move |z| [x as i32, z as i32]))
             .filter(|c| cell_in_circle(*c, side))
             .count();
         let total = (side * side) as usize;

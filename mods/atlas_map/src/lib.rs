@@ -19,7 +19,6 @@ mod waypoints;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
-use mod_api::prelude::*;
 use mod_api::{
     self, ClientBlockChangedEvent, ClientHost, ClientLevelLoadEvent, ClientLevelUnloadEvent,
     ClientSetupContext, ClientSetupEvent, ClientTickPreEvent, Command, Host, Hooks,
@@ -330,7 +329,7 @@ fn status_sheet(host: &mut dyn ClientHost, core: &Core) -> Option<i32> {
     };
     // Two stable tags: `chat_line_tagged` replaces a line in place, so a repeated `/atlas`
     // refreshes instead of stacking a new sheet into chat every time.
-    let _ = host.chat_line_tagged("atlas_map:status", line)?;
+    let _ = host.chat_line_tagged("atlas_map:status", line);
     let sheet = text::colored(
         text::tr(
             "msg.status_help",
@@ -339,7 +338,7 @@ fn status_sheet(host: &mut dyn ClientHost, core: &Core) -> Option<i32> {
         ),
         text::GOLD,
     );
-    let _ = host.chat_line_tagged("atlas_map:help", sheet)?;
+    let _ = host.chat_line_tagged("atlas_map:help", sheet);
     Some(1)
 }
 
@@ -725,7 +724,8 @@ impl Hooks for Mod {
                 let name = name.clone();
                 let removed = {
                     let mut state = lock(&rm_core);
-                    let removed = state.book.remove(&state.dimension, &name);
+                    let dimension = state.dimension.clone();
+                    let removed = state.book.remove(&dimension, &name);
                     if removed {
                         let _ = Mod::persist(host, &state);
                     }

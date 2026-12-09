@@ -339,18 +339,16 @@ fn radar(
             return ControlFlow::Continue(());
         }
         // Invisibility is a server-side flag a client cannot read, so a sneaking mob still
-        // shows; a dead one does not.
-        if host.entity_is_alive(entity) == Some(false) {
+        // shows; a dead one does not. `EntityRef` carries its own reads: `is_alive` and `kind`
+        // take the host as an argument, and the type key answers its own id and category.
+        if entity.is_alive(host) == Some(false) {
             return ControlFlow::Continue(());
         }
         let Some(kind) = entity.kind(host) else {
             return ControlFlow::Continue(());
         };
-        let name = host
-            .entity_type_key_id(kind)
-            .map(|id| id.as_str().to_string())
-            .unwrap_or_default();
-        let Some(argb) = radar_colour(host.entity_type_category(kind), &name) else {
+        let name = kind.id(host).map_or_else(String::new, |id| id.as_str().to_string());
+        let Some(argb) = radar_colour(kind.category(host), &name) else {
             return ControlFlow::Continue(());
         };
         let at = map_core::screen_point(

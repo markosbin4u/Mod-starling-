@@ -198,7 +198,8 @@ impl ScreenWidget for List {
             } else {
                 0xFF_EE_EE_EE
             };
-            let _ = draw.text(&fit(&row.line, w), [x + 2.0, top + 2.0], colour, false);
+            let line = trim(&row.line, w);
+            let _ = draw.text(&line, [x + 2.0, top + 2.0], colour, false);
         }
     }
 
@@ -259,11 +260,6 @@ impl ScreenWidget for List {
         state.scroll = next;
         moved
     }
-}
-
-/// Trim a row to what fits `width`, so a long name never spills out of the panel.
-fn fit(line: &str, width: f32) -> Text {
-    Text::literal(trim(line, width))
 }
 
 /// The longest start of `line` that fits `width`, with an ellipsis, on a 6-pixel glyph estimate.
