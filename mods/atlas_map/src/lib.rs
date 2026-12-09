@@ -9,9 +9,11 @@
 // with a module-local override, which `forbid` would reject before compiling.
 #![deny(unsafe_code)]
 
+mod colors;
 mod hud;
 mod map_core;
 mod sampler;
+mod shade;
 mod screen;
 mod text;
 mod waypoints;
@@ -39,17 +41,20 @@ const BOOK: &str = "book";
 /// Key mapping ids registered on Options > Controls.
 const KEY_GUI: &str = "open_gui";
 const KEY_TOGGLE: &str = "toggle_map";
+const KEY_ZOOM_IN: &str = "zoom_in";
+const KEY_ZOOM_OUT: &str = "zoom_out";
 
 /// Player-facing switches, read live from the mod's settings page.
 #[derive(Default)]
 struct Settings {
     enabled: OnceLock<SettingKey>,
-    map_size: OnceLock<SettingKey>,
     corner: OnceLock<SettingKey>,
     cave_mode: OnceLock<SettingKey>,
     radar: OnceLock<SettingKey>,
     waypoint_beams: OnceLock<SettingKey>,
     show_names: OnceLock<SettingKey>,
+    zoom: OnceLock<SettingKey>,
+    hillshade: OnceLock<SettingKey>,
 }
 
 fn remember(slot: &OnceLock<SettingKey>, registered: Result<SettingKey, mod_api::SettingError>) {
@@ -97,10 +102,16 @@ pub(crate) struct Core {
     /// Controls handles, resolved lazily because they arrive with the client.
     gui_key: Option<ModKeyMappingRef>,
     toggle_key: Option<ModKeyMappingRef>,
+    zoom_in_key: Option<ModKeyMappingRef>,
+    zoom_out_key: Option<ModKeyMappingRef>,
     /// The `enabled` switch, for the screen's own on/off button.
     map_key: Option<SettingKey>,
     /// This tick's switches, so a command executor (which owns no `&Mod`) reads the same view.
     prefs: MapPrefs,
+    /// The zoom step, `0..ZOOMS.len()`.
+    zoom: usize,
+    /// The HUD's geometry for the frame just drawn, so a press knows what it hit.
+    hud: Option<hud::Frame>,
 }
 
 impl Default for Core {
@@ -117,8 +128,12 @@ impl Default for Core {
             edits: Vec::new(),
             gui_key: None,
             toggle_key: None,
+            zoom_in_key: None,
+            zoom_out_key: None,
             map_key: None,
             prefs: MapPrefs::default(),
+            zoom: map_core::DEFAULT_ZOOM,
+            hud: None,
         }
     }
 }
@@ -149,12 +164,12 @@ impl Mod {
         let d = MapPrefs::default();
         MapPrefs {
             enabled: flag(host, &self.settings.enabled, d.enabled),
-            map_size: number(host, &self.settings.map_size, f64::from(d.map_size)).round() as u32,
             corner: choice(host, &self.settings.corner, d.corner),
             cave_mode: flag(host, &self.settings.cave_mode, d.cave_mode),
             radar: flag(host, &self.settings.radar, d.radar),
             waypoint_beams: flag(host, &self.settings.waypoint_beams, d.waypoint_beams),
             show_names: flag(host, &self.settings.show_names, d.show_names),
+            hillshade: flag(host, &self.settings.hillshade, d.hillshade),
         }
     }
 
@@ -263,14 +278,35 @@ impl Mod {
         core.preset = match core.preset {
             None => Some(levels[0].1),
             Some(current) => {
-                let next = levels
+                let slot = levels
                     .iter()
                     .position(|(_, y)| *y == current)
-                    .map(|i| i + 1);
-                next.and_then(|i| levels.get(i)).map(|(_, y)| *y)
+                    .map(|index| index + 1);
+                slot.and_then(|index| levels.get(index)).map(|(_, y)| *y)
             }
         };
         core.preset
+    }
+
+    /// Step the zoom, telling the player where it landed.
+    fn zoom_by(
+        host: &mut dyn ClientHost,
+        core: &mut Core,
+        key: Option<SettingKey>,
+        delta: i32,
+    ) -> Option<i32> {
+        let next = map_core::zoom_step(core.zoom, delta);
+        core.zoom = next;
+        if let Some(key) = key {
+            let _ = host.set_setting(key, mod_api::SettingValue::Choice(next as u32));
+        }
+        let line = tr1(
+            "msg.zoom",
+            "Map zoom: %s blocks a pixel",
+            text::s(map_core::ZOOMS[next]),
+        );
+        let _ = host.set_overlay_message(line, true);
+        Some(1)
     }
 
     fn open_gui(host: &mut dyn ClientHost) -> Option<i32> {
@@ -322,15 +358,16 @@ fn status_sheet(host: &mut dyn ClientHost, core: &Core) -> Option<i32> {
         None if prefs.cave_mode => tr0("msg.slice_feet", "Slice: at your feet"),
         None => tr0("msg.slice_surface", "Slice: surface"),
     };
-    let line = tr2(
+    let zoom = map_core::ZOOMS[core.zoom.min(map_core::ZOOMS.len() - 1)];
+    let state = if prefs.enabled {
+        tr0("msg.on", "on")
+    } else {
+        tr0("msg.off", "off")
+    };
+    let line = text::tr(
         "msg.status",
-        "Atlas Map — %s, %s",
-        if prefs.enabled {
-            tr0("msg.on", "on")
-        } else {
-            tr0("msg.off", "off")
-        },
-        slice,
+        "Atlas Map — %s, %s, %s blocks a pixel",
+        vec![state, slice, text::s(zoom)],
     );
     let toggle = if prefs.enabled {
         text::run_button(tr0("msg.btn_off", "[Off]"), "/atlas off".to_string(), text::RED)
@@ -393,6 +430,13 @@ impl Hooks for Mod {
                 Some("atlas_map.settings.show_names.tooltip"),
                 d.show_names,
             ),
+            (
+                &self.settings.hillshade,
+                "hillshade",
+                "atlas_map.settings.hillshade",
+                Some("atlas_map.settings.hillshade.tooltip"),
+                d.hillshade,
+            ),
         ] {
             let mut spec = SettingSpec::toggle(key, label, default);
             if let Some(tip) = tip {
@@ -403,20 +447,24 @@ impl Hooks for Mod {
         }
 
         remember(
-            &self.settings.map_size,
+            &self.settings.zoom,
             registrar.register_setting(
-                SettingSpec::range(
-                    "map_size",
-                    "atlas_map.settings.map_size",
-                    f64::from(map_core::MIN_SIZE),
-                    f64::from(map_core::MAX_SIZE),
-                    8.0,
-                    f64::from(d.map_size),
+                SettingSpec::choice(
+                    "zoom",
+                    "atlas_map.settings.zoom",
+                    [
+                        "atlas_map.settings.zoom.0",
+                        "atlas_map.settings.zoom.1",
+                        "atlas_map.settings.zoom.2",
+                        "atlas_map.settings.zoom.3",
+                        "atlas_map.settings.zoom.4",
+                    ],
+                    map_core::DEFAULT_ZOOM,
                 )
-                .tooltip("atlas_map.settings.map_size.tooltip"),
+                .tooltip("atlas_map.settings.zoom.tooltip"),
             ),
         );
-        let _ = registrar.categorize_setting("map_size", CAT_MAP);
+        let _ = registrar.categorize_setting("zoom", CAT_MAP);
 
         remember(
             &self.settings.corner,
@@ -437,13 +485,15 @@ impl Hooks for Mod {
         );
         let _ = registrar.categorize_setting("corner", CAT_MAP);
 
-        for (id, key) in [(KEY_GUI, "key.keyboard.m"), (KEY_TOGGLE, "key.keyboard.n")] {
+        for (id, key, label) in [
+            (KEY_GUI, "key.keyboard.m", "atlas_map.keys.open_gui"),
+            (KEY_TOGGLE, "key.keyboard.n", "atlas_map.keys.toggle_map"),
+            (KEY_ZOOM_IN, "key.keyboard.equal", "atlas_map.keys.zoom_in"),
+            (KEY_ZOOM_OUT, "key.keyboard.minus", "atlas_map.keys.zoom_out"),
+        ] {
             registrar.register_key_mapping(
                 KeyRegistration::new(id, key)
-                    .label(match id {
-                        KEY_GUI => "atlas_map.keys.open_gui",
-                        _ => "atlas_map.keys.toggle_map",
-                    })
+                    .label(label)
                     .category(CAT_KEYS)
                     .context(KeyConflictContext::InGame),
             );
@@ -493,29 +543,36 @@ impl Hooks for Mod {
         }
         let prefs = self.prefs(host);
         let enabled_key = self.settings.enabled.get().copied();
+        let zoom_key = self.settings.zoom.get().copied();
 
         let mut core = lock(&self.core);
         core.tick = core.tick.wrapping_add(1);
         core.map_key = enabled_key;
         core.prefs = prefs;
-        poll_keys(host, &mut core, self, prefs);
+        if let Some(key) = zoom_key {
+            let steps = host.setting_choice(key).unwrap_or(core.zoom as u32);
+            core.zoom = (steps as usize).min(map_core::ZOOMS.len() - 1);
+        }
+        poll_keys(host, &mut core, self, prefs, zoom_key);
 
         if !prefs.enabled {
             core.painter.reset();
+            core.hud = None;
             return;
         }
         core.painter.ensure_texture(host);
 
-        let editable = std::mem::take(&mut core.edits);
+        // Block edits are patched straight away: nine reads each, at most eight a tick.
+        let edits = std::mem::take(&mut core.edits);
         if let Some(level) = host.level(host.dimension()) {
-            for pos in editable.iter().take(8) {
+            for pos in edits.iter().take(8) {
                 if core.painter.shown().is_some() {
                     let _ = core.painter.repaint_block(host, level, *pos);
                 }
             }
-            core.edits.extend(editable.iter().skip(8));
+            core.edits.extend(edits.iter().skip(8));
         } else {
-            core.edits.extend(editable);
+            core.edits.extend(edits);
         }
 
         let Some(player) = host.local_player() else {
@@ -529,37 +586,28 @@ impl Hooks for Mod {
             return;
         };
         let feet = pos[1].floor() as i32;
-        let slice = map_core::slice_for(prefs, feet, core.preset);
-        let center = [pos[0].floor() as i32, pos[2].floor() as i32];
-        let side = prefs.side();
-        let key = ScanKey {
+        let slice = map_core::slice_for(prefs.cave_mode, feet, core.preset);
+        let blocks_per_pixel = map_core::ZOOMS[core.zoom.min(map_core::ZOOMS.len() - 1)];
+        let side = map_core::window_side(map_core::MAP_PX, blocks_per_pixel);
+        let wanted = map_core::ScanKey {
             epoch: core.serial,
-            center,
+            centre: [pos[0].floor() as i32, pos[2].floor() as i32],
             side,
             slice,
         };
-        let shown = core.painter.shown();
-        let drift = prefs.drift_limit();
-        let stale = match shown {
+        // Re-aim whenever the window no longer matches: a new slice, a new zoom, or the player
+        // walking far enough to matter. The painter itself decides whether that means reading
+        // new ground or just snapping stored columns together, which costs no reads at all.
+        let drift = map_core::drift_limit(side);
+        let stale = match core.painter.shown() {
             None => true,
-            Some(shown) => {
-                shown.epoch != key.epoch
-                    || shown.side != key.side
-                    || shown.slice != key.slice
-                    || (shown.center[0] - center[0]).abs() > drift
-                    || (shown.center[1] - center[1]).abs() > drift
-            }
+            Some(shown) => map_core::is_stale(shown, wanted, drift),
         };
-        if stale
-            && !core.painter.scanning()
-            && core.tick.wrapping_sub(core.last_scan_tick) >= map_core::REBUILD_COOLDOWN
-        {
-            core.painter.restart(key);
+        if stale && core.tick.wrapping_sub(core.last_scan_tick) >= map_core::REBUILD_COOLDOWN {
+            core.painter.aim(host, wanted);
             core.last_scan_tick = core.tick;
         }
-        if core.painter.scanning() {
-            let _ = core.painter.step(host, level, CELLS_PER_TICK);
-        }
+        let _ = core.painter.step(host, level, map_core::CELLS_PER_TICK);
     }
 
     fn client_block_changed(&self, host: &dyn ClientHost, ev: &mut ClientBlockChangedEvent<'_>) {
@@ -584,8 +632,51 @@ impl Hooks for Mod {
         if !prefs.enabled || host.hud_mode() != mod_api::HudMode::AllVisible {
             return;
         }
-        let core = lock(&self.core);
-        hud::draw(host, event, &core, prefs);
+        let mut core = lock(&self.core);
+        core.hud = hud::draw(host, event, &core, prefs);
+    }
+
+    /// A raw mouse button, after the game's own dispatch.
+    ///
+    /// This is the only place a HUD over the world can be clicked: `render_gui_post` draws but
+    /// receives no input. A press inside one of the disc's buttons is acted on; anything else is
+    /// left to the game, so the HUD never steals a tap meant for the world.
+    fn mouse_button_post(&self, host: &mut dyn ClientHost, button: i32, pressed: bool, _: u32) {
+        if button != 0 || !pressed || !host.on(MOD_ID) {
+            return;
+        }
+        // A screen (inventory, chat, the waypoint page) owns the pointer: leave it alone.
+        if !host.playing() {
+            return;
+        }
+        let cursor = host.cursor();
+        let mut core = lock(&self.core);
+        let Some(frame) = core.hud else {
+            return;
+        };
+        if frame.button_at(cursor).is_none() {
+            return;
+        }
+        // A press that lands on a button is consumed: the frame is cleared so the same tap can
+        // never fire twice, and the HUD is redrawn next frame with its new state.
+        core.hud = None;
+        let index = frame.button_at(cursor).expect("just checked");
+        let zoom_key = self.settings.zoom.get().copied();
+        match index {
+            // The HUD switch: the same setting the `N` key and the waypoint page's button use.
+            0 => {
+                let key = core.map_key;
+                core.painter.reset();
+                drop(core);
+                let _ = Mod::toggle_map(host, key);
+            }
+            1 => {
+                Mod::zoom_by(host, &mut core, zoom_key, 1);
+            }
+            _ => {
+                Mod::zoom_by(host, &mut core, zoom_key, -1);
+            }
+        }
     }
 
     fn submit_custom_geometry(
@@ -748,53 +839,62 @@ impl Hooks for Mod {
     }
 }
 
-/// Read the two Controls bindings and act on a queued press.
+/// Read the Controls bindings and act on a queued press.
 ///
-/// The book guard is taken only while the two handles are read or stored, never while a press is
-/// acted on: a press reports through the action bar and toggles a setting, and holding the guard
+/// The `Core` guard is taken only while the handles are read or stored, never while a press is
+/// acted on: a press reports through the action bar and changes a setting, and holding the guard
 /// across those would risk a second lock on the same `Core` from a callback.
-fn poll_keys(host: &mut dyn ClientHost, core: &mut Core, this: &Mod, prefs: MapPrefs) {
+fn poll_keys(
+    host: &mut dyn ClientHost,
+    core: &mut Core,
+    this: &Mod,
+    prefs: MapPrefs,
+    zoom_key: Option<SettingKey>,
+) {
     if !prefs.enabled {
         return;
     }
-    let ids = [KEY_GUI, KEY_TOGGLE];
-    let mut pressed = [false; 2];
+    let ids = [KEY_GUI, KEY_TOGGLE, KEY_ZOOM_IN, KEY_ZOOM_OUT];
+    let mut pressed = [false; 4];
+    let mut seen = [None; 4];
     for (index, id) in ids.iter().enumerate() {
         let handle = match index {
             0 => core.gui_key,
-            _ => core.toggle_key,
+            1 => core.toggle_key,
+            2 => core.zoom_in_key,
+            _ => core.zoom_out_key,
         };
         let handle = match handle {
             Some(handle) => handle,
             None => match host.mod_key_mapping(MOD_ID, id) {
-                Ok(handle) => {
-                    if index == 0 {
-                        core.gui_key = Some(handle);
-                    } else {
-                        core.toggle_key = Some(handle);
-                    }
-                    handle
-                }
+                Ok(handle) => handle,
                 Err(_) => continue,
             },
         };
+        seen[index] = Some(handle);
         match handle.consume_click(host) {
             Ok(clicked) => pressed[index] = clicked,
-            Err(_) => {
-                if index == 0 {
-                    core.gui_key = None;
-                } else {
-                    core.toggle_key = None;
-                }
-            }
+            // A refused read means the handle is stale; it is resolved again next tick.
+            Err(_) => seen[index] = None,
         }
     }
+    core.gui_key = seen[0];
+    core.toggle_key = seen[1];
+    core.zoom_in_key = seen[2];
+    core.zoom_out_key = seen[3];
+
     if pressed[0] {
         let _ = host.mod_screen_open(MOD_ID);
     }
     if pressed[1] {
         let key = this.settings.enabled.get().copied();
         let _ = Mod::toggle_map(host, key);
+    }
+    if pressed[2] {
+        Mod::zoom_by(host, core, zoom_key, 1);
+    }
+    if pressed[3] {
+        Mod::zoom_by(host, core, zoom_key, -1);
     }
 }
 
@@ -812,8 +912,8 @@ mod tests {
         assert!(d.enabled);
         assert!(!d.cave_mode, "surface map first, cave slice is opt-in");
         assert!(!d.radar, "radar never starts on by itself");
-        assert!(d.map_size >= map_core::MIN_SIZE && d.map_size <= map_core::MAX_SIZE);
-        assert!(d.map_size.is_multiple_of(2));
+        assert_eq!(map_core::ZOOMS[map_core::DEFAULT_ZOOM], 1.0);
+        assert!(d.hillshade, "relief is what makes the map read as land");
     }
 
     #[test]

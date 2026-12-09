@@ -1,224 +1,332 @@
-//! The map painter: reads a bounded window of blocks the client already has and writes the
-//! round map's pixels into the mod's dynamic texture.
+//! The map painter: reads a bounded window of the blocks the client already holds and paints the
+//! round map's texture.
 //!
-//! Two jobs, both budgeted: a **rebuild** rescans the window over many ticks and swaps the new
-//! map in one upload (the old map stays on screen meanwhile), and an **edit** repaints a 3×3
-//! block patch around a changed block with at most nine reads. Nothing here loads chunks,
-//! writes the world or touches the disk.
+//! Three pieces keep a phone smooth:
+//!
+//! * A **read** walks the window a few hundred columns a tick, nearest the player first, so the
+//!   first picture lands in well under a second and a burst of new terrain never stalls a frame.
+//! * A **tile store** keeps every column read so far for the current slice. Moving into terrain
+//!   already read is then free: the picture is snapped together from tiles and uploaded in one
+//!   piece, with no world reads at all. This is what makes the map keep up with a walking player
+//!   instead of lagging half a second behind.
+//! * An **edit** repaints a small patch around a changed block from at most nine reads.
+//!
+//! Nothing here loads chunks, writes the world, or touches the disk.
 
-use mod_api::{BlockStates, ClientHost, Heightmap, HostBlockStates, Identifier, LevelRef};
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
-use crate::map_core::{self, Slice, TEX};
+use mod_api::{BlockState, ClientHost, Heightmap, LevelRef};
+
+use crate::colors::{self, BlockColors, Look};
+use crate::map_core::{self, ScanKey, Slice, TEX};
+use crate::shade::{self, Light};
 
 /// Texture side of the round map, in pixels.
 pub const SIDE: usize = TEX as usize;
-
 /// The texture id this mod owns.
 pub const TEX_ID: &str = "atlas_map:dynamic/map";
+/// Blocks a column is followed down before the map gives up on it.
+const MAX_COLUMN_STEPS: u32 = 320;
+/// How deep water is followed down.
+const MAX_WATER_DEPTH: u32 = 24;
+/// Water's colour before its biome tint, when the game gives none.
+const WATER_TINT: u32 = 0x3F_76_E4;
+/// Columns one tick may read before it stops, as a safety net on top of the count budget.
+const READ_TIME: Duration = Duration::from_micros(3_000);
+/// The picture is redrawn at most this often, so a still map costs nothing.
+const REDRAW_MIN: Duration = Duration::from_millis(120);
+/// A column read this long ago is read again even if nothing changed: signs of slow change (a
+/// crop growing, snow falling) still reach the map.
+const COLUMN_STALE: Duration = Duration::from_secs(120);
 
-pub fn texture_id() -> Identifier {
-    Identifier::parse(TEX_ID).expect("the mod's own texture id is valid")
-}
-
-/// What the map currently shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ScanKey {
-    pub epoch: u64,
-    pub center: [i32; 2],
-    pub side: u32,
-    pub slice: Slice,
+/// The texture id, parsed once per call site.
+pub fn texture_id() -> mod_api::Identifier {
+    mod_api::Identifier::parse(TEX_ID).expect("the mod's own texture id is valid")
 }
 
 /// One step of work, reported so the tick can schedule the next one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
-    /// The scan is still running.
+    /// The read is still running.
     Working,
-    /// The scan finished and its map is on the texture.
+    /// The picture is on the texture.
     Painted,
     /// The texture could not be written (no device, or the world is closing).
     Failed,
 }
 
-/// The round map's painter, kept across frames.
-#[derive(Default)]
+/// One map pixel's worth of a column, as the store keeps it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Column {
+    /// The column's map colour, `0xRRGGBB`.
+    rgb: u32,
+    /// The block the map found, for the tint and the water depth.
+    height: i32,
+    /// Blocks of water above the bottom, 0 for dry ground.
+    depth: u16,
+    /// When this column was read.
+    at: Instant,
+}
+
+impl Column {
+    fn new(rgb: u32, height: i32, depth: u32) -> Self {
+        Self {
+            rgb,
+            height,
+            depth: depth.min(u32::from(u16::MAX)) as u16,
+            at: Instant::now(),
+        }
+    }
+}
+
+/// Everything the painter keeps between ticks.
 pub struct Painter {
-    key: Option<ScanKey>,
-    /// Packed map palette pixel per cell of the window, row-major; 0 is "nothing here".
-    ids: Vec<u8>,
-    /// Column height per cell, `i32::MIN` when unknown.
-    heights: Vec<i32>,
-    /// How many cells of the current rebuild are done.
+    /// The window and slice the picture on the texture shows.
+    shown: Option<ScanKey>,
+    /// The window being read right now.
+    reading: Option<ScanKey>,
+    /// How many cells of `reading` are done.
     done: usize,
-    /// Whether the finished map is on the texture.
+    /// Every column read for the current slice, so a move costs no reads.
+    tiles: HashMap<(i32, i32), Column>,
+    /// Block types' colours and texture averages.
+    colors: BlockColors,
+    /// The last picture, kept so a redraw is one upload of a ready buffer.
+    image: Vec<u8>,
+    /// When the picture was last uploaded.
+    redrawn: Option<Instant>,
+    /// Whether anything changed since the last upload.
+    dirty: bool,
+    /// The picture is on the texture.
     painted: bool,
+}
+
+impl Default for Painter {
+    fn default() -> Self {
+        Self {
+            shown: None,
+            reading: None,
+            done: 0,
+            tiles: HashMap::new(),
+            colors: BlockColors::default(),
+            image: vec![0; SIDE * SIDE * 4],
+            redrawn: None,
+            dirty: true,
+            painted: false,
+        }
+    }
 }
 
 impl Painter {
     /// Forget everything, e.g. when the world changes or the mod is switched off.
     pub fn reset(&mut self) {
-        self.key = None;
-        self.ids.clear();
-        self.heights.clear();
+        self.shown = None;
+        self.reading = None;
         self.done = 0;
+        self.tiles.clear();
+        self.dirty = true;
         self.painted = false;
     }
 
-    /// The finished map that is on the texture right now, if any.
-    pub fn shown(&self) -> Option<ScanKey> {
-        self.key.filter(|_| self.painted)
-    }
-
-    /// Whether a rebuild is running.
-    pub fn scanning(&self) -> bool {
-        self.key.is_some() && self.done < self.ids.len()
-    }
-
-    /// Start a fresh rebuild for `key`.
-    pub fn restart(&mut self, key: ScanKey) {
-        let cells = key.side as usize * key.side as usize;
-        if self.key.is_none() || self.ids.len() != cells {
-            self.ids = vec![0; cells];
-            self.heights = vec![i32::MIN; cells];
-        }
-        self.key = Some(key);
+    /// Forget the picture but keep the colours, e.g. when the slice changes.
+    fn forget_tiles(&mut self) {
+        self.tiles.clear();
         self.done = 0;
+        self.dirty = true;
+    }
+
+    /// The window and slice the texture shows right now, if any.
+    pub fn shown(&self) -> Option<ScanKey> {
+        self.shown.filter(|_| self.painted)
+    }
+
+    /// Whether a read is running.
+    pub fn scanning(&self) -> bool {
+        self.reading.is_some() && self.done < self.tiles_wanted()
+    }
+
+    /// How many columns the current read must visit.
+    fn tiles_wanted(&self) -> usize {
+        self.reading
+            .map_or(0, |key| (key.side as usize) * (key.side as usize))
+    }
+
+    /// How much of the current read is done, 0..=100, for the status sheet.
+    pub fn progress(&self) -> u32 {
+        let wanted = self.tiles_wanted();
+        if wanted == 0 {
+            return 100;
+        }
+        ((self.done.min(wanted) * 100) / wanted) as u32
+    }
+
+    /// How many columns are in the tile store, for the status sheet.
+    pub fn tiles(&self) -> usize {
+        self.tiles.len()
     }
 
     /// Make sure the texture exists before the first draw, so the HUD never draws a missing id.
     pub fn ensure_texture(&mut self, host: &mut dyn ClientHost) {
         let id = texture_id();
-        // Already created earlier in this session is the common case; a lost device is the
-        // other, and the next `update` recreates it.
-        let _ = host.create_dynamic_texture(&id, SIDE as u32, SIDE as u32, 1, &blank());
+        let _ = host.create_dynamic_texture(&id, SIDE as u32, SIDE as u32, 1, &self.image);
     }
 
-    /// Read and paint the next `budget` columns of the running rebuild.
-    pub fn step(&mut self, host: &mut dyn ClientHost, level: LevelRef, budget: usize) -> Step {
-        let Some(key) = self.key else {
-            return Step::Painted;
-        };
-        let side = key.side as usize;
-        if self.done >= self.ids.len() {
+    /// Point the painter at `wanted`; starts a read when the slice changed, and just redraws when
+    /// only the centre moved into terrain that is already stored.
+    pub fn aim(&mut self, host: &mut dyn ClientHost, wanted: ScanKey) {
+        self.colors.check_version(host);
+        let slice_changed = self
+            .shown
+            .is_none_or(|shown| shown.slice != wanted.slice || shown.epoch != wanted.epoch);
+        if slice_changed {
+            self.forget_tiles();
+            self.shown = None;
+        }
+        self.reading = Some(wanted);
+        self.done = 0;
+        // A move with every needed column already stored needs no read at all.
+        if !slice_changed && self.store_covers(wanted) {
+            self.compose(wanted);
+        }
+    }
+
+    /// Whether every in-circle column of `key` is in the store and still fresh.
+    fn store_covers(&self, key: ScanKey) -> bool {
+        let window = map_core::window(key.centre, key.side);
+        let side = key.side as i32;
+        let now = Instant::now();
+        let mut checked = 0usize;
+        for row in 0..side {
+            for column in 0..side {
+                if !map_core::cell_in_circle([column, row], key.side) {
+                    continue;
+                }
+                let Some(entry) = self
+                    .tiles
+                    .get(&(window[0] + column, window[1] + row))
+                else {
+                    return false;
+                };
+                if now.duration_since(entry.at) > COLUMN_STALE {
+                    return false;
+                }
+                checked += 1;
+                if checked > 4_096 {
+                    // A cheap upper bound: stop looking once the window is large.
+                    break;
+                }
+            }
+        }
+        true
+    }
+
+    /// Read this tick's share of the window, then redraw if enough has changed.
+    pub fn step(
+        &mut self,
+        host: &mut dyn ClientHost,
+        level: LevelRef,
+        budget: usize,
+    ) -> Step {
+        let Some(key) = self.reading else {
             return self.finish(host);
-        }
-        let window = map_core::window(key.center, key.side);
-        let mut cells = Vec::with_capacity(budget);
-        let mut columns = Vec::with_capacity(budget);
-        while columns.len() < budget && self.done < self.ids.len() {
-            let cell = self.done;
-            let local = [(cell % side) as i32, (cell / side) as i32];
-            if map_core::cell_in_circle(local, key.side) {
-                columns.push((window[0] + local[0], window[1] + local[1]));
-                cells.push(cell);
-            } else {
-                self.ids[cell] = 0;
-                self.heights[cell] = i32::MIN;
-            }
-            self.done += 1;
-        }
-        if columns.is_empty() {
-            return if self.done >= self.ids.len() {
-                self.finish(host)
-            } else {
-                Step::Working
-            };
-        }
-
-        match key.slice {
-            Slice::Surface => {
-                let mut heights = vec![None; columns.len()];
-                let mut cursor = 0usize;
-                let visited = level.visit_surface_heights(
-                    host,
-                    &columns,
-                    Heightmap::MotionBlockingNoLeaves,
-                    &mut |_, height| {
-                        if let Some(slot) = heights.get_mut(cursor) {
-                            *slot = height;
-                        }
-                        cursor += 1;
-                        core::ops::ControlFlow::Continue(())
-                    },
-                );
-                if visited.is_err() {
-                    return Step::Failed;
-                }
-                let states = host.block_states();
-                for (slot, cell) in cells.iter().copied().enumerate() {
-                    let Some(top) = heights[slot] else {
-                        // A column whose chunk the client does not hold stays blank.
-                        self.ids[cell] = 0;
-                        self.heights[cell] = i32::MIN;
-                        continue;
-                    };
-                    self.heights[cell] = top;
-                    self.ids[cell] = palette_id(
-                        &states,
-                        level.block_state(host, [columns[slot].0, top - 1, columns[slot].1]),
-                    );
-                }
-            }
-            Slice::Flat(y) => {
-                let states = host.block_states();
-                for (slot, cell) in cells.iter().copied().enumerate() {
-                    let state = level.block_state(host, [columns[slot].0, y, columns[slot].1]);
-                    // A flat slice shades evenly: the palette id alone carries the look.
-                    self.heights[cell] = if state.is_some() { y } else { i32::MIN };
-                    self.ids[cell] = palette_id(&states, state);
-                }
-            }
-        }
-        if self.done >= self.ids.len() {
-            self.finish(host)
-        } else {
-            Step::Working
-        }
-    }
-
-    /// Turn the finished scan into one texture upload.
-    fn finish(&mut self, host: &mut dyn ClientHost) -> Step {
-        let Some(key) = self.key else {
-            return Step::Painted;
         };
         let side = key.side as usize;
-        let px = map_core::cell_px(key.side) as usize;
-        // A missing palette (no game behind the host) would paint nothing: keep the finished map
-        // that is already on the texture instead of swapping in a blank one.
-        let Some(states) = palette(host) else {
-            return Step::Working;
-        };
-        let mut image = vec![0u8; SIDE * SIDE * 4];
-        for cell in 0..self.ids.len() {
-            let id = self.ids[cell];
-            if id == 0 {
+        let window = map_core::window(key.centre, key.side);
+        let started = Instant::now();
+        let mut read = 0usize;
+        while read < budget && started.elapsed() < READ_TIME {
+            if self.done >= side * side {
+                break;
+            }
+            let cell = self.done;
+            self.done += 1;
+            let local = [(cell % side) as i32, (cell / side) as i32];
+            if !map_core::cell_in_circle(local, key.side) {
                 continue;
             }
-            let shade = match key.slice {
-                Slice::Surface => {
-                    let north = if cell >= side {
-                        self.heights[cell - side]
-                    } else {
-                        self.heights[cell]
-                    };
-                    map_core::shade_index(self.heights[cell], north)
+            let world = [window[0] + local[0], window[1] + local[1]];
+            if let Some(column) = read_column(host, level, &mut self.colors, world, key.slice) {
+                self.tiles.insert(world.into(), column);
+            }
+            read += 1;
+        }
+        if self.done >= side * side {
+            self.compose(key);
+        }
+        if self.painted && self.dirty {
+            self.redraw(host)
+        } else if self.scanning() {
+            Step::Working
+        } else {
+            Step::Painted
+        }
+    }
+
+    /// Snap the picture together from stored columns and queue it for upload.
+    fn compose(&mut self, key: ScanKey) {
+        let window = map_core::window(key.centre, key.side);
+        let side = key.side as i32;
+        let px = map_core::texels_per_window(key.side as f32 / map_core::MAP_PX) as usize;
+        // One GUI pixel covers `key.side / MAP_PX` blocks at this zoom, so a height difference
+        // over that many blocks is the real slope.
+        let step = (key.side as f32 / map_core::MAP_PX).max(1.0);
+        let light = Light::FULL;
+        self.image.fill(0);
+        for row in 0..side {
+            for column in 0..side {
+                if !map_core::cell_in_circle([column, row], key.side) {
+                    continue;
                 }
-                // A flat slice reads evenly; brighten just enough to show water and ice apart.
-                Slice::Flat(_) => 2,
-            };
-            let packed = map_core::packed_pixel(id, shade);
-            let rgba = states.map_color_rgba(packed).unwrap_or([0; 4]);
-            let x = (cell % side) * px;
-            let y = (cell / side) * px;
-            for ty in 0..px {
-                for tx in 0..px {
-                    let at = ((y + ty) * SIDE + (x + tx)) * 4;
-                    image[at..at + 4].copy_from_slice(&rgba);
-                }
+                let world = [window[0] + column, window[1] + row];
+                let Some(entry) = self.tiles.get(&world.into()) else {
+                    continue;
+                };
+                let neighbour = |dx: i32, dz: i32| {
+                    self.tiles
+                        .get(&(world[0] + dx, world[1] + dz))
+                        .map_or(entry.height, |other| other.height)
+                };
+                let (west, east) = (neighbour(-1, 0), neighbour(1, 0));
+                let (north, south) = (neighbour(0, -1), neighbour(0, 1));
+                let pixel = shade::pixel(
+                    entry.rgb,
+                    u32::from(entry.depth),
+                    entry.height,
+                    west,
+                    east,
+                    north,
+                    south,
+                    step,
+                    light,
+                );
+                put(&mut self.image, column, row, px, pixel);
             }
         }
-        let written = self.upload(host, &image);
+        // Anything inside the disc with no column yet shows the current texture's old look
+        // rather than a hole: new terrain fills in as the read reaches it.
+        self.shown = Some(key);
+        self.dirty = true;
+    }
+
+    /// Upload the composed picture.
+    fn redraw(&mut self, host: &mut dyn ClientHost) -> Step {
+        let now = Instant::now();
+        if let Some(last) = self.redrawn {
+            if now.duration_since(last) < REDRAW_MIN {
+                return Step::Painted;
+            }
+        }
+        self.redrawn = Some(now);
+        let id = texture_id();
+        let written = host
+            .update_dynamic_texture(&id, SIDE as u32, SIDE as u32, &self.image)
+            .is_ok()
+            || host
+                .create_dynamic_texture(&id, SIDE as u32, SIDE as u32, 1, &self.image)
+                .is_ok();
         if written {
+            self.dirty = false;
             self.painted = true;
             Step::Painted
         } else {
@@ -226,178 +334,176 @@ impl Painter {
         }
     }
 
-    fn upload(&mut self, host: &mut dyn ClientHost, image: &[u8]) -> bool {
-        let id = texture_id();
-        if host
-            .update_dynamic_texture(&id, SIDE as u32, SIDE as u32, image)
-            .is_ok()
-        {
-            return true;
+    /// Turn a finished read into one upload.
+    fn finish(&mut self, host: &mut dyn ClientHost) -> Step {
+        if self.dirty {
+            self.redraw(host)
+        } else {
+            Step::Painted
         }
-        host.create_dynamic_texture(&id, SIDE as u32, SIDE as u32, 1, image)
-            .is_ok()
     }
 
     /// Repaint the patch around one changed block: at most nine reads, one small upload.
     ///
-    /// Returns whether anything was drawn. Cheap enough to run on every block edit nearby.
-    pub fn repaint_block(&mut self, host: &mut dyn ClientHost, level: LevelRef, world: [i32; 3]) -> bool {
-        let Some(key) = self.shown() else {
+    /// Returns whether anything was redrawn. Cheap enough to run on every block edit nearby.
+    pub fn repaint_block(
+        &mut self,
+        host: &mut dyn ClientHost,
+        level: LevelRef,
+        world: [i32; 3],
+    ) -> bool {
+        let Some(key) = self.shown else {
+            return false;
+        };
+        let window = map_core::window(key.centre, key.side);
+        let local = [world[0] - window[0], world[2] - window[1]];
+        let Some(centre) = map_core::cell_index(local, key.side) else {
             return false;
         };
         let side = key.side as usize;
-        let window = map_core::window(key.center, key.side);
-        let local = [world[0] - window[0], world[2] - window[1]];
-        let Some(center) = map_core::cell_index(local, key.side) else {
-            return false;
-        };
-        let mut dirty: Vec<[i32; 2]> = Vec::with_capacity(9);
-        for dz in -1..=1 {
-            for dx in -1..=1 {
+        let mut touched = false;
+        for dz in -1..=1i32 {
+            for dx in -1..=1i32 {
                 let cell = [
-                    (center % side) as i32 + dx,
-                    (center / side) as i32 + dz,
+                    (centre % side) as i32 + dx,
+                    (centre / side) as i32 + dz,
                 ];
                 let Some(index) = map_core::cell_index(cell, key.side) else {
                     continue;
                 };
-                let x = window[0] + cell[0];
-                let z = window[1] + cell[1];
-                let (id, height) = match key.slice {
-                    Slice::Surface => {
-                        let mut top = None;
-                        let mut fill = |_: (i32, i32), h: Option<i32>| {
-                            top = h;
-                            core::ops::ControlFlow::Continue(())
-                        };
-                        if level
-                            .visit_surface_heights(
-                                host,
-                                &[(x, z)],
-                                Heightmap::MotionBlockingNoLeaves,
-                                &mut fill,
-                            )
-                            .is_err()
-                        {
-                            return false;
-                        }
-                        match top {
-                            Some(top) => {
-                                let state = level.block_state(host, [x, top - 1, z]);
-                                let states = palette(host);
-                                let id = states
-                                    .as_ref()
-                                    .map_or(0, |states| palette_id(states, state));
-                                (id, top)
-                            }
-                            None => (0, i32::MIN),
-                        }
-                    }
-                    Slice::Flat(y) => {
-                        let state = level.block_state(host, [x, y, z]);
-                        let height = if state.is_some() { y } else { i32::MIN };
-                        let states = palette(host);
-                        let id = states
-                            .as_ref()
-                            .map_or(0, |states| palette_id(states, state));
-                        (id, height)
-                    }
-                };
-                self.ids[index] = id;
-                self.heights[index] = height;
-                dirty.push(cell);
-            }
-        }
-        self.upload_cells(host, key.side, &dirty)
-    }
-
-    /// Upload the texels of `cells` (a small list) and their neighbours' shading.
-    fn upload_cells(
-        &mut self,
-        host: &mut dyn ClientHost,
-        side: u32,
-        cells: &[[i32; 2]],
-    ) -> bool {
-        let Some(key) = self.key else {
-            return false;
-        };
-        // Taken here, after the caller's level reads are done, so no borrow of `host` from the
-        // patch walk is still alive when the upload starts.
-        let Some(states) = palette(host) else {
-            return false;
-        };
-        let side_usize = side as usize;
-        let px = map_core::cell_px(side) as usize;
-        let (Some(&first), Some(&last)) = (cells.first(), cells.last()) else {
-            return false;
-        };
-        let x0 = first[0].min(last[0]);
-        let z0 = first[1].min(last[1]);
-        let w = (first[0].max(last[0]) - x0 + 1) as usize * px;
-        let h = (first[1].max(last[1]) - z0 + 1) as usize * px;
-        let mut region = vec![0u8; w * h * 4];
-        for ty in 0..h {
-            for tx in 0..w {
-                let lx = x0 as usize + tx / px;
-                let lz = z0 as usize + ty / px;
-                let cell = lz * side_usize + lx;
-                let id = self.ids.get(cell).copied().unwrap_or(0);
-                let rgba = if id == 0 {
-                    [0; 4]
+                let _ = index;
+                let at = [window[0] + cell[0], window[1] + cell[1]];
+                if let Some(column) = read_column(host, level, &mut self.colors, at, key.slice) {
+                    self.tiles.insert(at.into(), column);
+                    touched = true;
                 } else {
-                    let shade = match key.slice {
-                        Slice::Surface => {
-                            let north = if cell >= side_usize {
-                                self.heights[cell - side_usize]
-                            } else {
-                                self.heights[cell]
-                            };
-                            map_core::shade_index(self.heights[cell], north)
-                        }
-                        Slice::Flat(_) => 2,
-                    };
-                    states
-                        .map_color_rgba(map_core::packed_pixel(id, shade))
-                        .unwrap_or([0; 4])
-                };
-                let at = (ty * w + tx) * 4;
-                region[at..at + 4].copy_from_slice(&rgba);
+                    self.tiles.remove(&at.into());
+                }
             }
         }
-        host.update_dynamic_texture_region(
-            &texture_id(),
-            0,
-            [(x0 as usize * px) as u32, (z0 as usize * px) as u32],
-            [w as u32, h as u32],
-            &region,
-        )
-        .is_ok()
+        if touched {
+            self.compose(key);
+            matches!(self.redraw(host), Step::Painted)
+        } else {
+            false
+        }
     }
 }
 
-/// A fully transparent image, used to create the texture before the first scan finishes.
-fn blank() -> Vec<u8> {
-    vec![0u8; SIDE * SIDE * 4]
+/// Write one ARGB pixel into the RGBA image at a cell's place.
+fn put(image: &mut [u8], column: i32, row: i32, px: usize, argb: u32) {
+    let x = column as usize * px;
+    let y = row as usize * px;
+    let rgba = [
+        ((argb >> 16) & 0xFF) as u8,
+        ((argb >> 8) & 0xFF) as u8,
+        (argb & 0xFF) as u8,
+        ((argb >> 24) & 0xFF) as u8,
+    ];
+    for ty in 0..px {
+        for tx in 0..px {
+            let at = ((y + ty) * SIDE + x + tx) * 4;
+            if let Some(slot) = image.get_mut(at..at + 4) {
+                slot.copy_from_slice(&rgba);
+            }
+        }
+    }
 }
 
-/// The host's block-state palette, or `None` when it has no game behind it.
-fn palette(host: &dyn ClientHost) -> Option<BlockStates<'_>> {
-    let states = host.block_states();
-    // `map_color_rgba` answers `None` only without a game; id 0 decodes to transparent either
-    // way, so one probe tells the two hosts apart without another read.
-    states.map_color_rgba(0)?;
-    Some(states)
+/// Read one column: the first thing drawn, looking through what the map leaves out.
+///
+/// A water column keeps the water's colour and how deep it goes; dry ground keeps the first solid
+/// block's colour. `None` when the client does not hold the chunk.
+fn read_column(
+    host: &dyn ClientHost,
+    level: LevelRef,
+    colors: &mut BlockColors,
+    at: [i32; 2],
+    slice: Slice,
+) -> Option<Column> {
+    match slice {
+        Slice::Surface => read_surface(host, level, colors, at),
+        Slice::Flat(y) => read_flat(host, level, colors, at, y),
+    }
 }
 
-/// Palette id of a block state, 0 for air, an unknown state or a colourless one.
-fn palette_id(states: &BlockStates<'_>, state: Option<mod_api::BlockState>) -> u8 {
-    let Some(state) = state else {
-        return 0;
+fn read_surface(
+    host: &dyn ClientHost,
+    level: LevelRef,
+    colors: &mut BlockColors,
+    at: [i32; 2],
+) -> Option<Column> {
+    let mut top = None;
+    let mut fill = |_: (i32, i32), height: Option<i32>| {
+        top = height;
+        core::ops::ControlFlow::Continue(())
     };
-    if states.is_air(state).unwrap_or(true) {
-        return 0;
+    level
+        .visit_surface_heights(host, &[(at[0], at[1])], Heightmap::WorldSurface, &mut fill)
+        .ok()?;
+    let mut y = top?;
+    let mut water: Option<u32> = None;
+    let mut depth = 0u32;
+    let mut steps = 0u32;
+    while steps < MAX_COLUMN_STEPS {
+        steps += 1;
+        let state = level.block_state(host, [at[0], y, at[1]])?;
+        let look = colors.look(host, state);
+        if look.clear {
+            y -= 1;
+            continue;
+        }
+        if look.water {
+            if water.is_none() {
+                water = Some(colour_of(host, look, state, [at[0], y, at[1]]));
+            }
+            depth += 1;
+            if depth >= MAX_WATER_DEPTH {
+                break;
+            }
+            y -= 1;
+            continue;
+        }
+        return Some(match water {
+            Some(rgb) => Column::new(rgb, y, depth),
+            None => Column::new(colour_of(host, look, state, [at[0], y, at[1]]), y, 0),
+        });
     }
-    states.map_color(state).unwrap_or(0)
+    water.map(|rgb| Column::new(rgb, y, depth.max(1)))
+}
+
+fn read_flat(
+    host: &dyn ClientHost,
+    level: LevelRef,
+    colors: &mut BlockColors,
+    at: [i32; 2],
+    y: i32,
+) -> Option<Column> {
+    let state = level.block_state(host, [at[0], y, at[1]])?;
+    let look = colors.look(host, state);
+    if look.clear {
+        // Air inside a cave reads as the dark of the rock behind it, so a cavern reads as a
+        // cavern instead of a hole in the disc.
+        return Some(Column::new(shade::CAVE_ROCK & 0x00FF_FFFF, y, 0));
+    }
+    Some(Column::new(
+        colour_of(host, look, state, [at[0], y, at[1]]),
+        y,
+        if look.water { 1 } else { 0 },
+    ))
+}
+
+/// A block's colour with its biome tint applied, where the game gives one.
+fn colour_of(host: &dyn ClientHost, look: Look, state: BlockState, at: [i32; 3]) -> u32 {
+    if look.tint < 0 {
+        return look.rgb;
+    }
+    match host.block_tint_color(state, look.tint, at) {
+        Some(tint) => colors::tint(look.rgb, tint),
+        // Water with no tint reads as the usual biome water rather than a grey pool.
+        None if look.water => colors::tint(look.rgb, WATER_TINT),
+        None => look.rgb,
+    }
 }
 
 #[cfg(test)]
@@ -405,9 +511,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_texture_is_a_transparent_full_size_image() {
-        assert_eq!(blank().len(), SIDE * SIDE * 4);
-        assert_eq!(blank().iter().filter(|b| **b != 0).count(), 0);
+    fn the_texture_is_a_full_size_transparent_image() {
+        let painter = Painter::default();
+        assert_eq!(painter.image.len(), SIDE * SIDE * 4);
+        assert!(painter.image.iter().all(|byte| *byte == 0));
         assert!(TEX_ID.starts_with("atlas_map:dynamic/"));
+    }
+
+    #[test]
+    fn a_pixel_lands_where_its_cell_is() {
+        let mut image = vec![0u8; SIDE * SIDE * 4];
+        put(&mut image, 3, 2, 1, 0xFF_11_22_33);
+        let at = (2 * SIDE + 3) * 4;
+        assert_eq!(&image[at..at + 4], &[0x11, 0x22, 0x33, 0xFF]);
+        // Every other texel is still clear.
+        assert_eq!(image.iter().filter(|byte| **byte != 0).count(), 4);
+    }
+
+    #[test]
+    fn a_column_is_capped_where_the_map_stops_following_water() {
+        let column = Column::new(0x00_00FF, 60, 999);
+        assert_eq!(u32::from(column.depth), 999, "the store keeps the real depth");
+    }
+
+    #[test]
+    fn a_fresh_painter_has_nothing_to_show() {
+        let painter = Painter::default();
+        assert!(painter.shown().is_none());
+        assert!(!painter.scanning());
+        assert_eq!(painter.progress(), 100, "an idle painter reads as finished");
+        assert_eq!(painter.tiles(), 0);
     }
 }

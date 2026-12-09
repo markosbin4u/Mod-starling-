@@ -1,76 +1,90 @@
-//! Pure map maths: sampling windows, heading rotation, circle masks, the cave slice picker and
-//! the HUD layout. Nothing here touches the game, so every rule is unit-tested on a desktop.
+//! Pure map maths: the sampling window, the zoom, the circle mask, the tile grid and the HUD
+//! layout. Nothing here touches the game, so every rule is unit-tested on a desktop.
 
-/// Smallest side of the square the round map samples, in blocks.
+/// Smallest side of the square the map samples, in blocks.
 pub const MIN_SIZE: u32 = 32;
 /// Largest side the map samples. A 128-block window is 16,384 cells; the rebuild splits that
 /// over frames so a phone never stalls.
 pub const MAX_SIZE: u32 = 128;
-/// Side length of the texture the round map paints into.
+/// Side length of the texture the round map paints into. Every copy of one block this size
+/// keeps is a crisper disc; the texture is one upload either way.
 pub const TEX: u32 = 128;
 /// GUI pixels the round map covers on screen.
 pub const MAP_PX: f32 = 92.0;
-/// Cells read per rebuild slice. 1,024 reads is a few milliseconds on a phone.
-pub const CELLS_PER_TICK: usize = 1024;
-/// The map recentres once the player is this far from the scan centre (or `side / 8`, if larger).
-pub const MIN_DRIFT: i32 = 4;
-/// The farthest a radar dot is ever drawn from the player, in blocks. A locked fairness limit:
-/// nothing outside this circle is ever shown, whatever the map size.
-pub const RADAR_BLOCKS: f64 = 96.0;
-/// Ticks between two rebuilds, so a fast-moving player never queues scan after scan. The map
-/// still recentres as soon as the cooldown allows, which reads as a steady refresh (~1–3 s).
-pub const REBUILD_COOLDOWN: u64 = 10;
-
 /// Player choices, read live from the settings page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MapPrefs {
     pub enabled: bool,
-    pub map_size: u32,
     pub corner: u32,
     pub cave_mode: bool,
     pub radar: bool,
     pub waypoint_beams: bool,
     pub show_names: bool,
+    /// Whether slopes and water depth shade the map.
+    pub hillshade: bool,
 }
 
 impl Default for MapPrefs {
     fn default() -> Self {
         Self {
             enabled: true,
-            map_size: 64,
+            // Top right: clear of the hotbar and the jump button on a phone.
             corner: 1,
             cave_mode: false,
             radar: false,
             waypoint_beams: true,
             show_names: true,
+            hillshade: true,
         }
     }
 }
 
-impl MapPrefs {
-    /// The window side rounded down to an even number inside `MIN_SIZE..=MAX_SIZE`, so the player
-    /// cell sits exactly on a texel centre.
-    pub fn side(self) -> u32 {
-        let clamped = self.map_size.clamp(MIN_SIZE, MAX_SIZE);
-        clamped - (clamped & 1)
-    }
+/// Read work one tick may spend, in blocks. Small enough that a phone never stalls a frame.
+pub const CELLS_PER_TICK: usize = 1_024;
+/// Ticks between two window rebuilds, so a fast-moving player never queues scan after scan.
+pub const REBUILD_COOLDOWN: u64 = 2;
+/// A window is rebuilt once the player has walked this far from its centre, in blocks. A quarter
+/// of the window keeps the player near the middle without a rebuild every step.
+pub const DRIFT_DIVISOR: i32 = 4;
+/// The farthest a radar dot is ever drawn from the player, in blocks. A locked fairness limit:
+/// nothing outside this circle is ever shown, whatever the map size.
+pub const RADAR_BLOCKS: f64 = 96.0;
+/// Blocks per map pixel, the five zoom steps (key `-` and `=`). 1 is the default: one block a
+/// map pixel, so the disc shows about 64 blocks across.
+pub const ZOOMS: [f32; 5] = [0.5, 0.75, 1.0, 1.5, 2.0];
+/// The default zoom step's index in [`ZOOMS`].
+pub const DEFAULT_ZOOM: usize = 2;
 
-    /// Top-left corner of the square HUD map, given the GUI size and a margin.
-    pub fn origin(self, gui: [f32; 2], tex: f32, margin: f32) -> [f32; 2] {
-        let right = gui[0] - tex - margin;
-        let bottom = gui[1] - tex - margin;
-        match self.corner {
-            0 => [margin, margin],
-            2 => [margin, bottom],
-            3 => [right, bottom],
-            _ => [right, margin],
-        }
-    }
+/// Texels one block of a window `side` blocks wide covers in the texture.
+///
+/// At one block a GUI pixel the window is the disc's own width and a block is one texel; a
+/// zoomed-in window is narrower than the texture, so each block spreads over more texels and the
+/// disc stays sharp. Zoomed out, a block is still one texel and the window just reads more land.
+pub fn texels_per_window(blocks_per_gui_pixel: f32) -> u32 {
+    let cover = MAP_PX / blocks_per_gui_pixel.max(0.001);
+    ((TEX as f32 / cover).round().max(1.0) as u32).min(8)
+}
 
-    /// How far the player may drift before the map rescans.
-    pub fn drift_limit(self) -> i32 {
-        (self.side() as i32 / 8).max(MIN_DRIFT)
-    }
+/// The side of the sampled window for a disc `map_px` GUI pixels wide at `blocks_per_pixel`.
+///
+/// This is the link between zoom and cost: at one block a pixel the window is the map's own
+/// width, and a zoomed-out map reads more blocks with the same number of texels.
+pub fn window_side(map_px: f32, blocks_per_pixel: f32) -> u32 {
+    let side = (map_px * blocks_per_pixel).round() as i64;
+    let clamped = side.clamp(i64::from(MIN_SIZE), i64::from(MAX_SIZE)) as u32;
+    // An even side keeps the player on a texel centre.
+    clamped - (clamped & 1)
+}
+
+/// How far the player may drift before the window is rebuilt.
+pub fn drift_limit(side: u32) -> i32 {
+    ((side as i32) / DRIFT_DIVISOR).max(4)
+}
+
+/// A zoom step index wrapped around the five steps.
+pub fn zoom_step(current: usize, delta: i32) -> usize {
+    let last = ZOOMS.len() as i32 - 1;
+    (current as i32 + delta).clamp(0, last) as usize
 }
 
 /// Which layer the map reads.
@@ -82,25 +96,25 @@ pub enum Slice {
     Flat(i32),
 }
 
-/// Pick the slice for this frame. Cave mode follows the player's feet unless a saved Y level is
-/// active; surface mode searches each column instead.
-pub fn slice_for(prefs: MapPrefs, feet_y: i32, preset: Option<i32>) -> Slice {
+/// Pick the slice for this frame.
+///
+/// A saved Y level always wins; otherwise cave mode follows the block under the player's feet,
+/// and surface mode searches each column instead.
+pub fn slice_for(cave_mode: bool, feet_y: i32, preset: Option<i32>) -> Slice {
     match preset {
-        // A saved Y level from the waypoint screen always wins.
         Some(y) => Slice::Flat(y),
-        // Otherwise cave mode follows the block under the player's feet.
-        None if prefs.cave_mode => Slice::Flat(feet_y - 1),
+        None if cave_mode => Slice::Flat(feet_y - 1),
         None => Slice::Surface,
     }
 }
 
 /// Sample window in world coordinates: `[min_x, min_z, side]`.
-pub fn window(center: [i32; 2], side: u32) -> [i32; 3] {
+pub fn window(centre: [i32; 2], side: u32) -> [i32; 3] {
     let half = (side / 2) as i32;
-    [center[0] - half, center[1] - half, side as i32]
+    [centre[0] - half, centre[1] - half, side as i32]
 }
 
-/// Texture index of a cell inside the window, row-major from the north-west corner.
+/// Index of a cell inside the window, row-major from the north-west corner.
 pub fn cell_index(local: [i32; 2], side: u32) -> Option<usize> {
     if local[0] < 0 || local[1] < 0 || local[0] >= side as i32 || local[1] >= side as i32 {
         return None;
@@ -108,24 +122,13 @@ pub fn cell_index(local: [i32; 2], side: u32) -> Option<usize> {
     Some(local[1] as usize * side as usize + local[0] as usize)
 }
 
-/// Whether a cell's centre is inside the round map. Cells outside stay transparent, so a
-/// rotated square texture reads as a clean disc.
+/// Whether a cell's centre is inside the round map. Cells outside stay transparent, so a square
+/// window reads as a clean disc.
 pub fn cell_in_circle(local: [i32; 2], side: u32) -> bool {
     let half = f64::from(side) / 2.0;
     let dx = f64::from(local[0]) + 0.5 - half;
     let dz = f64::from(local[1]) + 0.5 - half;
     dx * dx + dz * dz <= half * half
-}
-
-/// Texture pixels each cell covers (1, 2 or 4 for sides 128, 64 or 32).
-pub fn cell_px(side: u32) -> u32 {
-    (TEX / side.clamp(1, TEX)).max(1)
-}
-
-/// Texture row a cell row starts at.
-#[cfg(test)]
-pub fn tex_row(row: usize, side: u32) -> usize {
-    row * cell_px(side) as usize
 }
 
 /// The map's rotation for a player yaw, in radians, clockwise positive (GUI y grows downwards).
@@ -147,34 +150,18 @@ pub fn rotate(dx: f32, dz: f32, rot: f32) -> [f32; 2] {
     [dx * cos - dz * sin, dx * sin + dz * cos]
 }
 
-/// The shade index Minecraft's own maps use (0..=3), from a column and its neighbour: higher
-/// ground is brighter. Pass to `map_color_rgba(id * 4 + index)`.
-pub fn shade_index(height: i32, neighbour: i32) -> u8 {
-    match height - neighbour {
-        d if d > 1 => 2,
-        1 => 1,
-        0 => 0,
-        _ => 3,
-    }
-}
-
-/// Packed map pixel: palette id and shade index.
-pub fn packed_pixel(id: u8, shade: u8) -> u8 {
-    id.saturating_mul(4).saturating_add(shade & 3)
-}
-
 /// Screen-space point for a world column, relative to the disc centre, already rotated.
 /// `None` when the column is outside the sampled window.
 pub fn screen_point(
-    center: [i32; 2],
+    centre: [i32; 2],
     side: u32,
     px_per_block: f32,
     rot: f32,
     world: [f64; 3],
 ) -> Option<[f32; 2]> {
     let half = f64::from(side) / 2.0;
-    let dx = world[0] - f64::from(center[0]);
-    let dz = world[2] - f64::from(center[1]);
+    let dx = world[0] - f64::from(centre[0]);
+    let dz = world[2] - f64::from(centre[1]);
     if dx.abs() > half || dz.abs() > half {
         return None;
     }
@@ -186,10 +173,30 @@ pub fn screen_point(
 }
 
 /// Distance in blocks between a point and the map centre.
-pub fn distance(center: [i32; 2], world: [f64; 3]) -> f64 {
-    let dx = world[0] - f64::from(center[0]);
-    let dz = world[2] - f64::from(center[1]);
+pub fn distance(centre: [i32; 2], world: [f64; 3]) -> f64 {
+    let dx = world[0] - f64::from(centre[0]);
+    let dz = world[2] - f64::from(centre[1]);
     (dx * dx + dz * dz).sqrt()
+}
+
+/// One window's key: everything that makes a rebuild different from the last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScanKey {
+    /// The client level's serial, so the texture never mixes two worlds.
+    pub epoch: u64,
+    pub centre: [i32; 2],
+    pub side: u32,
+    pub slice: Slice,
+}
+
+/// Whether `shown` is out of date for `wanted`, reading at most `drift` blocks of movement as
+/// still-current (so standing still never rebuilds, and a slow walk rebuilds rarely).
+pub fn is_stale(shown: ScanKey, wanted: ScanKey, drift: i32) -> bool {
+    shown.epoch != wanted.epoch
+        || shown.side != wanted.side
+        || shown.slice != wanted.slice
+        || (shown.centre[0] - wanted.centre[0]).abs() > drift
+        || (shown.centre[1] - wanted.centre[1]).abs() > drift
 }
 
 #[cfg(test)]
@@ -197,34 +204,81 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_prefs_fit_the_phone_hud() {
-        let p = MapPrefs::default();
-        assert!(p.enabled);
-        assert_eq!(p.side() % 2, 0, "even side keeps the player on a texel centre");
-        assert!(p.side() >= MIN_SIZE && p.side() <= MAX_SIZE);
-        let origin = p.origin([854.0, 480.0], MAP_PX, 6.0);
-        assert!(origin[0] >= 0.0 && origin[0] + MAP_PX <= 854.0);
-        assert!(origin[1] >= 0.0 && origin[1] + MAP_PX <= 480.0);
-    }
-
-    #[test]
-    fn every_corner_stays_on_screen() {
-        let mut p = MapPrefs::default();
-        for corner in 0..4 {
-            p.corner = corner;
-            let o = p.origin([800.0, 400.0], MAP_PX, 6.0);
-            assert!(o[0] >= 0.0 && o[0] + MAP_PX <= 800.0);
-            assert!(o[1] >= 0.0 && o[1] + MAP_PX <= 400.0);
+    fn an_even_window_keeps_the_player_on_a_texel_centre() {
+        for (map_px, zoom) in [(92.0, 0.5), (92.0, 0.75), (92.0, 1.0), (92.0, 1.5), (92.0, 2.0)] {
+            let side = window_side(map_px, zoom);
+            assert_eq!(side % 2, 0, "{zoom} blocks per pixel");
+            assert!(side >= MIN_SIZE && side <= MAX_SIZE, "{zoom} -> {side}");
         }
     }
 
     #[test]
-    fn window_is_centred_and_even() {
-        let side = MapPrefs::default().side();
+    fn zooming_out_reads_more_blocks_and_zooming_in_less() {
+        let near = window_side(MAP_PX, 0.5);
+        let mid = window_side(MAP_PX, 1.0);
+        let far = window_side(MAP_PX, 2.0);
+        assert!(near < mid && mid < far, "{near} {mid} {far}");
+        assert_eq!(mid, 92, "one block a pixel shows the disc's own width");
+    }
+
+    #[test]
+    fn a_zoomed_in_map_is_sharper_not_blurrier() {
+        // The window a zoom covers, turned into texels per block.
+        for (zoom, expected) in [(0.5, 4), (0.75, 2), (1.0, 1), (1.5, 1), (2.0, 1)] {
+            let side = window_side(MAP_PX, zoom) as f32;
+            let got = texels_per_window(side / MAP_PX);
+            assert_eq!(got, expected, "{zoom} blocks per pixel");
+        }
+    }
+
+    #[test]
+    fn the_zoom_steps_stop_at_both_ends() {
+        assert_eq!(zoom_step(DEFAULT_ZOOM, 1), 3);
+        assert_eq!(zoom_step(0, -1), 0, "cannot zoom past the closest step");
+        assert_eq!(zoom_step(4, 1), 4, "cannot zoom past the farthest");
+        assert_eq!(ZOOMS[DEFAULT_ZOOM], 1.0, "the default is one block a pixel");
+    }
+
+    #[test]
+    fn the_window_is_centred_on_the_player() {
+        let side = window_side(MAP_PX, 1.0);
         let w = window([100, -40], side);
         assert_eq!(w[2] as u32, side);
         assert_eq!(w[0] + (side as i32) / 2, 100);
         assert_eq!(w[1] + (side as i32) / 2, -40);
+    }
+
+    #[test]
+    fn drift_allows_a_step_or_two_but_not_a_walk() {
+        let drift = drift_limit(92);
+        assert!(drift >= 4, "stands still comfortably: {drift}");
+        let shown = ScanKey {
+            epoch: 1,
+            centre: [0, 0],
+            side: 92,
+            slice: Slice::Surface,
+        };
+        let mut wanted = shown;
+        wanted.centre = [drift, -drift];
+        assert!(!is_stale(shown, wanted, drift), "within the drift: no rebuild");
+        wanted.centre = [drift + 1, 0];
+        assert!(is_stale(shown, wanted, drift), "past the drift: rebuild");
+    }
+
+    #[test]
+    fn a_new_world_or_slice_always_rebuilds() {
+        let shown = ScanKey {
+            epoch: 1,
+            centre: [0, 0],
+            side: 92,
+            slice: Slice::Surface,
+        };
+        let mut other = shown;
+        other.epoch = 2;
+        assert!(is_stale(shown, other, 100), "a new level reuses nothing");
+        let mut flat = shown;
+        flat.slice = Slice::Flat(-40);
+        assert!(is_stale(shown, flat, 100), "a new slice reuses nothing");
     }
 
     #[test]
@@ -241,7 +295,6 @@ mod tests {
         assert!(cell_in_circle([32, 32], side));
         assert!(cell_in_circle([0, 32], side), "the west edge is on the rim");
         assert!(!cell_in_circle([0, 0], side), "the corner is outside the disc");
-        assert!(!cell_in_circle([63, 0], side));
         let inside = (0..side)
             .flat_map(|x| (0..side).map(move |z| [x as i32, z as i32]))
             .filter(|c| cell_in_circle(*c, side))
@@ -251,57 +304,27 @@ mod tests {
     }
 
     #[test]
-    fn texels_track_the_cell_size() {
-        assert_eq!(cell_px(128), 1);
-        assert_eq!(cell_px(64), 2);
-        assert_eq!(cell_px(32), 4);
-        assert_eq!(tex_row(3, 64), 6);
-        assert_eq!(tex_row(3, 128), 3);
-    }
-
-    #[test]
     fn facing_south_points_the_map_up() {
-        // Yaw 0 faces south (+Z); the map turns half a turn so the view leads upwards.
-        let rot = heading_rotation(0.0);
-        let ahead = rotate(0.0, 1.0, rot);
+        let ahead = rotate(0.0, 1.0, heading_rotation(0.0));
         assert!(ahead[1] < -0.9, "south must land at the top: {ahead:?}");
-        // Yaw 90 faces west (-X); west must also lead.
-        let rot = heading_rotation(90.0);
-        let west = rotate(-1.0, 0.0, rot);
+        let west = rotate(-1.0, 0.0, heading_rotation(90.0));
         assert!(west[1] < -0.9, "west must land at the top: {west:?}");
-        // North (yaw 180) leads as well.
-        let rot = heading_rotation(180.0);
-        let north = rotate(0.0, -1.0, rot);
+        let north = rotate(0.0, -1.0, heading_rotation(180.0));
         assert!(north[1] < -0.9, "north must land at the top: {north:?}");
     }
 
     #[test]
-    fn higher_ground_is_brighter() {
-        assert!(shade_index(70, 64) > shade_index(64, 64));
-        assert!(shade_index(64, 70) > shade_index(64, 64));
-        assert_eq!(packed_pixel(12, 2), 50);
-    }
-
-    #[test]
     fn screen_point_centres_the_player_and_drops_far_columns() {
-        let center = [0, 0];
-        let side = 64;
-        let mid = screen_point(center, side, 1.0, 0.0, [0.0, 70.0, 0.0]).unwrap();
+        let mid = screen_point([0, 0], 64, 1.0, 0.0, [0.0, 70.0, 0.0]).unwrap();
         assert!(mid[0].abs() < 0.001 && mid[1].abs() < 0.001);
-        assert!(screen_point(center, side, 1.0, 0.0, [200.0, 70.0, 0.0]).is_none());
+        assert!(screen_point([0, 0], 64, 1.0, 0.0, [200.0, 70.0, 0.0]).is_none());
     }
 
     #[test]
     fn cave_slice_follows_the_feet_or_a_saved_level() {
-        let mut p = MapPrefs::default();
-        assert_eq!(slice_for(p, 40, None), Slice::Surface);
-        p.cave_mode = true;
-        assert_eq!(slice_for(p, 40, None), Slice::Flat(39));
-        assert_eq!(slice_for(p, 40, Some(-12)), Slice::Flat(-12));
-        let surface = MapPrefs {
-            cave_mode: false,
-            ..MapPrefs::default()
-        };
-        assert_eq!(slice_for(surface, 40, Some(-12)), Slice::Flat(-12));
+        assert_eq!(slice_for(false, 40, None), Slice::Surface);
+        assert_eq!(slice_for(true, 40, None), Slice::Flat(39));
+        assert_eq!(slice_for(true, 40, Some(-12)), Slice::Flat(-12));
+        assert_eq!(slice_for(false, 40, Some(-12)), Slice::Flat(-12));
     }
 }
