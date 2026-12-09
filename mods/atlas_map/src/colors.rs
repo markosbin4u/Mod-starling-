@@ -134,8 +134,9 @@ impl BlockColors {
     }
 
     fn work_out(&mut self, host: &dyn ClientHost, state: BlockState) -> Look {
+        // A borrowed id: the state owns its name, so no copy is needed here.
         let id = state.block().id(host).unwrap_or_default();
-        let path = id.split_once(':').map_or(id.as_str(), |(_, p)| p);
+        let path = id.rsplit(':').next().unwrap_or(id);
         if is_water(path) {
             return Look {
                 rgb: WATER_FALLBACK,

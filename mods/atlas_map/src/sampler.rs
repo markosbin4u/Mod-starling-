@@ -176,9 +176,9 @@ impl Painter {
     /// only the centre moved into terrain that is already stored.
     pub fn aim(&mut self, host: &mut dyn ClientHost, wanted: ScanKey) {
         self.colors.check_version(host);
-        let slice_changed = self
-            .shown
-            .is_none_or(|shown| shown.slice != wanted.slice || shown.epoch != wanted.epoch);
+        let slice_changed = self.shown.is_none_or(|shown| {
+            shown.slice != wanted.slice || shown.epoch != wanted.epoch
+        });
         if slice_changed {
             self.forget_tiles();
             self.shown = None;
@@ -271,7 +271,11 @@ impl Painter {
         // One GUI pixel covers `key.side / MAP_PX` blocks at this zoom, so a height difference
         // over that many blocks is the real slope.
         let step = (key.side as f32 / map_core::MAP_PX).max(1.0);
-        let light = Light::FULL;
+        let light = if key.hillshade {
+            Light::FULL
+        } else {
+            Light::FLAT
+        };
         self.image.fill(0);
         for row in 0..side {
             for column in 0..side {

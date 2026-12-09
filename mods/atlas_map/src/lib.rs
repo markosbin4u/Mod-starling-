@@ -25,13 +25,14 @@ use mod_api::{
     self, ClientBlockChangedEvent, ClientHost, ClientLevelLoadEvent, ClientLevelUnloadEvent,
     ClientSetupContext, ClientSetupEvent, ClientTickPreEvent, Command, Host, Hooks,
     KeyConflictContext, KeyRegistration, ModKeyMappingRef, Registrar, RegistrationContext,
-    RegisterClientCommandsEvent, RenderGuiPostEvent, ScreenInitPostEvent, ScreenRenderPostEvent,
+    MouseButtonPostEvent, RegisterClientCommandsEvent, RenderGuiPostEvent, ScreenInitPostEvent,
+    ScreenRenderPostEvent,
     SettingKey, SettingSpec, SubmitCustomGeometryEvent, Text, WorldDepth, WorldLine,
 };
 
-use crate::text::{tr0, tr1, tr2};
-use map_core::{MapPrefs, CELLS_PER_TICK};
-use sampler::{Painter, ScanKey};
+use crate::text::{tr0, tr1};
+use map_core::MapPrefs;
+use sampler::Painter;
 
 pub const MOD_ID: &str = "atlas_map";
 const CAT_MAP: &str = "atlas_map.settings.category";
@@ -73,14 +74,6 @@ fn choice(host: &dyn Host, slot: &OnceLock<SettingKey>, default: u32) -> u32 {
     slot.get()
         .and_then(|&key| host.setting_choice(key).ok())
         .unwrap_or(default)
-}
-
-fn number(host: &dyn Host, slot: &OnceLock<SettingKey>, default: f64) -> f64 {
-    let value = slot
-        .get()
-        .and_then(|&key| host.setting_f64(key).ok())
-        .unwrap_or(default);
-    if value.is_finite() { value } else { default }
 }
 
 /// Everything the map keeps between frames. One lock, so the HUD, the tick and the waypoint
@@ -298,7 +291,7 @@ impl Mod {
         let next = map_core::zoom_step(core.zoom, delta);
         core.zoom = next;
         if let Some(key) = key {
-            let _ = host.set_setting(key, mod_api::SettingValue::Choice(next as u32));
+            let _ = host.set_setting(key, mod_api::SettingValue::Choice(next));
         }
         let line = tr1(
             "msg.zoom",
@@ -594,6 +587,7 @@ impl Hooks for Mod {
             centre: [pos[0].floor() as i32, pos[2].floor() as i32],
             side,
             slice,
+            hillshade: prefs.hillshade,
         };
         // Re-aim whenever the window no longer matches: a new slice, a new zoom, or the player
         // walking far enough to matter. The painter itself decides whether that means reading
@@ -641,8 +635,9 @@ impl Hooks for Mod {
     /// This is the only place a HUD over the world can be clicked: `render_gui_post` draws but
     /// receives no input. A press inside one of the disc's buttons is acted on; anything else is
     /// left to the game, so the HUD never steals a tap meant for the world.
-    fn mouse_button_post(&self, host: &mut dyn ClientHost, button: i32, pressed: bool, _: u32) {
-        if button != 0 || !pressed || !host.on(MOD_ID) {
+    fn mouse_button_post(&self, host: &mut dyn ClientHost, event: &mut MouseButtonPostEvent) {
+        // Button 0 is the left button, which is also a finger on a touch screen.
+        if event.button != 0 || !event.pressed || !host.on(MOD_ID) {
             return;
         }
         // A screen (inventory, chat, the waypoint page) owns the pointer: leave it alone.

@@ -187,6 +187,9 @@ pub struct ScanKey {
     pub centre: [i32; 2],
     pub side: u32,
     pub slice: Slice,
+    /// Whether slopes and water depth shade the picture. Part of the key so turning it off
+    /// repaints at once instead of at the next move.
+    pub hillshade: bool,
 }
 
 /// Whether `shown` is out of date for `wanted`, reading at most `drift` blocks of movement as
@@ -195,6 +198,7 @@ pub fn is_stale(shown: ScanKey, wanted: ScanKey, drift: i32) -> bool {
     shown.epoch != wanted.epoch
         || shown.side != wanted.side
         || shown.slice != wanted.slice
+        || shown.hillshade != wanted.hillshade
         || (shown.centre[0] - wanted.centre[0]).abs() > drift
         || (shown.centre[1] - wanted.centre[1]).abs() > drift
 }
@@ -257,6 +261,7 @@ mod tests {
             centre: [0, 0],
             side: 92,
             slice: Slice::Surface,
+            hillshade: true,
         };
         let mut wanted = shown;
         wanted.centre = [drift, -drift];
@@ -272,6 +277,7 @@ mod tests {
             centre: [0, 0],
             side: 92,
             slice: Slice::Surface,
+            hillshade: true,
         };
         let mut other = shown;
         other.epoch = 2;
@@ -279,6 +285,12 @@ mod tests {
         let mut flat = shown;
         flat.slice = Slice::Flat(-40);
         assert!(is_stale(shown, flat, 100), "a new slice reuses nothing");
+        let mut unshaded = shown;
+        unshaded.hillshade = false;
+        assert!(
+            is_stale(shown, unshaded, 100),
+            "turning hill shading off repaints at once"
+        );
     }
 
     #[test]
