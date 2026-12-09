@@ -582,12 +582,18 @@ impl Hooks for Mod {
         let slice = map_core::slice_for(prefs.cave_mode, feet, core.preset);
         let blocks_per_pixel = map_core::ZOOMS[core.zoom.min(map_core::ZOOMS.len() - 1)];
         let side = map_core::window_side(map_core::MAP_PX, blocks_per_pixel);
+        // The level's own clock, in tenths of the sky's brightness: a sundown repaints the map
+        // a few times, not sixty.
+        let sky = host
+            .level_day_time(level)
+            .map_or(10, |ticks| (shade::sky_light(ticks) * 10.0).round() as u8);
         let wanted = map_core::ScanKey {
             epoch: core.serial,
             centre: [pos[0].floor() as i32, pos[2].floor() as i32],
             side,
             slice,
             hillshade: prefs.hillshade,
+            sky,
         };
         // Re-aim whenever the window no longer matches: a new slice, a new zoom, or the player
         // walking far enough to matter. The painter itself decides whether that means reading

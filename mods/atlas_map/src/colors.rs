@@ -68,7 +68,7 @@ fn is_water(path: &str) -> bool {
 /// A block texture is 16×16, so this runs once per texture, never per map cell.
 pub fn average(rgba: &[u8]) -> Option<u32> {
     let (mut r, mut g, mut b, mut w) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
-    for pixel in rgba.chunks_exact(4) {
+    for pixel in rgba.as_chunks::<4>().0 {
         let alpha = f64::from(pixel[3]) / 255.0;
         if alpha < OPAQUE_ENOUGH {
             continue;
@@ -268,8 +268,9 @@ mod tests {
 
     #[test]
     fn the_clear_look_is_looked_through() {
-        assert!(Look::CLEAR.clear);
-        assert_eq!(Look::CLEAR.rgb, 0);
-        assert_eq!(Look::CLEAR.tint, -1);
+        let clear = Look::CLEAR;
+        assert!(clear.clear);
+        assert_eq!(clear.rgb, 0);
+        assert_eq!(clear.tint, -1);
     }
 }

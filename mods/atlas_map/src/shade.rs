@@ -38,16 +38,11 @@ pub struct Light {
 }
 
 impl Light {
-    /// Daylight with relief on: what a preview and a picture export use.
+    /// Daylight with relief on: what a picture export or a preview uses.
+    #[cfg(test)]
     pub const FULL: Self = Self {
         sky: 1.0,
         relief: true,
-    };
-
-    /// A flat, unshaded read, for the cave layer where height says nothing.
-    pub const FLAT: Self = Self {
-        sky: 1.0,
-        relief: false,
     };
 }
 
@@ -111,18 +106,6 @@ pub fn pixel(
     )
 }
 
-/// A cave pixel: the found floor, darker the further below the player it lies.
-pub fn cave_pixel(rgb: u32, below: i32) -> u32 {
-    let factor = (1.0 - (below.max(0) as f32) * 0.035).clamp(0.4, 1.0);
-    let colour = channels(rgb);
-    argb(
-        255,
-        (colour[0] * factor) as u32,
-        (colour[1] * factor) as u32,
-        (colour[2] * factor) as u32,
-    )
-}
-
 /// A cave-mode spot that is solid rock all the way down: the dark you cannot see behind.
 pub const CAVE_ROCK: u32 = 0xFF1C1A1E;
 
@@ -168,6 +151,26 @@ mod tests {
         let shallow = pixel(grey(128), 1, 62, 0, 0, 0, 0, 1.0, Light::FULL);
         let deep = pixel(grey(128), 25, 62, 0, 0, 0, 0, 1.0, Light::FULL);
         assert!(green(deep) < green(shallow), "deep {deep:08x} shallow {shallow:08x}");
+    }
+
+    #[test]
+    fn a_half_lit_sky_sits_between_noon_and_midnight() {
+        let at = |sky: f32| {
+            let pixel = pixel(
+                grey(200),
+                0,
+                64,
+                64,
+                64,
+                64,
+                64,
+                1.0,
+                Light { sky, relief: true },
+            );
+            (pixel >> 8) & 0xFF
+        };
+        assert!(at(1.0) > at(0.6), "noon is brighter than dusk");
+        assert!(at(0.6) > at(0.35), "dusk is brighter than midnight");
     }
 
     #[test]

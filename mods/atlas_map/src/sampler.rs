@@ -257,10 +257,17 @@ impl Painter {
         // One GUI pixel covers `key.side / MAP_PX` blocks at this zoom, so a height difference
         // over that many blocks is the real slope.
         let step = (key.side as f32 / map_core::MAP_PX).max(1.0);
+        // The sky is carried in tenths, so dusk repaints a handful of times, not every tick.
         let light = if key.hillshade {
-            Light::FULL
+            Light {
+                sky: f32::from(key.sky) / 10.0,
+                relief: true,
+            }
         } else {
-            Light::FLAT
+            Light {
+                sky: f32::from(key.sky) / 10.0,
+                relief: false,
+            }
         };
         self.image.fill(0);
         for row in 0..side {
@@ -302,10 +309,10 @@ impl Painter {
     /// Upload the composed picture.
     fn redraw(&mut self, host: &mut dyn ClientHost) -> Step {
         let now = Instant::now();
-        if let Some(last) = self.redrawn {
-            if now.duration_since(last) < REDRAW_MIN {
-                return Step::Painted;
-            }
+        if let Some(last) = self.redrawn
+            && now.duration_since(last) < REDRAW_MIN
+        {
+            return Step::Painted;
         }
         self.redrawn = Some(now);
         let id = texture_id();

@@ -26,10 +26,6 @@ pub fn tr1(key: &str, fallback: &str, a: Text) -> Text {
     tr(key, fallback, vec![a])
 }
 
-pub fn tr2(key: &str, fallback: &str, a: Text, b: Text) -> Text {
-    tr(key, fallback, vec![a, b])
-}
-
 pub fn colored(mut text: Text, color: &str) -> Text {
     text.style.color = Some(color.to_string());
     text
