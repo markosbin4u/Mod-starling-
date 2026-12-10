@@ -1711,7 +1711,7 @@ fn client_local(
                     }
                 }
             };
-            let msg = tr1("msg.local_layer_set", "Client build layer: Y=%s", s(&y));
+            let msg = tr1("msg.local_layer_set", "Client build layer: Y=%s", s(y));
             local_apply(client, host, |w| {
                 // 1 = one layer; 0 (the load default) draws the whole ghost, like a holoprint.
                 w.layer_kind = 1;
@@ -1727,7 +1727,7 @@ fn client_local(
             };
             let msg = tr1("msg.local_moved",
                 "Client build moved to %s.",
-                s(&format!("{} {} {}", at[0], at[1], at[2])),
+                s(format!("{} {} {}", at[0], at[1], at[2])),
             );
             local_apply(client, host, |w| w.origin = at, msg)
         }
@@ -2305,14 +2305,16 @@ mod tests {
     fn local_want_never_enables_easy_place_and_keeps_what_it_was_told() {
         // A server without this mod cannot answer a placement request: the hand must stay
         // vanilla, even if the player has Easy Place switched on in their own settings.
-        let mut prefs = Prefs::default();
-        prefs.easy_place_default = true;
+        let prefs = Prefs {
+            easy_place_default: true,
+            ..Prefs::default()
+        };
         let want = local_sample_want();
         let sync = want.snapshot("minecraft:overworld", prefs);
         assert!(sync.active);
         assert!(!sync.easy_on, "client-only builds never take over the hand");
         assert!(!sync.easy_hold, "and never hold-to-build");
-        assert!(!sync.full, "nothing arrives in pieces from a server, so load in full");
+        assert!(sync.full, "a local snapshot rebuilds the whole cache at once");
         assert_eq!(sync.file_name, "demo.litematic");
         assert_eq!(sync.origin, [10, 70, -4]);
         assert_eq!(sync.source_hash, 0xAB);
