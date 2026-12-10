@@ -1,0 +1,34 @@
+{
+  "summary_en": "Lifts the 60 FPS cap Starling puts on a phone's first start and gives your own Max Framerate back — on 0.9.1 and Preview 8. Never lowers a limit the game set for a reason.",
+  "summary_ar": "يرفع سقف الـ60 فريمًا الذي يفرضه Starling على الهاتف عند أول تشغيل، ويعيد لك قيمة Max Framerate التي اخترتها — على 0.9.1 و Preview 8. لا يخفض أبدًا سقفًا خفّضه المحرك لسبب.",
+  "features_en": [
+    "Starling's first start on a phone hard-sets Max Framerate to 60, over the game's own default of 120. This mod answers the frame limiter with your setting instead, so a deliberate 120 is not held at 60.",
+    "It only ever lifts. Battery Mode, the inactivity throttle and a minimised window still get their lower limit; a skipped frame (0) stays skipped.",
+    "Unlimited (260) stays unlimited, and nothing is written to options.txt — turn the mod off and the game's own answer is back at once.",
+    "Client-side and silent: no packets, no server settings, no world writes. One switch in Options > Mods.",
+    "Logs the best rate it measured with the cap lifted, so the gain is a number on your phone, not a claim."
+  ],
+  "features_ar": [
+    "أول تشغيل لـStarling على الهاتف يثبّت Max Framerate على 60، بدلًا من القيمة الافتراضية 120. هذا المود يجيب محدّد الفريمات بقيمتك أنت، فلا يُقيَّد 120 عند 60.",
+    "يرفع فقط ولا يخفض. وضع البطارية، وحدّ الخمول، والنافذة المصغّرة، كلها تحتفظ بحدّها الأدنى؛ والفريم المتخطّى (0) يبقى متخطّى.",
+    "قيمة Unlimited (260) تبقى بلا حد، ولا يُكتب شيء في options.txt — أطفئ المود فيرجع جواب المحرك فورًا.",
+    "يعمل على العميل فقط وبصمت: لا حزم، ولا إعدادات سيرفر، ولا كتابة في العالم. مفتاح واحد في Options > Mods.",
+    "يسجّل أفضل معدّل قاسه والسقف مرفوع، فالنتيجة رقم على هاتفك، لا ادّعاء."
+  ],
+  "tags": [
+    "performance",
+    "fps",
+    "client",
+    "optimization",
+    "qol"
+  ],
+  "status": "experimental",
+  "tested_on": "Not yet verified in game — the decision logic is unit-tested; the hook pairing still needs a phone run.",
+  "require_bilingual": true,
+  "icon": {
+    "kind": "monogram",
+    "text": "FD",
+    "theme": "gold",
+    "scale": 4
+  }
+}

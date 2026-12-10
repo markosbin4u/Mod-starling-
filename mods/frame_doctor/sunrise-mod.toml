@@ -1,0 +1,15 @@
+id = "frame_doctor"
+name = "Frame Doctor"
+version = "0.1.0"
+description = "Lifts the 60 FPS cap Starling puts on phones and restores your Max Framerate, on Starling 0.9.1 and Preview 8. Never lowers what you set yourself."
+authors = ["markosbin4u"]
+license = "MIT"
+homepage = "https://github.com/markosbin4u/Mod-starling-"
+issues = "https://github.com/markosbin4u/Mod-starling-/issues"
+side = "client"
+
+# Pinned to Starling v0.9.1 (8eb271b). On the phone, Starling's
+# Compile v2 builds this package against the exact APK build you have installed.
+[native]
+game = "26.3"
+sunrise = "8eb271b31629aa7941618596b70ca93fc576fcb5"

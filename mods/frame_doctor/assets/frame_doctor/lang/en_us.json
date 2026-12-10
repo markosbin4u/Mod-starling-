@@ -1,0 +1,5 @@
+{
+  "frame_doctor.settings.category": "Frame Doctor",
+  "frame_doctor.settings.lift_cap": "Lift the 60 FPS cap",
+  "frame_doctor.settings.lift_cap.tooltip": "Starling sets Max Framerate to 60 on a phone's first start. With this on, the frame limiter uses your own Max Framerate instead — never a lower limit the game set for a reason (Battery Mode, an idle window, a minimised one)."
+}
