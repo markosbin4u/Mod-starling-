@@ -1,0 +1,5 @@
+{
+  "frame_doctor.settings.category": "Frame Doctor",
+  "frame_doctor.settings.lift_cap": "ارفع سقف الـ60 فريمًا",
+  "frame_doctor.settings.lift_cap.tooltip": "يضع Starling قيمة Max Framerate على 60 عند أول تشغيل على الهاتف. مع تشغيل هذا الخيار، يستخدم محدّد الفريمات قيمتك أنت — ولا يخفض أبدًا حدًّا خفّضه المحرك لسبب (وضع البطارية، نافذة خاملة، نافذة مصغّرة)."
+}

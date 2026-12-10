@@ -6,8 +6,34 @@ Every package below targets **Starling v0.9.1** (`v0.9.1`) · Minecraft: Java Ed
 
 | Mod | ID | Type | Version | Status | Package |
 | --- | --- | :---: | :---: | :---: | :---: |
+| [Frame Doctor](mods/frame_doctor/README.md) | `frame_doctor` | ⚙️ `Native` | `0.1.0` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/frame_doctor.smod) |
 | [Infinite Villager Trades](mods/infinite_trades/README.md) | `infinite_trades` | ⚙️ `Native` | `0.1.0` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/infinite_trades.smod) |
 | [Litematica](mods/schem_planner/README.md) | `schem_planner` | ⚙️ `Native` | `0.5.1` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
+
+---
+
+## <img src="mods/frame_doctor/icon.png" width="48" height="48" alt="Frame Doctor icon"> Frame Doctor
+
+`frame_doctor` · v`0.1.0` · ⚙️ `Native` · `side = "client"` · MIT
+
+Lifts the 60 FPS cap Starling puts on a phone's first start and gives your own Max Framerate back — on 0.9.1 and Preview 8. Never lowers a limit the game set for a reason.
+
+**Highlights**
+
+- Starling's first start on a phone hard-sets Max Framerate to 60, over the game's own default of 120. This mod answers the frame limiter with your setting instead, so a deliberate 120 is not held at 60.
+- It only ever lifts. Battery Mode, the inactivity throttle and a minimised window still get their lower limit; a skipped frame (0) stays skipped.
+- Unlimited (260) stays unlimited, and nothing is written to options.txt — turn the mod off and the game's own answer is back at once.
+- Client-side and silent: no packets, no server settings, no world writes. One switch in Options > Mods.
+- Logs the best rate it measured with the cap lifted, so the gain is a number on your phone, not a claim.
+
+| Field | Details |
+| --- | --- |
+| **Status** | 🧪 Experimental · Not yet verified in game — the decision logic is unit-tested; the hook pairing still needs a phone run. |
+| **Tags** | `performance`, `fps`, `client`, `optimization`, `qol` |
+| **Package** | [`dist/frame_doctor.smod`](dist/frame_doctor.smod) (9,258 bytes) |
+| **Direct download** | [⬇️ `frame_doctor.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/frame_doctor.smod) |
+| **SHA-256** | `9f86975edeff339e6d0e34d1b4b53a6466dc5dbaeb6408b8404f018f74ed572d` |
+| **Guide & source** | [`mods/frame_doctor/README.md`](mods/frame_doctor/README.md) · [`mods/frame_doctor/`](mods/frame_doctor/) |
 
 ---
 

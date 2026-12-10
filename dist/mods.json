@@ -9,8 +9,42 @@
     "package_format": ".smod (Sunrise API)",
     "upstream": "https://github.com/starling-client/starling"
   },
-  "count": 2,
+  "count": 3,
   "mods": [
+    {
+      "id": "frame_doctor",
+      "name": "Frame Doctor",
+      "version": "0.1.0",
+      "kind": "native",
+      "side": "client",
+      "license": "MIT",
+      "authors": [
+        "markosbin4u"
+      ],
+      "summary_en": "Lifts the 60 FPS cap Starling puts on a phone's first start and gives your own Max Framerate back — on 0.9.1 and Preview 8. Never lowers a limit the game set for a reason.",
+      "features": [
+        "Starling's first start on a phone hard-sets Max Framerate to 60, over the game's own default of 120. This mod answers the frame limiter with your setting instead, so a deliberate 120 is not held at 60.",
+        "It only ever lifts. Battery Mode, the inactivity throttle and a minimised window still get their lower limit; a skipped frame (0) stays skipped.",
+        "Unlimited (260) stays unlimited, and nothing is written to options.txt — turn the mod off and the game's own answer is back at once.",
+        "Client-side and silent: no packets, no server settings, no world writes. One switch in Options > Mods.",
+        "Logs the best rate it measured with the cap lifted, so the gain is a number on your phone, not a claim."
+      ],
+      "tags": [
+        "performance",
+        "fps",
+        "client",
+        "optimization",
+        "qol"
+      ],
+      "status": "experimental",
+      "tested_on": "Not yet verified in game — the decision logic is unit-tested; the hook pairing still needs a phone run.",
+      "source": "mods/frame_doctor",
+      "readme": "mods/frame_doctor/README.md",
+      "package": "dist/frame_doctor.smod",
+      "size": 9258,
+      "sha256": "9f86975edeff339e6d0e34d1b4b53a6466dc5dbaeb6408b8404f018f74ed572d",
+      "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/frame_doctor.smod"
+    },
     {
       "id": "infinite_trades",
       "name": "Infinite Villager Trades",
