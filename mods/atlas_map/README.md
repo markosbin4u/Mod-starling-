@@ -11,7 +11,7 @@ world, and an optional radar that only shows what is inside the disc.
 
 | Field | Value |
 | --- | --- |
-| **Target** | Starling Preview 8 (`preview-2026.12.05`) · Minecraft Java `26.3` |
+| **Target** | Starling v0.9.1 (`8eb271b`) · Minecraft Java `26.3` |
 | **Status** | `experimental` (packaged + SDK-checked; on-device verification pending) |
 | **Package** | [`dist/atlas_map.smod`](../../dist/atlas_map.smod) |
 | **License** | [MIT](../../LICENSE) |

@@ -13,7 +13,7 @@
     "server-logic"
   ],
   "status": "tested",
-  "tested_on": "Starling Preview 8 — Android ARM64 (compiled via Compile v2, verified in-game)",
+  "tested_on": "Starling v0.9.1 — Android ARM64 (compiled via Compile, verified in-game)",
   "require_bilingual": true,
   "icon": {
     "kind": "sprite",

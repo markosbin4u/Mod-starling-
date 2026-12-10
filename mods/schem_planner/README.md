@@ -1,19 +1,30 @@
 # Litematica
 
-`schem_planner` · `native` · v`0.3.6` · `side = "both"` · **[Arabic guide](README_AR.md)**
+`schem_planner` · `native` · v`0.4.0` · `side = "both"` · **[Arabic guide](README_AR.md)**
 
-> **Unofficial Starling Preview port inspired by Litematica — not affiliated with masa.** Formerly titled *Schematic Build Planner*. Since v`0.3.5` the mod's display name is simply **Litematica** (with the **LM** icon and full **`/litematica …`** mirror added in v`0.3.4`; `/schem …` also works), while the package id stays **`schem_planner`** (`schem_planner.smod`, `libschem_planner.so`, `schem_planner:*` channels) so it updates **in place** over v0.3.1–v0.3.5 without installing a duplicate mod or losing saved placements. v`0.3.6` keeps `schem_planner:holo` v3, `schem_planner:control` v2 (14 actions), `schem_planner:easy` v1 and `schem_planner.state*` unchanged.
+> **Unofficial Starling port inspired by Litematica — not affiliated with masa.** Formerly titled *Schematic Build Planner*. Since v`0.3.5` the mod's display name is simply **Litematica** (with the **LM** icon and full **`/litematica …`** mirror added in v`0.3.4`; `/schem …` also works), while the package id stays **`schem_planner`** (`schem_planner.smod`, `libschem_planner.so`, `schem_planner:*` channels) so it updates **in place** over v0.3.1–v0.3.5 without installing a duplicate mod or losing saved placements. v`0.3.6` keeps `schem_planner:holo` v3, `schem_planner:control` v2 (14 actions), `schem_planner:easy` v1 and `schem_planner.state*` unchanged.
 
 Touch-first, English/Arabic build planner and **Litematica-style world hologram** for Starling Preview on Android: true-colour block-state ghost models, **Models / Balanced / Full** five-color verification, a single-layer floor ring, feet & ground alignment, a tidy `/litematica` (`/schem`) touch panel, a short phone HUD (≤ 15 lines) with plain `have/total` rows, rebindable vanilla **Controls** (`/schemkeys`), **Easy Place ON by default** (per-session `/schem easy off` opt-out) that puts the exact needed block + facing straight onto the aimed ghost cell on Use without placing your held block first, and an **opt-in (default OFF per player) Survival-fair auto-placer** with **wrong-block replacement (default ON)** and quiet once-per-stall pause notices that uses real plain carried items — even with an empty hand — mines wrong blocks at real vanilla speed, and commits each placement in one rollback-safe transaction.
 
 | Field | Value |
 | --- | --- |
-| **Target** | Starling Preview 8 (`preview-2026.12.05`) · Minecraft Java `26.3` · Sunrise `7a34d592` |
-| **Status** | `experimental` (v0.2.1 planner + v0.3.2 import/hologram/HUD exercised on Android ARM64; v0.3.3 Easy Place + v0.3.5 exact Litematica name & `/litematica` alias + v0.3.6 UX/HUD & default-ON Easy packaged + host-SDK CI-gated, Easy Place pending on-device verification) |
+| **Target** | Starling v0.9.1 (`8eb271b`) · Minecraft Java `26.3` |
+| **Status** | `tested` — **v0.4.0** verified in-game on **Starling v0.9.1** (Android ARM64, Compile). v0.3.3–v0.3.6 features were host-SDK CI-gated before that; the v0.4.0 pass confirmed the hand places blocks with Easy Place on. |
 | **Package** | [`dist/schem_planner.smod`](../../dist/schem_planner.smod) |
 | **Runtime dependencies** | `sunrise-mod-api` + vendored `schem-core` (safe Rust, **zero crates.io packages**) |
 | **Localization / tests** | **380** paired `en_us` / `ar_sa` keys · **79** mod unit tests + **39** tooling tests (`SchemPlannerGateTests`) |
 | **License / credits** | [MIT](../../LICENSE) · [NOTICE](NOTICE) |
+
+## Which build: v0.9.1 or Preview 8
+
+A native mod is compiled against the exact Starling it runs on, so there is one package per Starling. Both are **v0.4.0** and identical apart from that pin.
+
+| Your Starling | Download |
+| --- | --- |
+| **v0.9.1** (stable, current) | [`dist/schem_planner.smod`](../../dist/schem_planner.smod) |
+| **Preview 8** (`preview-2026.12.05`) | [`dist/preview/schem_planner-preview8.smod`](../../dist/preview/schem_planner-preview8.smod) |
+
+Install the one that matches your Starling, then **Options > Mods > Compile**. If you install the wrong one, Compile fails at build time and the mod lists itself as not built — nothing is written to your world.
 
 ## What it does
 
@@ -295,7 +306,7 @@ All 14 quick actions appear in **Options > Controls > Litematica** (and as a Key
 - **Key does not fire:** run `/schemkeys list` (`Unbound` means no key assigned), close any open screen, and check for a conflicting binding in **Options > Controls > Litematica**. Server actions are rate-limited to one per 2 ticks.
 - **Low FPS on a huge schematic:** switch `/schem holo layer` (or `Single` layer mode), `[Tint: Models]` or `Balanced`, `[Frame: Layer ring]`, reduce `Hologram radius` to `48–64`, `Max ghost copies` to `1,024–2,048` and `Max cached sections` to `16–32`; `/schemholo` shows whether the per-frame cap was hit.
 - **Personal sidebar missing:** another world scoreboard packet can reclaim the ordinary sidebar slot; run `/schem hud` or `/schem` to re-send your personal sidebar.
-- **Compile v2 error after upgrading:** tap **Close** (not **Restart now**), re-import the latest `schem_planner.smod`, tap **Compile**, and restart Starling Preview after a successful build.
+- **Compile error after upgrading:** tap **Close** (not **Restart now**), re-import the latest `schem_planner.smod`, tap **Compile**, and restart Starling after a successful build.
 
 ## Architecture & development
 
@@ -326,7 +337,7 @@ python3 tools/smod.py build schem_planner
 python3 tools/smod.py catalog
 ```
 
-With stable Rust + Clippy on a PC (Linux/macOS), run the same host preflight Mods CI runs — it stages a temporary copy against the pinned Starling `7a34d592` source tree (no NDK or game assets needed) and runs `cargo check`, `cargo test` and `cargo clippy -D warnings`:
+With stable Rust + Clippy on a PC (Linux/macOS), run the same host preflight Mods CI runs — it stages a temporary copy against the pinned Starling source tree (no NDK or game assets needed) and runs `cargo check`, `cargo test` and `cargo clippy -D warnings`:
 
 ```bash
 python3 tools/native_sdk_check.py run --mod schem_planner

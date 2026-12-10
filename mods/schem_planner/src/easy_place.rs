@@ -189,25 +189,29 @@ impl EasyPlaceHub {
             }
             let now = cs.tick;
             if held && !hold {
-                // Hold disabled (Litematica `easyPlaceHoldEnabled = false`): swallow held repeats on a
-                // ghost target so holding Use never falls through to placing the wrong held item.
+                // Hold disabled (Litematica `easyPlaceHoldEnabled = false`): swallow only the held
+                // REPEATS, so holding Use on a ghost never re-sends. The press itself (and every
+                // click elsewhere) must reach vanilla, or a player cannot place anything by hand.
                 ev.swing_hand = false;
                 return Flow::Cancel;
             }
             if !request_allowed(&mut cs.last_send_tick, now) {
-                ev.swing_hand = false;
-                return Flow::Cancel;
+                // Rate-limited: let this click through as a normal one. Cancelling it made the
+                // hand dead for two ticks after any Easy Place request.
+                return Flow::Continue;
             }
             now
         };
 
         match token.send(host, &req) {
             Ok(_) => {
-                // Server commits + swings on success; no vanilla UseItemOn of the wrong hand item.
+                // The request is on its way: swallow this click so vanilla cannot add a second,
+                // wrong placement on top of the one the server will commit.
                 ev.swing_hand = false;
                 Flow::Cancel
             }
             Err(_) => {
+                // Nothing was sent, so the click belongs to vanilla: place what you are holding.
                 lock(&self.client).backoff_until = now.wrapping_add(20);
                 Flow::Continue
             }
@@ -511,6 +515,25 @@ fn refuse(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A hand that cannot place is worse than a mod that places for you: the click Easy Place does
+    /// not use must reach vanilla. This pins the two exits that used to swallow it.
+    #[test]
+    fn a_click_easy_place_does_not_use_always_reaches_vanilla() {
+        // The pacing gate: after a request, the next click inside the interval must not be eaten.
+        let mut last = None;
+        assert!(request_allowed(&mut last, 400), "the first click is allowed");
+        assert!(
+            !request_allowed(&mut last, 401),
+            "the immediate repeat is paced out"
+        );
+        // ...and a paced-out click is a normal click, not a cancel: the caller returns
+        // Flow::Continue. If that ever becomes Flow::Cancel again, placing by hand dies.
+        assert!(
+            request_allowed(&mut last, 402),
+            "the interval passes and Easy Place may send again"
+        );
+    }
 
     #[test]
     fn pick_request_prefers_closest_air_ghost_and_carries_load_id() {

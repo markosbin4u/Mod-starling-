@@ -26,7 +26,7 @@
 
 ## Install on Android
 
-**Requirements:** Starling **Preview** (Sunrise `.smod` builds — developed and verified on **Preview 8**, `preview-2026.12.05`, Minecraft Java **26.3**), Android **ARM64 (64-bit)**, and an internet connection for the first compile.
+**Requirements:** Starling **v0.9.1** (Sunrise `.smod`, Minecraft Java **26.3**), Android **ARM64 (64-bit)**, and an internet connection for the first compile.
 
 1. Download **`infinite_trades.smod`** from the link above.
 2. Open it from **Downloads** or your file manager and choose **Open with → Starling Preview**. Starling imports it as a native mod (`sunrise-native-mods/`).
@@ -67,7 +67,7 @@ python3 tools/smod.py build infinite_trades   # writes dist/infinite_trades.smod
 python3 tools/smod.py icon infinite_trades    # regenerates icon.png from mod.json
 ```
 
-On a PC with **Rust 1.95+** and [`cargo sunrise-mod`](https://github.com/starling-client/starling/blob/preview-2026.12.05/docs/modding/src/start/install-tool.md):
+On a PC with **Rust 1.95+** and [`cargo sunrise-mod`](https://github.com/starling-client/starling/blob/v0.9.1/docs/modding/src/start/install-tool.md):
 
 ```bash
 cd mods/infinite_trades

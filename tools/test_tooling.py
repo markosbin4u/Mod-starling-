@@ -1069,8 +1069,12 @@ class NativeSdkCheckTests(unittest.TestCase):
             )
         en_guide = (ROOT / "mods" / "schem_planner" / "README.md").read_text(encoding="utf-8")
         ar_guide = (ROOT / "mods" / "schem_planner" / "README_AR.md").read_text(encoding="utf-8")
-        self.assertIn("v`0.3.6`", en_guide)
-        self.assertIn("الإصدار `0.3.6`", ar_guide)
+        # Both guides must carry whatever version the manifest says, not a frozen one.
+        sp_version = tomllib.loads(
+            (ROOT / "mods" / "schem_planner" / "sunrise-mod.toml").read_text(encoding="utf-8")
+        )["version"]
+        self.assertIn(f"v`{sp_version}`", en_guide)
+        self.assertIn(f"الإصدار `{sp_version}`", ar_guide)
         # v0.3.3–v0.3.6 player-facing contract: Easy Place (ON by default since v0.3.6, per-session off + hold,
         # exact needed block on aimed ghosts, never placing a wrong held block first or breaking wrong blocks)
         # + default-OFF Survival-fair placer with quiet once-per-stall pauses, default-ON fair wrong-block
@@ -1136,7 +1140,8 @@ class NativeSdkCheckTests(unittest.TestCase):
         manifest = tomllib.loads((mod / "sunrise-mod.toml").read_text(encoding="utf-8"))
         self.assertEqual(manifest["id"], "schem_planner")
         self.assertEqual(manifest["name"], "Litematica")
-        self.assertEqual(manifest["version"], "0.3.6")
+        # The version moves with each release; these are the things that must not.
+        self.assertRegex(manifest["version"], r"^0\.4\.\d+$")
         self.assertIn("not affiliated with masa", manifest["description"])
 
         meta = json.loads((mod / "mod.json").read_text(encoding="utf-8"))
