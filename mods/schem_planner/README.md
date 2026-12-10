@@ -1,6 +1,6 @@
 # Litematica
 
-`schem_planner` · `native` · v`0.4.0` · `side = "both"` · **[Arabic guide](README_AR.md)**
+`schem_planner` · `native` · v`0.5.0` · `side = "both"` · **[Arabic guide](README_AR.md)**
 
 > **Unofficial Starling port inspired by Litematica — not affiliated with masa.** Formerly titled *Schematic Build Planner*. Since v`0.3.5` the mod's display name is simply **Litematica** (with the **LM** icon and full **`/litematica …`** mirror added in v`0.3.4`; `/schem …` also works), while the package id stays **`schem_planner`** (`schem_planner.smod`, `libschem_planner.so`, `schem_planner:*` channels) so it updates **in place** over v0.3.1–v0.3.5 without installing a duplicate mod or losing saved placements. v`0.3.6` keeps `schem_planner:holo` v3, `schem_planner:control` v2 (14 actions), `schem_planner:easy` v1 and `schem_planner.state*` unchanged.
 
@@ -9,15 +9,15 @@ Touch-first, English/Arabic build planner and **Litematica-style world hologram*
 | Field | Value |
 | --- | --- |
 | **Target** | Starling v0.9.1 (`8eb271b`) · Minecraft Java `26.3` |
-| **Status** | `tested` — **v0.4.0** verified in-game on **Starling v0.9.1** (Android ARM64, Compile). v0.3.3–v0.3.6 features were host-SDK CI-gated before that; the v0.4.0 pass confirmed the hand places blocks with Easy Place on. |
+| **Status** | `tested` — **v0.4.0** verified in-game on **Starling v0.9.1** (Android ARM64, Compile); **v0.5.0** adds the client-only `/schemlocal` ghost build. v0.3.3–v0.3.6 features were host-SDK CI-gated before that; the v0.4.0 pass confirmed the hand places blocks with Easy Place on. |
 | **Package** | [`dist/schem_planner.smod`](../../dist/schem_planner.smod) |
 | **Runtime dependencies** | `sunrise-mod-api` + vendored `schem-core` (safe Rust, **zero crates.io packages**) |
-| **Localization / tests** | **380** paired `en_us` / `ar_sa` keys · **79** mod unit tests + **39** tooling tests (`SchemPlannerGateTests`) |
+| **Localization / tests** | **391** paired `en_us` / `ar_sa` keys · **79** mod unit tests + **39** tooling tests (`SchemPlannerGateTests`) |
 | **License / credits** | [MIT](../../LICENSE) · [NOTICE](NOTICE) |
 
 ## Which build: v0.9.1 or Preview 8
 
-A native mod is compiled against the exact Starling it runs on, so there is one package per Starling. Both are **v0.4.0** and identical apart from that pin.
+A native mod is compiled against the exact Starling it runs on, so there is one package per Starling. Both are **v0.5.0** and identical apart from that pin.
 
 | Your Starling | Download |
 | --- | --- |
@@ -25,6 +25,25 @@ A native mod is compiled against the exact Starling it runs on, so there is one 
 | **Preview 8** (`preview-2026.12.05`) | [`dist/preview/schem_planner-preview8.smod`](../../dist/preview/schem_planner-preview8.smod) |
 
 Install the one that matches your Starling, then **Options > Mods > Compile**. If you install the wrong one, Compile fails at build time and the mod lists itself as not built — nothing is written to your world.
+
+## Works on servers without the mod (v0.5.0)
+
+Normal play builds the hologram on the **server**: that is what lets Easy Place and auto-place answer for you, but it means the mod must be installed on the server too.
+
+Since **v0.5.0** you can also just **look**: `/schemlocal load <file>` reads a schematic from **your own** `config/schematics/` and draws the ghost build **on your phone only** — the same idea as a Bedrock holoprint. On that path:
+
+- **Nothing is placed for you.** Easy Place and auto-place are forced off, and no packet is sent and nothing is written to the world.
+- You place the blocks **by hand**, using the ghost as the guide.
+
+| Command | What it does |
+| --- | --- |
+| `/schemlocal load <file>` | Draw a file from your `config/schematics/` at your feet, on this client only |
+| `/schemlocal layer <y\|here>` | Show one layer, or move the build to your feet |
+| `/schemlocal pos <x> <y> <z>` | Move the ghost to exact coordinates |
+| `/schemlocal rotate` | Turn the ghost 90° |
+| `/schemlocal off` | Clear the client-side ghost |
+
+The complete server-side feature set (Easy Place, auto-place, live `have/total` materials) still needs the mod on the server.
 
 ## What it does
 
@@ -323,7 +342,7 @@ All 14 quick actions appear in **Options > Controls > Litematica** (and as a Key
 - `src/easy_place.rs` owns `EasyPlaceHub`: `.optional()` typed `schem_planner:easy` v1, client `interaction_key_mapping_triggered` (Use + main hand) with lock-free-before-send `pick_request` over `HoloSync` v3 + `SectionPlan::slot_at` + `classify_with`, accept-only `Flow::Cancel`, and server `handle_request` (gate under `Store` → unlocked reach/aim/live-`Missing` checks → `place_missing_candidate` → targeted `mark_holo_pos` / throttled action-bar `refuse`).
 - `src/auto_place.rs` also exposes the shared single-cell `place_missing_candidate` / `MissingCtx` / `candidate_for` pipeline used by both `execute` (auto-place) and `easy_place`.
 - `src/controls.rs` owns `ControlsHub`: 14 `KeyRegistration`s (rows `1..=13` stable, `14` = `toggle_easy`), client `consume_click` polling with backoff, `.optional()` typed `schem_planner:control` v2 (`ControlAction`), and `/schemkeys list | bind | reset`.
-- `src/commands.rs` owns `/schem` handlers plus the full `/litematica` mirror (`alias_usage`), feet/`~±N` layer resolution, `ground_surface_y` / `apply_ground_origin`, `unified_panel_lines`, `loaded_quick_lines`, auto/`easy`/`easy hold`/place-once commands, and rate-limited `run_control`; `src/text.rs` centralizes EN/AR `Text` builders with English fallbacks across **380** paired `en_us` / `ar_sa` keys.
+- `src/commands.rs` owns `/schem` handlers plus the full `/litematica` mirror (`alias_usage`), feet/`~±N` layer resolution, `ground_surface_y` / `apply_ground_origin`, `unified_panel_lines`, `loaded_quick_lines`, auto/`easy`/`easy hold`/place-once commands, and rate-limited `run_control`; `src/text.rs` centralizes EN/AR `Text` builders with English fallbacks across **391** paired `en_us` / `ar_sa` keys.
 
 ```bash
 # After editing rust/schem-core (never edit mods/schem_planner/src/schem_core directly):
