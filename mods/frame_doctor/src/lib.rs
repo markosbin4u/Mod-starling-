@@ -35,7 +35,6 @@ use mod_api::{
 
 mod limit_core;
 
-const MOD_ID: &str = "frame_doctor";
 const CATEGORY_KEY: &str = "frame_doctor.settings.category";
 
 /// The player's Max Framerate as a limit, cached for the per-frame hook. Zero until the first
