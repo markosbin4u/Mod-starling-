@@ -1,0 +1,25 @@
+REPORT A BUG
+============
+
+Real bugs only. Setup mistakes go in #help.
+
+WHAT TO INCLUDE
+-----------------------------------------------------------------
+1. Starling version + phone model + Android version
+2. Exact steps to reproduce
+3. What you expected
+4. What happened
+5. The chat message, copied word for word
+6. Screenshot or short screen recording
+
+WHAT HAPPENS NEXT
+-----------------------------------------------------------------
+- Confirmed bugs get a version number and a fix
+- Every release is CI-tested: compile, unit tests, clippy, packaging
+- A fix ships in both builds: stable and Preview 8
+
+WHAT IS NOT A BUG
+-----------------------------------------------------------------
+- "It doesn't place blocks" on a server without the mod - that is by design
+- "Compile failed" with the wrong .smod - use #download
+- "No files found" with a .zip - only 4 extensions work

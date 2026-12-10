@@ -1,0 +1,23 @@
+HOW TO ASK FOR HELP
+===================
+
+Nobody can help with "it doesn't work".
+Copy this and fill it in:
+
+-----------------------------------------------------------------
+Starling version:   (0.9.1 / Preview 8)
+Phone:              (model)
+What I did:         (the exact steps)
+What I expected:    (what should happen)
+What happened:      (what actually happened, or paste the message)
+Server:             (has the mod / no mod / singleplayer)
+-----------------------------------------------------------------
+
+Add a screenshot if you can. It saves ten messages.
+
+BEFORE YOU POST - check these three:
+  1. Did you tap Compile and restart the game?
+  2. Is the file a .litematic (not .zip, not .schematics)?
+  3. Did /schemlocal show the file in its list?
+
+If all three are yes and it still fails, then it is a real bug. Post it.

@@ -1,0 +1,23 @@
+RULES
+=====
+
+1. Be decent to each other. No insults, no drama.
+
+2. Keep it on topic. Mod talk here, everything else in #off-topic.
+
+3. No piracy. Starling needs your own copy of Minecraft: Java Edition.
+
+4. No cheat talk. This mod never sends world edits from the client.
+   Asking how to make it do that gets you removed.
+
+5. No advertising other servers or mods without asking a moderator.
+
+6. Report bugs in #bugs, not in #help. Include:
+   - your Starling version (0.9.1 or Preview 8)
+   - what you did
+   - what happened instead
+   - a screenshot if you can
+
+7. English in the main channels. Arabic and Russian have their own.
+
+Breaking 1, 3 or 4 = mute or ban, no warning.

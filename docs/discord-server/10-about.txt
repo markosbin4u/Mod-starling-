@@ -1,0 +1,40 @@
+ABOUT
+=====
+
+Litematica is an unofficial Starling port inspired by the Litematica mod.
+Not affiliated with masa.
+
+WHAT IT IS
+-----------------------------------------------------------------
+A build hologram for Minecraft Java on Android.
+You load a schematic, it appears as a see-through ghost in your world,
+and you build it. It tells you in colour what is correct, what is wrong,
+and what is still missing. It counts your materials live.
+
+WHAT IT IS NOT
+-----------------------------------------------------------------
+- Not a cheat client
+- Not a printer: it never sends world edits from the client
+- Not affiliated with Mojang, Microsoft or masa
+- Not a Bedrock mod
+
+WHAT IS INSIDE
+-----------------------------------------------------------------
+- 4 formats: .litematic .schem .schematic .nbt
+- 5-colour verification: correct, wrong block, wrong state, missing, extra
+- 3 tint modes: Models / Balanced / Full verifier
+- Layer modes: all, single, above, below, range
+- Live material math: stacks, shulkers, double chests
+- 14 rebindable controls
+- Full Arabic and English
+- 398 paired language strings, 84 unit tests, CI on every push
+
+LICENCE
+-----------------------------------------------------------------
+MIT. Free and open source.
+Source: https://github.com/markosbin4u/Mod-starling-
+
+LINKS
+-----------------------------------------------------------------
+Stable:  https://github.com/markosbin4u/Mod-starling-/raw/main/dist/schem_planner.smod
+Preview: https://github.com/markosbin4u/Mod-starling-/raw/main/dist/preview/schem_planner-preview8.smod

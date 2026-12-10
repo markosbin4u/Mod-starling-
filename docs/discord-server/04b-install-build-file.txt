@@ -1,0 +1,44 @@
+INSTALL - PART 2
+===============
+
+-----------------------------------------------------------------
+PART 2 - PUT A BUILD FILE IN THE RIGHT PLACE
+-----------------------------------------------------------------
+
+1. Download test-house.litematic from #download
+2. Open the Files app
+3. In the side menu find the folder named:
+     Starling          (or Starling Preview if you use Preview)
+4. Open it -> open config
+5. Open schematics
+   If it is not there: make a new folder named exactly  schematics
+6. Keep that folder open
+7. Go to Downloads
+8. Press and HOLD test-house.litematic
+9. Choose Copy
+10. Go back to schematics -> Paste
+
+-----------------------------------------------------------------
+PART 3 - SHOW THE BUILD
+-----------------------------------------------------------------
+
+1. Enter a world
+2. Open chat
+3. Type:   /schemlocal
+4. Your files appear as buttons:
+     test-house.litematic (1 KiB)  [Load]
+5. Tap [Load]
+
+A ghost house appears in front of you. Build it with your own blocks.
+
+-----------------------------------------------------------------
+IF YOU CANNOT FIND THE FOLDER
+-----------------------------------------------------------------
+
+1. Enter a world and type   /schemlocal
+2. The mod prints the exact path as a button
+3. Tap the path - it copies
+4. Open Files, paste it in the address bar, press Enter
+5. You land in the right folder
+
+That path is the truth. Trust it over any guide.
