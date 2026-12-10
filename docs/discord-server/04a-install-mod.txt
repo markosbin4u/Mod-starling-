@@ -1,0 +1,26 @@
+INSTALL
+=======
+
+Two different files. Do not mix them up.
+
+  .smod       -> the MOD. You open it with Starling. Never put it in a folder.
+  .litematic  -> a BUILD. You put it in a folder called schematics.
+
+-----------------------------------------------------------------
+PART 1 - INSTALL THE MOD
+-----------------------------------------------------------------
+
+1. Download the .smod for your version from #download
+2. Open Files -> Downloads
+3. Tap schem_planner.smod ONCE
+4. Choose Starling
+5. The game says "Mod added"
+6. Open Starling -> Options -> Mods
+7. Find Litematica and switch it ON
+8. Tap Compile and WAIT (30 seconds to 3 minutes)
+9. Close the game COMPLETELY, then open it again
+
+If the mod is not in the Mods list, the .smod did not open in Starling.
+Go back to step 3.
+
+(CONTINUED IN 04b-install-part2)

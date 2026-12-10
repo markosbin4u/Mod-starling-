@@ -1,0 +1,41 @@
+FAQ
+===
+
+Does it work on my server?
+    The GHOST works anywhere, on any server, even without the mod there.
+    Easy Place and auto-place need the mod on the server.
+    Type /schemlocal and you will see.
+
+Will I get banned for using it?
+    The ghost path sends nothing to the server. No packets, no world writes.
+    Easy Place sends one small request per click, and only if the server
+    has the mod installed. A server without the mod never hears from it.
+
+Can it place blocks for me?
+    Only if the mod is on the server. On a normal server you build by hand.
+    That is the design, not a missing feature.
+
+Why does /schemlocal say "not found"?
+    The file is not in the schematics folder, or the name is wrong.
+    Type /schemlocal alone - it lists what it actually sees.
+
+Why is my file not in the list?
+    Only four extensions work: .litematic .schem .schematic .nbt
+    Check the real name in Files -> Details. Android often hides it.
+
+Why did Compile fail?
+    You downloaded the wrong version. Check #download and your Starling version.
+
+Where is the schematics folder?
+    Starling -> config -> schematics, in the Files app side menu.
+    NOT in Android/data - Android 11+ blocks that folder.
+
+Do I need the PC version of Minecraft?
+    No. Starling prepares the game files on the phone.
+    You do need a Microsoft account that owns Java Edition, or offline mode.
+
+Does it work on Bedrock?
+    No. This is Java Edition only, through Starling.
+
+Is it free?
+    Yes. Open source, MIT. Not affiliated with masa.

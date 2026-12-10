@@ -1,0 +1,30 @@
+DOWNLOAD
+========
+
+Pick the file that matches YOUR Starling version.
+Wrong version = Compile fails. Nothing is written to your world.
+
+-----------------------------------------------------------------
+STARLING 0.9.1  (stable, most people)
+-----------------------------------------------------------------
+https://github.com/markosbin4u/Mod-starling-/raw/main/dist/schem_planner.smod
+
+-----------------------------------------------------------------
+STARLING PREVIEW 8
+-----------------------------------------------------------------
+https://github.com/markosbin4u/Mod-starling-/raw/main/dist/preview/schem_planner-preview8.smod
+
+-----------------------------------------------------------------
+HOW TO TELL WHICH ONE YOU HAVE
+-----------------------------------------------------------------
+
+Open Starling. The version number is on the main screen.
+  "0.9.1"        -> use the first link
+  "Preview 8"    -> use the second link
+
+-----------------------------------------------------------------
+TEST FILE - use this to try the mod
+-----------------------------------------------------------------
+https://github.com/markosbin4u/Mod-starling-/raw/main/docs/samples/test-house.litematic
+
+A small 5x5 test house, 73 blocks. Download it and follow #install.

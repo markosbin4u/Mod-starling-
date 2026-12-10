@@ -1,0 +1,36 @@
+WELCOME TO THE LITEMATICA SERVER
+=================================
+
+Litematica is a build hologram for Minecraft Java on Android.
+It runs inside Starling and shows any build as a ghost in your world.
+
+  See the build.  Build it block by block.  No mod needed on the server.
+
+-----------------------------------------------------------------
+START HERE
+-----------------------------------------------------------------
+
+1. Read #rules
+2. Go to #download
+3. Follow #install
+4. Ask anything in #help
+
+-----------------------------------------------------------------
+THE ONE THING TO KNOW
+-----------------------------------------------------------------
+
+The ghost works on ANY server.
+Easy Place and auto-place need the mod on the server too.
+On a normal server: the ghost guides you, YOU place the blocks.
+
+-----------------------------------------------------------------
+LINKS
+-----------------------------------------------------------------
+
+Stable (Starling 0.9.1):
+https://github.com/markosbin4u/Mod-starling-/raw/main/dist/schem_planner.smod
+
+Preview 8:
+https://github.com/markosbin4u/Mod-starling-/raw/main/dist/preview/schem_planner-preview8.smod
+
+Free and open source. Not affiliated with masa.

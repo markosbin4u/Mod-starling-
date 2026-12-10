@@ -1,0 +1,33 @@
+CHANGELOG
+=========
+
+v0.5.1 - July 2026
+-----------------------------------------------------------------
+- /schemlocal with no argument now LISTS your files as buttons.
+  No more typing file names.
+- A missing file now prints the exact folder as a tap-to-copy button.
+- Removed the old advice to run /schem list and /schem folder -
+  those are server commands and do not exist on servers without the mod.
+
+v0.5.0 - July 2026
+-----------------------------------------------------------------
+- NEW: /schemlocal - a client-only ghost build.
+  Works on servers that do not have the mod.
+  Easy Place is forced off on that path. No packets, no world writes.
+
+v0.4.0
+-----------------------------------------------------------------
+- Easy Place button fix, stable + Preview builds, clean catalog.
+
+v0.3.6
+-----------------------------------------------------------------
+- Easy Place on by default, per-session opt-out
+- Compact side panel, quieter pause messages
+
+v0.3.5
+-----------------------------------------------------------------
+- Display name is Litematica. /litematica mirror added.
+- Package id stays schem_planner so updates work in place.
+
+-----------------------------------------------------------------
+DOWNLOAD EVERY VERSION FROM #download

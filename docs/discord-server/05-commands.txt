@@ -1,0 +1,71 @@
+COMMANDS
+========
+
+SERVER WITHOUT THE MOD (client-side ghost)
+------------------------------------------
+
+/schemlocal
+    List the build files on your phone as buttons. Start here.
+
+/schemlocal load <file>
+    Load a build. Example: /schemlocal load mybuild.litematic
+
+/schemlocal layer here
+    Move the ghost to your feet.
+
+/schemlocal layer <y>
+    Show one layer only.
+
+/schemlocal pos <x> <y> <z>
+    Move the ghost to exact coordinates.
+
+/schemlocal rotate
+/schemlocal mirror
+    Turn it 90 degrees. Mirror it.
+
+/schemlocal off
+    Clear the ghost.
+
+/schemholo
+    Hologram diagnostics. /schemholo reload rebuilds the client cache.
+
+
+SERVER WITH THE MOD (full toolkit)
+----------------------------------
+
+/schem list
+    Browse your build files.
+
+/schem load <file>
+    Load a build. /litematica load works too - same command.
+
+/schem materials
+    What you still need: stacks, shulkers, chests.
+
+/schem layers
+    Your progress, layer by layer.
+
+/schem origin here
+/schem origin ground
+    Put it at your feet. Or snap the bottom to the ground.
+
+/schem rotate
+/schem mirror
+    Turn it. Flip it.
+
+/schem export [json|md|tsv]
+    Save your plan as a file.
+
+/schem hud
+/schem easy on|off
+/schem auto on|off
+    Side panel, Easy Place, auto-place.
+
+/schemkeys
+    Bind the 14 quick actions to any key.
+
+/schem help
+    Everything, in game.
+
+NOTE: /schem ... and /litematica ... are the same commands.
+      /schem is shorter. Chat buttons use /schem.
