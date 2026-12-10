@@ -113,10 +113,19 @@ impl Hooks for FrameDoctor {
 
         if cap > 0 {
             TICKS_LIFTED.fetch_add(1, Ordering::Relaxed);
-            if let Some(fps) = whole_fps(host.client_frame_stats()) {
-                let _ = BEST_FPS.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |old| {
-                    (fps > old).then_some(fps)
-                });
+            if let Some(fps) = whole_fps(host.client_session().client_frame_stats()) {
+                let mut best = BEST_FPS.load(Ordering::Relaxed);
+                while fps > best {
+                    match BEST_FPS.compare_exchange_weak(
+                        best,
+                        fps,
+                        Ordering::Relaxed,
+                        Ordering::Relaxed,
+                    ) {
+                        Ok(_) => break,
+                        Err(seen) => best = seen,
+                    }
+                }
             }
         }
 

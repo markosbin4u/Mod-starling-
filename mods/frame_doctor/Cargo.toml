@@ -7,3 +7,5 @@ edition = "2024"
 # The pinned SDK's API crate, fetched into .sunrise/sdk/ by `cargo sunrise-mod`.
 # Starling's Compile v2 service replaces this path with the game's own API crate.
 sunrise-mod-api = { path = ".sunrise/sdk/api/crates/sunrise-mod-api" }
+# The game's own log facade; a mod's records reach `logs/latest.log` prefixed with its target.
+log = "0.4"
