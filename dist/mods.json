@@ -80,7 +80,7 @@
     {
       "id": "schem_planner",
       "name": "Litematica",
-      "version": "0.5.0",
+      "version": "0.5.1",
       "kind": "native",
       "side": "both",
       "license": "MIT",
@@ -89,7 +89,7 @@
       ],
       "summary_en": "Litematica — an unofficial Starling port inspired by the Litematica schematic mod (not affiliated with masa): touch-first EN/AR true-colour holograms with Balanced five-color verification, a single-layer floor ring, feet/ground alignment, a tidy /litematica (/schem) touch panel, a short phone HUD (Y progress, Need + shulkers, plain have/total items, <= 15 lines), rebindable Controls (/schemkeys), Easy Place ON by default (aim at a ghost & tap/hold Place; /litematica easy off opts out per session), and an opt-in (default OFF) Survival-fair auto-placer with fair wrong-block replacement (default ON), quiet once-per-stall pause notices and real plain items, even with an empty hand. Also works on servers without the mod: a client-only ghost build (/schemlocal) that never places or sends anything.",
       "features": [
-        "Works alone on any server (0.5.0): /schemlocal load <file> reads a schematic from your own config/schematics and draws the ghost build with your client only; layer <y|here>, pos <x y z>, rotate 90 and off. Nothing is placed for you there - Easy Place and auto-place are forced off on that path, no packets are sent and nothing is written to the world.",
+        "Works alone on any server (0.5.0, one tap since 0.5.1): type /schemlocal on its own and the mod lists the schematic files it found on your phone as [Load] buttons - tap one and the ghost draws on this client only. /schemlocal layer, pos, rotate, mirror and off move it. Nothing is placed for you there: Easy Place and auto-place are forced off, no packets are sent and nothing is written to the world. A missing file now prints the exact folder as a tap-to-copy button instead of a guess.",
         "Readable holograms: true-colour block-state ghost models (60% default opacity) with Models / Balanced (default) / Full tint; Balanced omits the cyan missing-shell wash while keeping wrong-block, wrong-state and extra shells, and equal-status shared shell faces are culled.",
         "Single-layer floor guide by default: Off / Layer ring / Full box (one 4-edge ring at block floor Y + RGB origin axes instead of a Y+1 plane; /schem holo box remains as a compatibility alias).",
         "Feet & ground alignment: /schem layer here uses your feet Y, accepts ~ / ~+N / ~-N offsets, and [At feet] / [On ground] (/schem origin ground [-16..16]) aligns the lowest non-empty layer with the nearby walkable surface.",
@@ -112,8 +112,8 @@
       "source": "mods/schem_planner",
       "readme": "mods/schem_planner/README.md",
       "package": "dist/schem_planner.smod",
-      "size": 302763,
-      "sha256": "0c61911df9729333a351bf5d460b0185b816e62d527f600baf822a885fee1a24",
+      "size": 305158,
+      "sha256": "95ed66b653838e1b97b77db143b7616e88d9cc004a7a6ac581dcc5f52e270f5f",
       "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod"
     }
   ]
