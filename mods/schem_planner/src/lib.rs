@@ -38,6 +38,7 @@
 #![deny(unsafe_code)]
 
 mod auto_core;
+mod bar_core;
 mod auto_place;
 mod commands;
 mod controls;
@@ -47,6 +48,9 @@ mod holo;
 mod holo_core;
 mod session;
 mod text;
+
+/// The HUD layer the touch bar draws in; one per mod, so the id is namespaced.
+const BAR_LAYER_ID: &str = "schem_planner:bar";
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -58,9 +62,10 @@ use mod_api::{
     Hooks, Host, InteractionKeyMappingTriggeredEvent, LevelHost, PlayerChangedDimensionEvent,
     PlayerLoggedInEvent, PlayerLoggedOutEvent,
     PlayerRespawnedEvent,
-    RegisterClientCommandsEvent, RegisterCommandsEvent, Registrar, RegistrationContext, ServerHost,
-    ServerStoppingEvent, ServerTickEvent, ServerTickPhase, SettingChangedEvent, SettingError,
-    SettingKey, SettingSpec, SubmitCustomGeometryEvent,
+    RegisterClientCommandsEvent, RegisterCommandsEvent, RegisterGuiLayersEvent, Registrar,
+    RegistrationContext, ServerHost, ServerStoppingEvent, ServerTickEvent, ServerTickPhase,
+    SettingChangedEvent, SettingError, SettingKey, SettingSpec, SubmitCustomGeometryEvent,
+    GuiLayerPlacement, MouseButtonPreEvent,
 };
 
 use controls::ControlsHub;
@@ -1157,6 +1162,73 @@ impl Hooks for SchemPlanner {
         }
         drop(store);
         self.shared.hud_dirty.store(true, Ordering::Relaxed);
+    }
+
+    /// The touch bar: registered once at client startup, above the hotbar so it never sits under
+    /// the player's own controls. Tapping a pill is handled in `mouse_button_pre`.
+    fn register_gui_layers(&self, _: &RegistrationContext, event: &mut RegisterGuiLayersEvent<'_>) {
+        event.layers.register(
+            BAR_LAYER_ID.to_owned(),
+            GuiLayerPlacement::Above("minecraft:hotbar".to_owned()),
+            Box::new(|_host, draw| draw_bar(draw)),
+        );
+    }
+
+    /// A press on a pill runs that pill's command and stops the press, so it never becomes a
+    /// world click behind the bar.
+    ///
+    /// The bar is drawn at GUI-pixel coordinates, and this hook reports the pointer in the same
+    /// space, so the two agree without a scale conversion here.
+    fn mouse_button_pre(&self, host: &mut dyn ClientHost, event: &mut MouseButtonPreEvent) -> Flow {
+        // Left button only (0); the bar has no right-click actions.
+        if event.button != 0 {
+            return Flow::Continue;
+        }
+        let [x, y] = host.cursor();
+        let pills = bar_core::layout(bar_core::top_for(0.0), |label| {
+            host.text_width(&mod_api::Text::literal(label)) as f32
+        });
+        let Some(pill) = bar_core::hit(&pills, x, y) else {
+            return Flow::Continue;
+        };
+        if !event.pressed {
+            // The release inside a pill is swallowed too, so the press's release cannot reach a
+            // slot or the world behind the bar.
+            event.cancelled = true;
+            return Flow::Cancel;
+        }
+        let line = bar_core::line_for(pill.command);
+        // `send_chat` with a leading slash runs the command through the client's dispatcher, which
+        // is why the bar works on a server that has never heard of this mod.
+        if host.send_chat(&line).is_ok() {
+            event.cancelled = true;
+            return Flow::Cancel;
+        }
+        Flow::Continue
+    }
+}
+
+/// Draws the bar: one glass pill per command, labelled as the game measures the text so a narrow
+/// phone cannot clip a label into the next pill.
+pub(crate) fn draw_bar(draw: &mut dyn mod_api::DrawContext) {
+    let measure = |label: &str| draw.text_width(label);
+    let top = bar_core::top_for(draw.size()[1]);
+    for pill in bar_core::layout(top, measure) {
+        let [x, y, w, h] = pill.rect;
+        // A dark, mostly-opaque plate so the label stays readable over any terrain.
+        draw.fill([x, y, w, h], 0xB0_10_18_24);
+        // A one-pixel lighter edge, drawn as four thin fills to stay on the stable surface.
+        let edge = 0xFF_4A_6A_8A;
+        draw.fill([x, y, w, 1.0], edge);
+        draw.fill([x, y + h - 1.0, w, 1.0], edge);
+        draw.fill([x, y, 1.0, h], edge);
+        draw.fill([x + w - 1.0, y, 1.0, h], edge);
+        draw.text(
+            pill.label,
+            [x + bar_core::PAD, y + (h - 8.0) / 2.0],
+            0xFF_FF_FF_FF,
+            true,
+        );
     }
 }
 
