@@ -6,36 +6,8 @@ Every package below targets **Starling v0.9.1** (`v0.9.1`) · Minecraft: Java Ed
 
 | Mod | ID | Type | Version | Status | Package |
 | --- | --- | :---: | :---: | :---: | :---: |
-| [Atlas Map](mods/atlas_map/README.md) | `atlas_map` | ⚙️ `Native` | `0.1.0` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/atlas_map.smod) |
 | [Infinite Villager Trades](mods/infinite_trades/README.md) | `infinite_trades` | ⚙️ `Native` | `0.1.0` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/infinite_trades.smod) |
 | [Litematica](mods/schem_planner/README.md) | `schem_planner` | ⚙️ `Native` | `0.5.1` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
-
----
-
-## <img src="mods/atlas_map/icon.png" width="48" height="48" alt="Atlas Map icon"> Atlas Map
-
-`atlas_map` · v`0.1.0` · ⚙️ `Native` · `side = "client"` · MIT
-
-A phone-first minimap: a round map drawn from each block's real top texture with hill shading, five zoom steps, cave slices and saved Y levels, waypoints on the disc and in the world, and an opt-in radar for players and mobs.
-
-**Highlights**
-
-- Block colours come from each block's own top texture, read from the resource packs in use, so the map looks like the world instead of a legend: hill shading from the north-west, water that darkens with depth, and a night that cools rather than blacks out.
-- Five zoom steps on = and -, one block a pixel in the middle, with a zoomed-in map that draws more texels instead of blurring.
-- Three touch buttons under the disc (HUD on/off, zoom out, zoom in) that work on a phone, plus a waypoint page on M and rebindable Controls keys.
-- Every column read is stored for the current slice, so walking into terrain already seen costs no world reads at all; new ground is read a few hundred columns a tick, nearest the player first.
-- Waypoints with a coloured in-world beam and their distance on the disc, added from the waypoint page or with /atlas wp.
-- An opt-in radar (off by default) for players and mobs inside the drawn circle only, never past 96 blocks.
-- Live settings for corner, cave slice, hill shading, beams and names, localized in English (en_us) and Arabic (ar_sa).
-
-| Field | Details |
-| --- | --- |
-| **Status** | 🧪 Experimental |
-| **Tags** | `gameplay`, `utility`, `hud` |
-| **Package** | [`dist/atlas_map.smod`](dist/atlas_map.smod) (51,507 bytes) |
-| **Direct download** | [⬇️ `atlas_map.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/atlas_map.smod) |
-| **SHA-256** | `03c7cae1e5524419596fbb50bde885f89451edb3d610590a5b2625caaedcb1f0` |
-| **Guide & source** | [`mods/atlas_map/README.md`](mods/atlas_map/README.md) · [`mods/atlas_map/`](mods/atlas_map/) |
 
 ---
 

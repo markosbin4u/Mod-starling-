@@ -758,7 +758,7 @@ class NativeSdkCheckTests(unittest.TestCase):
 
     def test_real_mods_stage_without_mutating_sources(self) -> None:
         mods = nsdk.discover_native_mods(ROOT, self.pin)
-        self.assertEqual([m.mod_id for m in mods], ["atlas_map", "infinite_trades", "schem_planner"])
+        self.assertEqual([m.mod_id for m in mods], ["infinite_trades", "schem_planner"])
         out = self.tmp / "out"
         for mod in mods:
             manifest = mod.mod_dir / "Cargo.toml"
