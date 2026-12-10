@@ -1,6 +1,6 @@
 id = "schem_planner"
 name = "Litematica"
-version = "0.3.6"
+version = "0.4.0"
 description = "Unofficial Litematica-style port for Starling on Sunrise (not affiliated with masa). Touch-first EN/AR holograms with flicker-free true-colour models, Models / Balanced / Full verifier tint, a single-layer floor ring, feet & ground alignment, a tidy /litematica (/schem) touch panel and short phone HUD (Y progress, one Need + shulker row, plain have/total items, <= 15 lines), rebindable vanilla Controls (/schemkeys), Easy Place ON by default (/litematica easy off opts out per session; /litematica easy hold toggles hold-to-build): aim at a missing ghost and tap/hold Place to put the exact needed block + facing from real plain carried items, never placing a wrong held block first or breaking wrong blocks, plus an opt-in (default OFF per player) Survival-fair auto-placer with wrong-block replacement (Settings default ON, /litematica auto replace), once-per-stall quiet pause notices with action buttons, vanilla dig speed, tool/harvest & drop checks, reach and vetoes, block entities never broken, no created items, and one rollback-safe transaction per placement."
 authors = ["markosbin4u"]
 license = "MIT"

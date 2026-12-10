@@ -4,6 +4,17 @@ Notable releases and workshop changes are recorded here, loosely following [Keep
 
 ## [Unreleased]
 
+## [schem_planner 0.4.0] - 2026-12-10
+
+### Added
+- **A second package for Starling Preview 8.** A native `.smod` names the exact Starling it compiles against, so one package cannot serve both a phone on the stable release and one still on a Preview. `tools/build_preview_variant.py` builds the same sources twice by rewriting only the pin in a temporary copy — `mods/<id>/` is never touched — producing `dist/preview/schem_planner-preview8.smod` (`7a34d592`) beside `dist/schem_planner.smod` (`8eb271b`). Both are v0.4.0 and identical apart from that line.
+
+### Fixed
+- **Easy Place no longer eats the click it does not use.** Two exits cancelled the interaction without sending a request (the pacing gate and the hold-repeat guard). Starling runs that cancel as "the whole click ends" — the off hand is skipped and vanilla `startUseItem` is never reached — so with Easy Place ON by default, taps did nothing. Both exits now let the click through; only a request that actually went out cancels.
+
+### Changed
+- **Tested status.** `status: tested`, `tested_on: Starling v0.9.1 — Android ARM64 (in-game, Compile)`, and the guides now say so.
+
 ### Changed
 - **Every package now targets Starling v0.9.1** (`8eb271b31629aa7941618596b70ca93fc576fcb5`, MC `26.3`), the first stable Starling built on Sunrise. `starling.json` and all three `[native]` pins moved together, so Compile builds each mod against the API of the Starling it runs on. The Preview and 0.9.1 are both Sunrise: same `.smod` package, same `cargo sunrise-mod` tool, same registry — the pin is what makes a build reproducible, not a format difference.
 - **No source change was needed.** All 71 `mod_api` names, hook events and host methods these mods use still exist in the v0.9.1 SDK, and of the 76 sync-3 records that may need a change, the ones that name something we use are additive (`LevelRef::check_light`, `is_unobstructed`, client `camera()` returning `None` outside a level, `level.dimension()`). The 79 `schem_planner` unit tests and the tooling suite still pass; the host `cargo check` / `test` / `clippy` gate runs on the new pin in CI.

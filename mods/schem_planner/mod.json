@@ -18,8 +18,8 @@
     "touch",
     "bilingual"
   ],
-  "status": "experimental",
-  "tested_on": "",
+  "status": "tested",
+  "tested_on": "Starling v0.9.1 — Android ARM64 (in-game, Compile)",
   "require_bilingual": true,
   "icon": {
     "kind": "monogram",

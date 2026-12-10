@@ -8,7 +8,7 @@ Every package below targets **Starling v0.9.1** (`v0.9.1`) · Minecraft: Java Ed
 | --- | --- | :---: | :---: | :---: | :---: |
 | [Atlas Map](mods/atlas_map/README.md) | `atlas_map` | ⚙️ `Native` | `0.1.0` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/atlas_map.smod) |
 | [Infinite Villager Trades](mods/infinite_trades/README.md) | `infinite_trades` | ⚙️ `Native` | `0.1.0` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/infinite_trades.smod) |
-| [Litematica](mods/schem_planner/README.md) | `schem_planner` | ⚙️ `Native` | `0.3.6` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
+| [Litematica](mods/schem_planner/README.md) | `schem_planner` | ⚙️ `Native` | `0.4.0` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
 
 ---
 
@@ -65,7 +65,7 @@ Unlimited villager and wandering trader trades: never out of stock, no demand pr
 
 ## <img src="mods/schem_planner/icon.png" width="48" height="48" alt="Litematica icon"> Litematica
 
-`schem_planner` · v`0.3.6` · ⚙️ `Native` · `side = "both"` · MIT
+`schem_planner` · v`0.4.0` · ⚙️ `Native` · `side = "both"` · MIT
 
 Litematica — an unofficial Starling port inspired by the Litematica schematic mod (not affiliated with masa): touch-first EN/AR true-colour holograms with Balanced five-color verification, a single-layer floor ring, feet/ground alignment, a tidy /litematica (/schem) touch panel, a short phone HUD (Y progress, Need + shulkers, plain have/total items, <= 15 lines), rebindable Controls (/schemkeys), Easy Place ON by default (aim at a ghost & tap/hold Place; /litematica easy off opts out per session), and an opt-in (default OFF) Survival-fair auto-placer with fair wrong-block replacement (default ON), quiet once-per-stall pause notices and real plain items, even with an empty hand.
 
@@ -82,9 +82,9 @@ Litematica — an unofficial Starling port inspired by the Litematica schematic 
 
 | Field | Details |
 | --- | --- |
-| **Status** | 🧪 Experimental |
+| **Status** | ✅ Tested · Starling v0.9.1 — Android ARM64 (in-game, Compile) |
 | **Tags** | `utility`, `building`, `litematica`, `schematics`, `touch`, `bilingual` |
-| **Package** | [`dist/schem_planner.smod`](dist/schem_planner.smod) (296,882 bytes) |
+| **Package** | [`dist/schem_planner.smod`](dist/schem_planner.smod) (297,081 bytes) |
 | **Direct download** | [⬇️ `schem_planner.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
-| **SHA-256** | `05b8d74a1b2f4cb73b4ff6c939a494f9fd8ddc340febad4bf68c9a4162e694ca` |
+| **SHA-256** | `0f23cbc84afaca9bc3bc367f7f4feb2d736dde12801e1c65297932c5afba634e` |
 | **Guide & source** | [`mods/schem_planner/README.md`](mods/schem_planner/README.md) · [`mods/schem_planner/`](mods/schem_planner/) |

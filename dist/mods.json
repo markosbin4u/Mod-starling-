@@ -80,7 +80,7 @@
     {
       "id": "schem_planner",
       "name": "Litematica",
-      "version": "0.3.6",
+      "version": "0.4.0",
       "kind": "native",
       "side": "both",
       "license": "MIT",
@@ -106,13 +106,13 @@
         "touch",
         "bilingual"
       ],
-      "status": "experimental",
-      "tested_on": "",
+      "status": "tested",
+      "tested_on": "Starling v0.9.1 — Android ARM64 (in-game, Compile)",
       "source": "mods/schem_planner",
       "readme": "mods/schem_planner/README.md",
       "package": "dist/schem_planner.smod",
-      "size": 296882,
-      "sha256": "05b8d74a1b2f4cb73b4ff6c939a494f9fd8ddc340febad4bf68c9a4162e694ca",
+      "size": 297081,
+      "sha256": "0f23cbc84afaca9bc3bc367f7f4feb2d736dde12801e1c65297932c5afba634e",
       "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod"
     }
   ]
