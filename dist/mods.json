@@ -41,8 +41,8 @@
       "source": "mods/frame_doctor",
       "readme": "mods/frame_doctor/README.md",
       "package": "dist/frame_doctor.smod",
-      "size": 9258,
-      "sha256": "9f86975edeff339e6d0e34d1b4b53a6466dc5dbaeb6408b8404f018f74ed572d",
+      "size": 9363,
+      "sha256": "919a4d79677bc270e45e6e591a47b65db44c5b07ecdb3e9bf19d5bdbb8a062ab",
       "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/frame_doctor.smod"
     },
     {

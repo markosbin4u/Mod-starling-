@@ -30,9 +30,9 @@ Lifts the 60 FPS cap Starling puts on a phone's first start and gives your own M
 | --- | --- |
 | **Status** | 🧪 Experimental · Not yet verified in game — the decision logic is unit-tested; the hook pairing still needs a phone run. |
 | **Tags** | `performance`, `fps`, `client`, `optimization`, `qol` |
-| **Package** | [`dist/frame_doctor.smod`](dist/frame_doctor.smod) (9,258 bytes) |
+| **Package** | [`dist/frame_doctor.smod`](dist/frame_doctor.smod) (9,363 bytes) |
 | **Direct download** | [⬇️ `frame_doctor.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/frame_doctor.smod) |
-| **SHA-256** | `9f86975edeff339e6d0e34d1b4b53a6466dc5dbaeb6408b8404f018f74ed572d` |
+| **SHA-256** | `919a4d79677bc270e45e6e591a47b65db44c5b07ecdb3e9bf19d5bdbb8a062ab` |
 | **Guide & source** | [`mods/frame_doctor/README.md`](mods/frame_doctor/README.md) · [`mods/frame_doctor/`](mods/frame_doctor/) |
 
 ---
