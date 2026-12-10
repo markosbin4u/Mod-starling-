@@ -8,7 +8,7 @@ Every package below targets **Starling v0.9.1** (`v0.9.1`) · Minecraft: Java Ed
 | --- | --- | :---: | :---: | :---: | :---: |
 | [Atlas Map](mods/atlas_map/README.md) | `atlas_map` | ⚙️ `Native` | `0.1.0` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/atlas_map.smod) |
 | [Infinite Villager Trades](mods/infinite_trades/README.md) | `infinite_trades` | ⚙️ `Native` | `0.1.0` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/infinite_trades.smod) |
-| [Litematica](mods/schem_planner/README.md) | `schem_planner` | ⚙️ `Native` | `0.5.0` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
+| [Litematica](mods/schem_planner/README.md) | `schem_planner` | ⚙️ `Native` | `0.5.1` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
 
 ---
 
@@ -65,13 +65,13 @@ Unlimited villager and wandering trader trades: never out of stock, no demand pr
 
 ## <img src="mods/schem_planner/icon.png" width="48" height="48" alt="Litematica icon"> Litematica
 
-`schem_planner` · v`0.5.0` · ⚙️ `Native` · `side = "both"` · MIT
+`schem_planner` · v`0.5.1` · ⚙️ `Native` · `side = "both"` · MIT
 
 Litematica — an unofficial Starling port inspired by the Litematica schematic mod (not affiliated with masa): touch-first EN/AR true-colour holograms with Balanced five-color verification, a single-layer floor ring, feet/ground alignment, a tidy /litematica (/schem) touch panel, a short phone HUD (Y progress, Need + shulkers, plain have/total items, <= 15 lines), rebindable Controls (/schemkeys), Easy Place ON by default (aim at a ghost & tap/hold Place; /litematica easy off opts out per session), and an opt-in (default OFF) Survival-fair auto-placer with fair wrong-block replacement (default ON), quiet once-per-stall pause notices and real plain items, even with an empty hand. Also works on servers without the mod: a client-only ghost build (/schemlocal) that never places or sends anything.
 
 **Highlights**
 
-- Works alone on any server (0.5.0): /schemlocal load <file> reads a schematic from your own config/schematics and draws the ghost build with your client only; layer <y|here>, pos <x y z>, rotate 90 and off. Nothing is placed for you there - Easy Place and auto-place are forced off on that path, no packets are sent and nothing is written to the world.
+- Works alone on any server (0.5.0, one tap since 0.5.1): type /schemlocal on its own and the mod lists the schematic files it found on your phone as [Load] buttons - tap one and the ghost draws on this client only. /schemlocal layer, pos, rotate, mirror and off move it. Nothing is placed for you there: Easy Place and auto-place are forced off, no packets are sent and nothing is written to the world. A missing file now prints the exact folder as a tap-to-copy button instead of a guess.
 - Readable holograms: true-colour block-state ghost models (60% default opacity) with Models / Balanced (default) / Full tint; Balanced omits the cyan missing-shell wash while keeping wrong-block, wrong-state and extra shells, and equal-status shared shell faces are culled.
 - Single-layer floor guide by default: Off / Layer ring / Full box (one 4-edge ring at block floor Y + RGB origin axes instead of a Y+1 plane; /schem holo box remains as a compatibility alias).
 - Feet & ground alignment: /schem layer here uses your feet Y, accepts ~ / ~+N / ~-N offsets, and [At feet] / [On ground] (/schem origin ground [-16..16]) aligns the lowest non-empty layer with the nearby walkable surface.
@@ -85,7 +85,7 @@ Litematica — an unofficial Starling port inspired by the Litematica schematic 
 | --- | --- |
 | **Status** | ✅ Tested · Starling v0.9.1 — Android ARM64 (in-game, Compile) |
 | **Tags** | `utility`, `building`, `litematica`, `schematics`, `touch`, `bilingual` |
-| **Package** | [`dist/schem_planner.smod`](dist/schem_planner.smod) (302,763 bytes) |
+| **Package** | [`dist/schem_planner.smod`](dist/schem_planner.smod) (305,084 bytes) |
 | **Direct download** | [⬇️ `schem_planner.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
-| **SHA-256** | `0c61911df9729333a351bf5d460b0185b816e62d527f600baf822a885fee1a24` |
+| **SHA-256** | `c7d4e4be1caccb90263ce1b193d3502791ba39d7adac039a6638addf9c31210a` |
 | **Guide & source** | [`mods/schem_planner/README.md`](mods/schem_planner/README.md) · [`mods/schem_planner/`](mods/schem_planner/) |

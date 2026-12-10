@@ -37,10 +37,12 @@ use crate::holo_core::{
     status_overlay_argb, tint_shell_faces, with_alpha,
 };
 use crate::session::{
-    Prefs, Session, Store, TargetState, holo_sig, read_schematic_file, schematics_dir, short_dim,
+    Prefs, Session, Store, TargetState, holo_sig, list_files, read_schematic_file, schematics_dir,
+    short_dim,
 };
 use crate::text::{
-    AQUA, GOLD, GRAY, GREEN, RED, WHITE, YELLOW, colored, frame_mode_label, heading, layer_label,
+    AQUA, GOLD, GRAY, GREEN, RED, WHITE, YELLOW, colored, copy_button, frame_mode_label, heading,
+    layer_label,
     row, run_button, s, tint_mode_label, tr0, tr1, tr2, tr4, tr5, tr6,
 };
 use crate::{MOD_ID, Shared};
@@ -256,6 +258,9 @@ impl HoloHub {
         }
         // A build kept on the client alone, for servers that do not run this mod. Display only.
         for (usage, action) in [
+            // `/schemlocal` alone lists the files as buttons, so nobody has to know a path or
+            // type a name: they tap the file they want.
+            ("schemlocal", "list"),
             ("schemlocal load <file:string>", "load"),
             ("schemlocal layer [where:string]", "layer"),
             ("schemlocal pos <x:integer> <y:integer> <z:integer>", "pos"),
@@ -1572,6 +1577,88 @@ fn local_pos(cmd: &CommandInvocation) -> Option<[i32; 3]> {
     ])
 }
 
+/// "I could not find that file", said in a way a player can act on: the exact folder, tappable.
+///
+/// A bare "not found" is useless on a phone: the folder is buried in `Android/data`, and its
+/// name differs between builds. Printing the path the mod really looked in ends the guessing.
+fn local_missing_file(host: &mut dyn ClientHost, name: &str) {
+    let bad = tr1(
+        "msg.local_not_found",
+        "File '%s' is not in the schematics folder.",
+        s(name),
+    );
+    let _ = host.chat_line(colored(bad, RED));
+    let dir = schematics_dir(host);
+    let shown = dir.display().to_string();
+    let _ = host.chat_line(row(vec![
+        tr0("msg.local_folder_label", "Folder: "),
+        copy_button(s(&shown), &shown),
+    ]));
+    let tip = tr1(
+        "msg.local_list_tip",
+        "Run /schemlocal alone to see this phone's files, or put the file here: %s",
+        copy_button(s(&shown), &shown),
+    );
+    let _ = host.chat_line(colored(tip, AQUA));
+}
+
+/// `/schemlocal` with no argument: the files found on this phone, one tap each.
+///
+/// This is the whole point of the command: a player should never have to know a folder path or
+/// type a file name. If nothing is there, the reply says where to put the file, in plain words.
+fn local_list(host: &mut dyn ClientHost) -> Option<i32> {
+    let dir = schematics_dir(host);
+    let files = list_files(&dir);
+    if files.is_empty() {
+        let title = tr0(
+            "msg.local_list_empty",
+            "No schematic files found yet. Put a .litematic file in the schematics folder below, then run /schemlocal again.",
+        );
+        let _ = host.chat_line(colored(title, YELLOW));
+        // The full path as a tap-to-copy button: one tap, then paste it in your Files app.
+        let shown = dir.display().to_string();
+        let _ = host.chat_line(row(vec![
+            tr0("msg.local_folder_label", "Folder: "),
+            copy_button(s(&shown), &shown),
+        ]));
+        let steps = tr0(
+            "msg.local_list_steps",
+            "Android: Files app > Android/data > the Starling folder > files > config > create a folder named schematics > put the file there.",
+        );
+        let _ = host.chat_line(colored(steps, AQUA));
+        return Some(0);
+    }
+    let header = tr1(
+        "msg.local_list_header",
+        "Tap a file to show its ghost on this client (%s files):",
+        s(files.len()),
+    );
+    let _ = host.chat_line(heading(header));
+    // Chat is narrow: keep the first screenful, then say how to see the rest.
+    const SHOWN: usize = 8;
+    for entry in files.iter().take(SHOWN) {
+        let kib = entry.size.div_ceil(1024);
+        let line = row(vec![
+            tr2("msg.list_row", "%s (%s KiB) ", s(&entry.name), s(kib)),
+            run_button(
+                tr0("msg.load_button", "[Load]"),
+                format!("/schemlocal load {}", schem_core::plan::quote_arg(&entry.name)),
+                GREEN,
+            ),
+        ]);
+        let _ = host.chat_line(line);
+    }
+    if files.len() > SHOWN {
+        let more = tr1(
+            "msg.local_list_more",
+            "and %s more - open the folder to see them all.",
+            s(files.len() - SHOWN),
+        );
+        let _ = host.chat_line(colored(more, GRAY));
+    }
+    Some(files.len().min(SHOWN) as i32)
+}
+
 /// `/schemlocal load <file>`: build the ghost here, for a server without this mod.
 fn client_local(
     client: &Arc<Mutex<ClientHolo>>,
@@ -1582,6 +1669,7 @@ fn client_local(
     let arg = local_arg(cmd, "file");
     let arg = arg.as_deref();
     match action {
+        "list" => local_list(host),
         "load" => {
             let Some(name) = arg.map(str::trim).filter(|n| !n.is_empty()) else {
                 let line = tr0("msg.local_usage",
@@ -1591,22 +1679,12 @@ fn client_local(
                 return Some(0);
             };
             if schem_core::plan::check_file_query(name).is_err() {
-                let bad = tr1(
-                    "msg.file_not_found",
-                    "File '%s' was not found in config/schematics. Open /schem list or /schem folder.",
-                    s(name),
-                );
-                let _ = host.chat_line(colored(bad, RED));
+                local_missing_file(host, name);
                 return Some(0);
             }
             let dir = schematics_dir(host);
             let Ok(bytes) = read_schematic_file(&dir, name) else {
-                let bad = tr1(
-                    "msg.file_not_found",
-                    "File '%s' was not found in config/schematics. Open /schem list or /schem folder.",
-                    s(name),
-                );
-                let _ = host.chat_line(colored(bad, RED));
+                local_missing_file(host, name);
                 return Some(0);
             };
             let (schem, _) = match formats::load_pure(&bytes, DEFAULT_MAX_UNPACKED) {
@@ -2329,6 +2407,33 @@ mod tests {
         edited.source_hash = 0xCD;
         let c = edited.snapshot("minecraft:overworld", prefs);
         assert!(!a.same_geometry(&c));
+    }
+
+    #[test]
+    fn schemlocal_alone_is_registered_so_a_player_never_types_a_path() {
+        // The one-tap list is the whole usability fix: `/schemlocal` with no argument must be a
+        // real usage, and its executor must be the `list` action, not the usage error.
+        let src = include_str!("holo.rs");
+        assert!(src.contains(r#"("schemlocal", "list")"#));
+        assert!(src.contains(r#""list" => local_list(host)"#));
+        // Every listed row must load through this command, never the server-only /schem load.
+        assert!(src.contains(r#"format!("/schemlocal load {}""#));
+    }
+
+    #[test]
+    fn a_missing_file_still_tells_the_player_the_exact_folder() {
+        // "not found" on its own is useless: the folder lives under Android/data and its name
+        // differs per build. Both failure paths must route through the folder-printing reply.
+        let src = include_str!("holo.rs");
+        assert!(src.contains("fn local_missing_file(host: &mut dyn ClientHost, name: &str)"));
+        assert_eq!(src.matches("local_missing_file(host, name);").count(), 2);
+        assert!(src.contains("schematics_dir(host)"));
+        // No stale advice: /schem list and /schem folder are server commands and do not exist
+        // on the servers this command is for.
+        let body = &src[src.index("fn local_missing_file"):];
+        let body = &body[..body.index("\n}\n")];
+        assert!(!body.contains("/schem list"));
+        assert!(!body.contains("/schem folder"));
     }
 
 }
