@@ -2426,7 +2426,8 @@ mod tests {
         // differs per build. Both failure paths must route through the folder-printing reply.
         let src = include_str!("holo.rs");
         assert!(src.contains("fn local_missing_file(host: &mut dyn ClientHost, name: &str)"));
-        assert_eq!(src.matches("local_missing_file(host, name);").count(), 2);
+        // Count the two call sites, not this assertion: the test file is the source it reads.
+        assert_eq!(src.matches("            local_missing_file(host, name);\n").count(), 2);
         assert!(src.contains("schematics_dir(host)"));
         // No stale advice: /schem list and /schem folder are server commands and do not exist
         // on the servers this command is for.
