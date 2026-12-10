@@ -49,6 +49,9 @@ mod holo_core;
 mod session;
 mod text;
 
+/// The HUD layer the touch bar draws in; one per mod, so the id is namespaced.
+const BAR_LAYER_ID: &str = "schem_planner:bar";
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -1191,14 +1194,14 @@ impl Hooks for SchemPlanner {
         if !event.pressed {
             // The release inside a pill is swallowed too, so the press's release cannot reach a
             // slot or the world behind the bar.
-            event.canceled = true;
+            event.cancelled = true;
             return Flow::Cancel;
         }
         let line = bar_core::line_for(pill.command);
         // `send_chat` with a leading slash runs the command through the client's dispatcher, which
         // is why the bar works on a server that has never heard of this mod.
         if host.send_chat(&line).is_ok() {
-            event.canceled = true;
+            event.cancelled = true;
             return Flow::Cancel;
         }
         Flow::Continue
