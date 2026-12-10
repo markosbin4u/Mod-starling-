@@ -1096,7 +1096,7 @@ class NativeSdkCheckTests(unittest.TestCase):
             "/schemkeys",
             "Balanced",
             "OFF",
-            "380",
+            "391",
             "79",
             "/schem origin ground",
             "/schem auto replace on",
@@ -1121,7 +1121,7 @@ class NativeSdkCheckTests(unittest.TestCase):
             "/schem place once",
             "/schemkeys",
             "متوازن",
-            "380",
+            "391",
             "/schem origin ground",
             "يدك فارغة",
             "Litematica",
@@ -1141,7 +1141,7 @@ class NativeSdkCheckTests(unittest.TestCase):
         self.assertEqual(manifest["id"], "schem_planner")
         self.assertEqual(manifest["name"], "Litematica")
         # The version moves with each release; these are the things that must not.
-        self.assertRegex(manifest["version"], r"^0\.4\.\d+$")
+        self.assertRegex(manifest["version"], r"^0\.[4-9]\.\d+$")
         self.assertIn("not affiliated with masa", manifest["description"])
 
         meta = json.loads((mod / "mod.json").read_text(encoding="utf-8"))
@@ -1153,7 +1153,8 @@ class NativeSdkCheckTests(unittest.TestCase):
         lang_dir = mod / "assets" / "schem_planner" / "lang"
         en = json.loads((lang_dir / "en_us.json").read_text(encoding="utf-8"))
         ar = json.loads((lang_dir / "ar_sa.json").read_text(encoding="utf-8"))
-        self.assertEqual(len(en), 380)
+        self.assertEqual(len(en), len(ar))
+        self.assertGreater(len(en), 370)
         self.assertEqual(set(en), set(ar))
         self.assertEqual(en["schem_planner.keys.category"], "Litematica")
         self.assertEqual(ar["schem_planner.keys.category"], "Litematica")

@@ -16,13 +16,15 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use mod_api::{
-    ClientHost, ClientReloadHost, ClientSetupContext, Command, Host,
+    ClientHost, ClientReloadHost, ClientSetupContext, Command, CommandArgumentValue,
+    CommandInvocation, Host,
     HostBlockStates, LevelRef, LightCoords, LightLayer, ModelInstance, ModelRef, PayloadId,
     PlayerRef, RegisterClientCommandsEvent, Registrar, RenderAssets, ServerHost,
     SubmitCustomGeometryEvent, Text, ToClient, WorldDepth, WorldDrawContext, WorldLine, WorldQuad,
 };
 use schem_core::formats;
 use schem_core::placement::{LayerMode, Placement};
+use schem_core::transform::{Mirror, Rotation};
 use schem_core::plan::DEFAULT_MAX_UNPACKED;
 use schem_core::schematic::BlockState as SchemState;
 use schem_core::verify;
@@ -252,6 +254,20 @@ impl HoloHub {
                 client_command(&client, host, reload, clear)
             }));
         }
+        // A build kept on the client alone, for servers that do not run this mod. Display only.
+        for (usage, action) in [
+            ("schemlocal load <file:string>", "load"),
+            ("schemlocal layer [where:string]", "layer"),
+            ("schemlocal pos <x:integer> <y:integer> <z:integer>", "pos"),
+            ("schemlocal rotate", "rotate"),
+            ("schemlocal mirror", "mirror"),
+            ("schemlocal off", "off"),
+        ] {
+            let client = Arc::clone(&self.client);
+            ev.commands.push(Command::new(usage).executes_client(move |host, cmd| {
+                client_local(&client, host, action, cmd)
+            }));
+        }
     }
 }
 
@@ -315,6 +331,67 @@ impl CachedSection {
     }
 }
 
+/// What a player asked for on a server without this mod: a file from their own
+/// `config/schematics/`, an origin, a rotation and a layer, kept on the client only.
+///
+/// This is a **view**, never an edit. It exists so a lone player on a vanilla server can still see
+/// the ghost build and place blocks by hand; every path that writes (auto-place, Easy Place) stays
+/// closed because there is no channel and no server half.
+#[derive(Clone, Debug)]
+pub struct LocalWant {
+    pub file_name: String,
+    pub origin: [i32; 3],
+    pub rotation: u8,
+    pub mirror: u8,
+    pub layer_kind: u8,
+    pub layer_a: i32,
+    pub layer_b: i32,
+    /// Bumped on every change, so a re-aim rebuilds the geometry.
+    pub revision: u32,
+    /// The size + mtime of the file when it was loaded, so a plain tick costs one `stat` and
+    /// the file is only hashed again when it actually changed on disk.
+    pub stamp: Option<(u64, u64)>,
+    /// Hash of the file's bytes, so a cached geometry is invalidated when the file is edited.
+    pub source_hash: u64,
+}
+
+impl LocalWant {
+    /// The snapshot this want describes, built here instead of arriving from a server.
+    ///
+    /// Only the fields that decide *what is drawn* are filled: Easy Place is forced off, because
+    /// nothing on this side can answer a placement request.
+    pub fn snapshot(&self, dimension: &str, prefs: Prefs) -> HoloSync {
+        HoloSync {
+            active: true,
+            file_name: self.file_name.clone(),
+            dimension: dimension.to_string(),
+            source_hash: self.source_hash,
+            load_id: self.revision.max(1),
+            origin: self.origin,
+            rotation: self.rotation,
+            mirror: self.mirror,
+            layer_kind: self.layer_kind,
+            layer_a: self.layer_a,
+            layer_b: self.layer_b,
+            holo_mode: prefs.holo_mode as u8,
+            placed_mode: prefs.holo_placed as u8,
+            tint_mode: prefs.holo_tint as u8,
+            frame_mode: prefs.holo_frame as u8,
+            // No channel means no request can ever be answered: keep the hand vanilla.
+            easy_on: false,
+            easy_hold: false,
+            easy_reach: prefs.auto_reach_tenths as u8,
+            focus_y: self.layer_a,
+            alpha_override: 0,
+            radius_override: 0,
+            refresh: self.revision.max(1),
+            full: true,
+            dirty: Vec::new(),
+            chunks: Vec::new(),
+        }
+    }
+}
+
 pub struct ClientHolo {
     pub sync: Option<HoloSync>,
     pub loaded_geom: Option<HoloSync>,
@@ -326,6 +403,9 @@ pub struct ClientHolo {
     pub setup_done: bool,
     pub config_dir: Option<PathBuf>,
     pub active_level: Option<String>,
+    /// A placement the player loaded **on the client alone**, for servers that do not run the mod.
+    /// It is display only: nothing here is ever sent, and no block is ever written.
+    pub local_want: Option<LocalWant>,
     pub sections: BTreeMap<[i32; 3], CachedSection>,
     pub dirty: BTreeSet<[i32; 3]>,
     /// Cached sections marked by a local client block change, awaiting their local rebuild.
@@ -355,6 +435,7 @@ impl Default for ClientHolo {
             setup_done: false,
             config_dir: None,
             active_level: None,
+            local_want: None,
             sections: BTreeMap::new(),
             dirty: BTreeSet::new(),
             local_pending: BTreeMap::new(),
@@ -684,6 +765,38 @@ impl ClientHolo {
             && pos.iter().all(|v| v.is_finite())
         {
             self.last_focus = pos;
+        }
+
+        // A server that does not run the mod can never send a snapshot. If the player loaded a
+        // file here instead, build the same snapshot locally so the ghost still draws: display
+        // only, with Easy Place forced off, because nothing on this side can answer a request.
+        if !host.has_channel(&payload_id())
+            && let Some(mut want) = self.local_want.clone()
+        {
+            // One `stat` per tick; the file is read and hashed only when it changed on disk.
+            let stamp = local_stamp(host, &want.file_name);
+            if stamp != want.stamp {
+                want.stamp = stamp;
+                want.source_hash = read_schematic_file(&schematics_dir(host), &want.file_name)
+                    .map(|bytes| fnv1a64(&bytes))
+                    .unwrap_or(0);
+                want.revision = want.revision.wrapping_add(1).max(1);
+                self.local_want = Some(want.clone());
+                self.loaded_geom = None;
+                self.failed = None;
+            }
+            let wanted = want.snapshot(&dim, prefs);
+            let differs = self.sync.as_ref().is_none_or(|cur| {
+                !cur.same_geometry(&wanted)
+                    || cur.load_id != wanted.load_id
+                    || cur.holo_mode != wanted.holo_mode
+                    || cur.tint_mode != wanted.tint_mode
+                    || cur.placed_mode != wanted.placed_mode
+                    || cur.frame_mode != wanted.frame_mode
+            });
+            if differs {
+                self.sync = Some(wanted);
+            }
         }
 
         let read_host: &dyn Host = host;
@@ -1397,6 +1510,236 @@ fn build_section(
     })
 }
 
+/// Apply a change to the client-only placement and report it.
+fn local_apply<F>(client: &Arc<Mutex<ClientHolo>>, host: &mut dyn ClientHost, f: F, msg: Text) -> Option<i32>
+where
+    F: FnOnce(&mut LocalWant),
+{
+    {
+        let mut st = lock(client);
+        let Some(want) = st.local_want.as_mut() else {
+            let none = tr0("msg.local_none",
+                "No client-side build is loaded. Use /schemlocal load <file>.",
+            );
+            drop(st);
+            let _ = host.chat_line(colored(none, GRAY));
+            return Some(0);
+        };
+        f(want);
+        want.revision = want.revision.wrapping_add(1).max(1);
+        // Force a rebuild from the new want on the next tick.
+        st.loaded_geom = None;
+    }
+    let _ = host.chat_line(colored(msg, GREEN));
+    Some(1)
+}
+
+/// Size + modification time of a schematic file, for change detection without re-reading it.
+fn local_stamp(host: &dyn Host, file_name: &str) -> Option<(u64, u64)> {
+    let path = schematics_dir(host).join(file_name);
+    let meta = std::fs::metadata(path).ok()?;
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())?;
+    Some((meta.len(), mtime))
+}
+
+/// One string or integer argument of a client command, by its registered name.
+fn local_arg(cmd: &CommandInvocation, name: &str) -> Option<String> {
+    match cmd.argument(name)? {
+        CommandArgumentValue::String(v) => Some(v.clone()),
+        CommandArgumentValue::Integer(v) => Some(v.to_string()),
+        _ => None,
+    }
+}
+
+/// A named integer argument, for `/schemlocal layer <y>`.
+fn local_int(cmd: &CommandInvocation, name: &str) -> Option<i32> {
+    match cmd.argument(name)? {
+        CommandArgumentValue::Integer(v) => Some(*v),
+        _ => None,
+    }
+}
+
+/// The three named integers of `/schemlocal pos <x> <y> <z>`.
+fn local_pos(cmd: &CommandInvocation) -> Option<[i32; 3]> {
+    Some([
+        local_int(cmd, "x")?,
+        local_int(cmd, "y")?,
+        local_int(cmd, "z")?,
+    ])
+}
+
+/// `/schemlocal load <file>`: build the ghost here, for a server without this mod.
+fn client_local(
+    client: &Arc<Mutex<ClientHolo>>,
+    host: &mut dyn ClientHost,
+    action: &str,
+    cmd: &CommandInvocation,
+) -> Option<i32> {
+    let arg = local_arg(cmd, "file");
+    let arg = arg.as_deref();
+    match action {
+        "load" => {
+            let Some(name) = arg.map(str::trim).filter(|n| !n.is_empty()) else {
+                let line = tr0("msg.local_usage",
+                    "Usage: /schemlocal load <file> | layer <y|here> | pos <x y z> | rotate | off",
+                );
+                let _ = host.chat_line(colored(line, YELLOW));
+                return Some(0);
+            };
+            if schem_core::plan::check_file_query(name).is_err() {
+                let bad = tr1(
+                    "msg.file_not_found",
+                    "File '%s' was not found in config/schematics. Open /schem list or /schem folder.",
+                    s(name),
+                );
+                let _ = host.chat_line(colored(bad, RED));
+                return Some(0);
+            }
+            let dir = schematics_dir(host);
+            let Ok(bytes) = read_schematic_file(&dir, name) else {
+                let bad = tr1(
+                    "msg.file_not_found",
+                    "File '%s' was not found in config/schematics. Open /schem list or /schem folder.",
+                    s(name),
+                );
+                let _ = host.chat_line(colored(bad, RED));
+                return Some(0);
+            };
+            let (schem, _) = match formats::load_pure(&bytes, DEFAULT_MAX_UNPACKED) {
+                Ok(parsed) => parsed,
+                Err(e) => {
+                    let bad = tr2("msg.load_failed", "Could not load %s: %s", s(name), s(&e));
+                    let _ = host.chat_line(colored(bad, RED));
+                    return Some(0);
+                }
+            };
+            let feet = host
+                .local_player()
+                .and_then(|p| p.entity().position(host))
+                .map_or([0, 64, 0], |p| {
+                    [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]
+                });
+            // The lowest layer that actually holds something: empty bottom layers must not float
+            // the build. Walk the placement's own world positions, which already account for the
+            // schematic's written size and its origin.
+            let feettmp = [0, 0, 0];
+            let lowest = Placement::placed(
+                name.to_string(),
+                schem.clone(),
+                feettmp,
+                Rotation::None,
+                Mirror::None,
+            )
+            .ok()
+            .and_then(|p| {
+                let (lo, hi) = p.bounds();
+                (lo[1]..=hi[1]).find(|&y| {
+                    (lo[0]..=hi[0]).any(|x| {
+                        (lo[2]..=hi[2]).any(|z| p.wanted([x, y, z]).is_some_and(|b| !b.is_air()))
+                    })
+                })
+            })
+            .unwrap_or(0);
+            {
+                let mut st = lock(client);
+                st.local_want = Some(LocalWant {
+                    file_name: name.to_string(),
+                    origin: [feet[0], feet[1] - lowest, feet[2]],
+                    rotation: 0,
+                    mirror: 0,
+                    layer_kind: 0,
+                    layer_a: lowest,
+                    layer_b: lowest,
+                    revision: 1,
+                    stamp: None,
+                    source_hash: fnv1a64(&bytes),
+                });
+                st.sync = None;
+                st.clear_geometry();
+            }
+            let line = tr1("msg.local_loaded",
+                "Loaded %s on this client only: the ghost is shown, nothing is placed for you.",
+                s(name),
+            );
+            let _ = host.chat_line(colored(line, GREEN));
+            let hint = tr0("msg.local_hint",
+                "Place blocks by hand. /schemlocal layer here moves it to your feet, /schemlocal off clears it.",
+            );
+            let _ = host.chat_line(colored(hint, GRAY));
+            Some(1)
+        }
+        "off" => {
+            let mut st = lock(client);
+            st.local_want = None;
+            st.sync = None;
+            st.clear_geometry();
+            drop(st);
+            let line = tr0("msg.local_off", "Client-side build cleared.");
+            let _ = host.chat_line(colored(line, GREEN));
+            Some(1)
+        }
+        "layer" => {
+            let Some(raw) = local_arg(cmd, "where") else {
+                let line = tr0("msg.local_layer", "Use /schemlocal layer <y|here>.");
+                let _ = host.chat_line(colored(line, YELLOW));
+                return Some(0);
+            };
+            let y = if raw == "here" || raw == "~" {
+                host.local_player()
+                    .and_then(|p| p.entity().position(host))
+                    .map_or(0, |p| p[1].floor() as i32)
+            } else {
+                match raw.parse::<i32>() {
+                    Ok(v) => v,
+                    Err(_) => {
+                        let line = tr0("msg.local_layer", "Use /schemlocal layer <y|here>.");
+                        let _ = host.chat_line(colored(line, YELLOW));
+                        return Some(0);
+                    }
+                }
+            };
+            let msg = tr1("msg.local_layer_set", "Client build layer: Y=%s", s(y));
+            local_apply(client, host, |w| {
+                // 1 = one layer; 0 (the load default) draws the whole ghost, like a holoprint.
+                w.layer_kind = 1;
+                w.layer_a = y;
+                w.layer_b = y;
+            }, msg)
+        }
+        "pos" => {
+            let Some(at) = local_pos(cmd) else {
+                let line = tr0("msg.local_pos", "Use /schemlocal pos <x> <y> <z>.");
+                let _ = host.chat_line(colored(line, YELLOW));
+                return Some(0);
+            };
+            let msg = tr1("msg.local_moved",
+                "Client build moved to %s.",
+                s(format!("{} {} {}", at[0], at[1], at[2])),
+            );
+            local_apply(client, host, |w| w.origin = at, msg)
+        }
+        "rotate" => {
+            let msg = tr0("msg.local_rotated", "Client build rotated 90 degrees.");
+            local_apply(client, host, |w| w.rotation = (w.rotation + 1) % 4, msg)
+        }
+        "mirror" => {
+            let msg = tr0("msg.local_mirrored", "Client build mirrored.");
+            local_apply(client, host, |w| w.mirror = (w.mirror + 1) % 4, msg)
+        }
+        _ => {
+            let line = tr0("msg.local_usage",
+                "Usage: /schemlocal load <file> | layer <y|here> | pos <x y z> | rotate | off",
+            );
+            let _ = host.chat_line(colored(line, YELLOW));
+            Some(0)
+        }
+    }
+}
+
 fn client_command(
     client: &Arc<Mutex<ClientHolo>>,
     host: &mut dyn ClientHost,
@@ -1934,4 +2277,58 @@ mod tests {
             assert_eq!(cells[i].slot, slot);
         }
     }
+    fn local_sample_want() -> LocalWant {
+        LocalWant {
+            file_name: "demo.litematic".into(),
+            origin: [10, 70, -4],
+            rotation: 0,
+            mirror: 0,
+            layer_kind: 0,
+            layer_a: 3,
+            layer_b: 3,
+            revision: 5,
+            stamp: Some((1200, 1_700_000_000)),
+            source_hash: 0xAB,
+        }
+    }
+
+    #[test]
+    fn local_want_never_enables_easy_place_and_keeps_what_it_was_told() {
+        // A server without this mod cannot answer a placement request: the hand must stay
+        // vanilla, even if the player has Easy Place switched on in their own settings.
+        let prefs = Prefs {
+            easy_place_default: true,
+            ..Prefs::default()
+        };
+        let want = local_sample_want();
+        let sync = want.snapshot("minecraft:overworld", prefs);
+        assert!(sync.active);
+        assert!(!sync.easy_on, "client-only builds never take over the hand");
+        assert!(!sync.easy_hold, "and never hold-to-build");
+        assert!(sync.full, "a local snapshot rebuilds the whole cache at once");
+        assert_eq!(sync.file_name, "demo.litematic");
+        assert_eq!(sync.origin, [10, 70, -4]);
+        assert_eq!(sync.source_hash, 0xAB);
+        assert_eq!(sync.load_id, 5);
+        assert_eq!(sync.layer_a, 3);
+        // The load default draws every layer, so a lone player sees the whole ghost.
+        assert_eq!(sync.layer(), LayerMode::All);
+    }
+
+    #[test]
+    fn local_want_snapshot_is_stable_so_the_ghost_is_not_rebuilt_every_tick() {
+        let want = local_sample_want();
+        let prefs = Prefs::default();
+        let a = want.snapshot("minecraft:overworld", prefs);
+        let b = want.snapshot("minecraft:overworld", prefs);
+        assert!(a.same_geometry(&b));
+        assert_eq!(a.source_hash, b.source_hash);
+        // A new file on disk bumps the revision, which must invalidate the cached geometry.
+        let mut edited = want.clone();
+        edited.revision = 6;
+        edited.source_hash = 0xCD;
+        let c = edited.snapshot("minecraft:overworld", prefs);
+        assert!(!a.same_geometry(&c));
+    }
+
 }

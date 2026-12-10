@@ -8,7 +8,7 @@ Every package below targets **Starling v0.9.1** (`v0.9.1`) · Minecraft: Java Ed
 | --- | --- | :---: | :---: | :---: | :---: |
 | [Atlas Map](mods/atlas_map/README.md) | `atlas_map` | ⚙️ `Native` | `0.1.0` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/atlas_map.smod) |
 | [Infinite Villager Trades](mods/infinite_trades/README.md) | `infinite_trades` | ⚙️ `Native` | `0.1.0` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/infinite_trades.smod) |
-| [Litematica](mods/schem_planner/README.md) | `schem_planner` | ⚙️ `Native` | `0.4.0` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
+| [Litematica](mods/schem_planner/README.md) | `schem_planner` | ⚙️ `Native` | `0.5.0` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
 
 ---
 
@@ -65,12 +65,13 @@ Unlimited villager and wandering trader trades: never out of stock, no demand pr
 
 ## <img src="mods/schem_planner/icon.png" width="48" height="48" alt="Litematica icon"> Litematica
 
-`schem_planner` · v`0.4.0` · ⚙️ `Native` · `side = "both"` · MIT
+`schem_planner` · v`0.5.0` · ⚙️ `Native` · `side = "both"` · MIT
 
-Litematica — an unofficial Starling port inspired by the Litematica schematic mod (not affiliated with masa): touch-first EN/AR true-colour holograms with Balanced five-color verification, a single-layer floor ring, feet/ground alignment, a tidy /litematica (/schem) touch panel, a short phone HUD (Y progress, Need + shulkers, plain have/total items, <= 15 lines), rebindable Controls (/schemkeys), Easy Place ON by default (aim at a ghost & tap/hold Place; /litematica easy off opts out per session), and an opt-in (default OFF) Survival-fair auto-placer with fair wrong-block replacement (default ON), quiet once-per-stall pause notices and real plain items, even with an empty hand.
+Litematica — an unofficial Starling port inspired by the Litematica schematic mod (not affiliated with masa): touch-first EN/AR true-colour holograms with Balanced five-color verification, a single-layer floor ring, feet/ground alignment, a tidy /litematica (/schem) touch panel, a short phone HUD (Y progress, Need + shulkers, plain have/total items, <= 15 lines), rebindable Controls (/schemkeys), Easy Place ON by default (aim at a ghost & tap/hold Place; /litematica easy off opts out per session), and an opt-in (default OFF) Survival-fair auto-placer with fair wrong-block replacement (default ON), quiet once-per-stall pause notices and real plain items, even with an empty hand. Also works on servers without the mod: a client-only ghost build (/schemlocal) that never places or sends anything.
 
 **Highlights**
 
+- Works alone on any server (0.5.0): /schemlocal load <file> reads a schematic from your own config/schematics and draws the ghost build with your client only; layer <y|here>, pos <x y z>, rotate 90 and off. Nothing is placed for you there - Easy Place and auto-place are forced off on that path, no packets are sent and nothing is written to the world.
 - Readable holograms: true-colour block-state ghost models (60% default opacity) with Models / Balanced (default) / Full tint; Balanced omits the cyan missing-shell wash while keeping wrong-block, wrong-state and extra shells, and equal-status shared shell faces are culled.
 - Single-layer floor guide by default: Off / Layer ring / Full box (one 4-edge ring at block floor Y + RGB origin axes instead of a Y+1 plane; /schem holo box remains as a compatibility alias).
 - Feet & ground alignment: /schem layer here uses your feet Y, accepts ~ / ~+N / ~-N offsets, and [At feet] / [On ground] (/schem origin ground [-16..16]) aligns the lowest non-empty layer with the nearby walkable surface.
@@ -78,13 +79,13 @@ Litematica — an unofficial Starling port inspired by the Litematica schematic 
 - Easy Place (ON by default since v0.3.6, per-session opt-out): /litematica easy [on|off|toggle|default], /litematica easy hold [on|off|toggle|default] or [Easy] / [Hold] in /schem; aim at a missing hologram cell and tap (or hold, default ON) Place to place the closest missing cell directly with its exact schematic BlockState (facing / half / axis / doors / beds) from plain carried items (empty hand OK) over optional schem_planner:easy v1. Vanilla Use is cancelled only after the negotiated send is accepted; wrong blocks are never broken by Easy Place, refusals show a 40-tick-throttled action-bar reason, and every placement re-checks load_id, layer, dimension, reach + look direction, survival, protection and vetoes before one rollback-safe host.transaction.
 - Opt-in Survival-fair auto-placer (OFF per player, never persisted): /schem auto [on|off], /schem auto replace [on|off|toggle|default] (default ON), interval, burst and /schem place once; shares the exact same single-cell placement transaction as Easy Place and adds fair vanilla-speed wrong-block digging with crack stages, hotbar harvest-tool switch/restore and drops (block entities and unbreakable states are never broken). Each stall reason chats at most once until real progress or restart (20-tick anti-flap, no 5-second re-spam) in calm green/gray/yellow with [Materials], [Next layer] / [Layers], [Easy: ON] or [Replace: ON] + [Fix with auto] buttons.
 - Rebindable vanilla Controls + /schemkeys [list|bind|reset]: 14 quick actions (panel, holo, tint, frame, auto, easy place toggle, place once, layer prev/next/at-feet, origin feet/ground, rotate 90, compact HUD) sent as closed, rate-limited schem_planner:control v2 actions with full /schem command and chat-button parity.
-- Imports .litematic v1-v7, Sponge .schem v1-v3, structure .nbt and MCEdit .schematic via a zero-dependency safe-Rust inflater; live stack / shulker / double-chest math; phone-bounded 16x16x16 section cache with dirty-first rebuilds, stale-while-revalidate swaps (no blank-frame blink on placement or Easy Place toggles), next-tick small edit flushes, zero world reads in submit, and 380 paired en_us / ar_sa strings.
+- Imports .litematic v1-v7, Sponge .schem v1-v3, structure .nbt and MCEdit .schematic via a zero-dependency safe-Rust inflater; live stack / shulker / double-chest math; phone-bounded 16x16x16 section cache with dirty-first rebuilds, stale-while-revalidate swaps (no blank-frame blink on placement or Easy Place toggles), next-tick small edit flushes, zero world reads in submit, and 390 paired en_us / ar_sa strings.
 
 | Field | Details |
 | --- | --- |
 | **Status** | ✅ Tested · Starling v0.9.1 — Android ARM64 (in-game, Compile) |
 | **Tags** | `utility`, `building`, `litematica`, `schematics`, `touch`, `bilingual` |
-| **Package** | [`dist/schem_planner.smod`](dist/schem_planner.smod) (297,081 bytes) |
+| **Package** | [`dist/schem_planner.smod`](dist/schem_planner.smod) (302,763 bytes) |
 | **Direct download** | [⬇️ `schem_planner.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
-| **SHA-256** | `0f23cbc84afaca9bc3bc367f7f4feb2d736dde12801e1c65297932c5afba634e` |
+| **SHA-256** | `0c61911df9729333a351bf5d460b0185b816e62d527f600baf822a885fee1a24` |
 | **Guide & source** | [`mods/schem_planner/README.md`](mods/schem_planner/README.md) · [`mods/schem_planner/`](mods/schem_planner/) |
