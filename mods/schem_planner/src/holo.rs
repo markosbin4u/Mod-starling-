@@ -257,8 +257,7 @@ impl HoloHub {
         // A build kept on the client alone, for servers that do not run this mod. Display only.
         for (usage, action) in [
             ("schemlocal load <file:string>", "load"),
-            ("schemlocal layer [y:integer]", "layer"),
-            ("schemlocal layer here", "layer"),
+            ("schemlocal layer [where:string]", "layer"),
             ("schemlocal pos <x:integer> <y:integer> <z:integer>", "pos"),
             ("schemlocal rotate", "rotate"),
             ("schemlocal mirror", "mirror"),
@@ -1684,15 +1683,7 @@ fn client_local(
             Some(1)
         }
         "layer" => {
-            let here = matches!(cmd.arguments.first().map(|a| &a.value),
-                Some(CommandArgumentValue::String(v)) if v == "here");
-            let named = local_int(cmd, "y");
-            let picked = if here {
-                Some("here".to_string())
-            } else {
-                named.map(|y| y.to_string())
-            };
-            let Some(raw) = picked else {
+            let Some(raw) = local_arg(cmd, "where") else {
                 let line = tr0("msg.local_layer", "Use /schemlocal layer <y|here>.");
                 let _ = host.chat_line(colored(line, YELLOW));
                 return Some(0);
