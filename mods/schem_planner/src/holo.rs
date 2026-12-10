@@ -2415,7 +2415,7 @@ mod tests {
         // real usage, and its executor must be the `list` action, not the usage error.
         let src = include_str!("holo.rs");
         assert!(src.contains(r#"("schemlocal", "list")"#));
-        assert!(src.contains(r#""list" => local_list(host)"#));
+        assert!(src.contains("\"list\" => local_list(host)"));
         // Every listed row must load through this command, never the server-only /schem load.
         assert!(src.contains(r#"format!("/schemlocal load {}""#));
     }
@@ -2430,8 +2430,10 @@ mod tests {
         assert!(src.contains("schematics_dir(host)"));
         // No stale advice: /schem list and /schem folder are server commands and do not exist
         // on the servers this command is for.
-        let body = &src[src.index("fn local_missing_file"):];
-        let body = &body[..body.index("\n}\n")];
+        let start = src.find("fn local_missing_file").unwrap_or(0);
+        let body = &src[start..];
+        let end = body.find("\n}\n").unwrap_or(body.len());
+        let body = &body[..end];
         assert!(!body.contains("/schem list"));
         assert!(!body.contains("/schem folder"));
     }
