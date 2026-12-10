@@ -63,13 +63,7 @@ pub struct Pill {
 /// The width `text_width` answered, padded, and held between [`MIN_W`] and [`MAX_W`].
 pub fn pill_width(text_width: f32) -> f32 {
     let padded = text_width + PAD * 2.0;
-    if padded < MIN_W {
-        MIN_W
-    } else if padded > MAX_W {
-        MAX_W
-    } else {
-        padded
-    }
+    padded.clamp(MIN_W, MAX_W)
 }
 
 /// Lay the bar out down the left edge, starting at `top`.
