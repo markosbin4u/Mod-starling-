@@ -13,7 +13,6 @@
 //! Everything about the shape lives in `ui_paint` and `ui_core`, which are plain data and are
 //! unit-tested. This file only turns them into the one widget.
 
-use mod_api::client::widgets::ScreenWidget;
 use mod_api::{ClientHost, ScreenView, ScreenWidgets, Text};
 
 use crate::text::tr0;

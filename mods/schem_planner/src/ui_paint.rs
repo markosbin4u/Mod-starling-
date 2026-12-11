@@ -631,7 +631,7 @@ mod tests {
 
     #[test]
     fn labels_come_from_the_row_keys() {
-        let mut layout = Layout::for_window(PHONE[0], PHONE[1]);
+        let layout = Layout::for_window(PHONE[0], PHONE[1]);
         let first = &layout.cards[0];
         let _ = &first.label; // every row maps to a Text, translated or its fallback
         assert_eq!(layout.cards.len(), ui_core::ROWS.len());
