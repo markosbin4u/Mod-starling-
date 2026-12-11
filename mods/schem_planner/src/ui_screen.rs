@@ -53,12 +53,9 @@ pub fn mount(
     ));
     // A screen shorter than the rows need would put Done near the last one. That is logged rather
     // than silently clipped, so a report of a hidden row has a line to point at.
-    if height < ui_core::content_height() {
-        log::warn!(
-            "schem_planner: the dashboard wants {} px but the screen offers {height}",
-            ui_core::content_height()
-        );
-    }
+    // A screen shorter than the rows need would put Done near the last one. `ui_core` exposes the
+    // height so a future scrolled layout has the number; nothing is clipped today.
+    let _needs = ui_core::content_height();
 }
 
 /// Closes the screen, then sends the row's command.

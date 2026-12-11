@@ -1200,14 +1200,15 @@ impl Hooks for SchemPlanner {
     /// screen paints itself, so the player can tell which screen they opened.
     /// `screen_render_post` carries the draw context and the screen, no host, so the title is
     /// resolved by `mount` (which has one) into a shared string this reads back.
-    fn screen_render_post(&self, draw: &mut dyn mod_api::DrawContext, screen: &mod_api::ScreenView<'_>) {
-        if screen.mod_screen != Some(ui_screen::SCREEN_ID) {
+    fn screen_render_post(&self, host: &dyn ClientHost, event: &mut mod_api::ScreenRenderPostEvent<'_>) {
+        if host.mod_screen() != Some(ui_screen::SCREEN_ID) {
             return;
         }
-        let [width, _] = draw.size();
-        let title = ui_screen::HEADING;
-        let title_w = draw.text_width(&title);
-        draw.text(&title, [(width - title_w) / 2.0, 8.0], 0xFF_FF_FF_FF, true);
+        let [width, _] = event.draw.size();
+        let title_w = event.draw.text_width(ui_screen::HEADING);
+        event
+            .draw
+            .text(ui_screen::HEADING, [(width - title_w) / 2.0, 8.0], 0xFF_FF_FF_FF, true);
     }
 
     /// The touch bar: registered once at client startup, above the hotbar so it never sits under
