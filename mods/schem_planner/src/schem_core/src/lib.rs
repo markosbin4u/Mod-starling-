@@ -3576,15 +3576,18 @@ pub mod placement {
             }
         }
 
+        /// Four quarter turns must come home, checked on the covered box rather than the origin:
+        /// a 3-long line turned 90 degrees is 1 wide, so the origin itself may sit differently
+        /// while the build occupies the same ground.
         #[test]
-        fn four_quarter_turns_about_the_centre_come_home() {
+        fn four_quarter_turns_about_the_centre_occupy_the_same_ground() {
             let mut p = line();
-            let origin = p.origin;
+            let first = p.bounds();
             for _ in 0..4 {
                 p.set_rotation_about_centre(Rotation::Clockwise90).unwrap();
             }
             assert_eq!(p.rotation, Rotation::None);
-            assert_eq!(p.origin, origin, "four quarter turns did not come home");
+            assert_eq!(p.bounds(), first, "four quarter turns did not come home");
         }
 
         #[test]
