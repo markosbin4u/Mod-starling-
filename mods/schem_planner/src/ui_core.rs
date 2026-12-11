@@ -122,7 +122,9 @@ pub fn fallback(key: &str) -> &'static str {
         "schem_planner.ui.no_schematic" => "No schematic loaded - tap Load",
         "schem_planner.ui.page_place" => "Place",
         "schem_planner.ui.page_tools" => "Tools",
-        other => other,
+        // A key with no entry here still has to draw a word, never the key: the whole bug
+        // this function exists to close was a card that read `schem_planner.ui.load`.
+        _ => "?",
     }
 }
 
@@ -247,7 +249,7 @@ mod tests {
             .collect();
         for key in keys {
             let text = fallback(key);
-            assert_ne!(text, key, "{key} falls back to its own key");
+            assert_ne!(text, "?", "a row has no fallback text");
             assert!(
                 !text.contains("schem_planner"),
                 "{key} falls back to something that looks like a key: {text}"
