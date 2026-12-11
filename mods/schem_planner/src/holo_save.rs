@@ -137,9 +137,9 @@ fn frame_number(frame: FrameMode) -> u8 {
 /// One line, without its newline.
 fn line(look: &HoloLook) -> String {
     let mut out = String::with_capacity(64);
-    let _ = write!(
+    let _ = writeln!(
         out,
-        "{:032x}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+        "{:032x}\t{}\t{}\t{}\t{}\t{}\t{}",
         look.uuid,
         mode_number(look.mode),
         placed_number(look.placed),

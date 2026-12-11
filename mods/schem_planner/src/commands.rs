@@ -2153,8 +2153,6 @@ fn holo_save(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvoc
         return Err(fail(no_placement()));
     };
     let look = session.holo_look(uuid, prefs);
-    // End the borrow of the session before the table is written.
-    drop(session);
     store.remember_holo(uuid, look);
     let result = store.flush_holo(host);
     let path = session::holo_file(host);
