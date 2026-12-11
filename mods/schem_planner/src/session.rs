@@ -720,6 +720,24 @@ impl Session {
             .clamp(12, 95)
     }
 
+    /// Everything the hologram currently looks like, ready to be remembered.
+    ///
+    /// This lives on the session rather than on the store because the caller is already holding
+    /// the session, which lives inside the store: asking the store for it would borrow the store
+    /// twice and does not compile.
+    pub fn holo_look(&self, uuid: u128, prefs: Prefs) -> crate::holo_save::HoloLook {
+        crate::holo_save::HoloLook {
+            uuid,
+            mode: self.effective_holo_mode(prefs),
+            placed: self.effective_holo_placed(prefs),
+            tint: self.effective_holo_tint(prefs),
+            frame: self.effective_holo_frame(prefs),
+            alpha: self.effective_holo_alpha(prefs),
+            radius: self.effective_holo_radius(prefs),
+        }
+        .clamped()
+    }
+
     pub fn effective_holo_radius(&self, prefs: Prefs) -> u32 {
         self.holo_radius_override
             .unwrap_or(prefs.holo_radius)
@@ -1143,23 +1161,6 @@ impl Store {
         fs::rename(&tmp, &path).map_err(|e| format!("replace {}: {e}", path.display()))?;
         self.holo_dirty = false;
         Ok(())
-    }
-
-    /// The look `session` is showing right now, ready to be remembered.
-    ///
-    /// Takes no `&mut self` on purpose: the caller still holds the session, which lives inside
-    /// this same store, so the table is updated afterwards through [`Self::remember_holo`].
-    pub fn holo_look_of(&self, session: &Session, prefs: Prefs) -> crate::holo_save::HoloLook {
-        crate::holo_save::HoloLook {
-            uuid: 0,
-            mode: session.effective_holo_mode(prefs),
-            placed: session.effective_holo_placed(prefs),
-            tint: session.effective_holo_tint(prefs),
-            frame: session.effective_holo_frame(prefs),
-            alpha: session.effective_holo_alpha(prefs),
-            radius: session.effective_holo_radius(prefs),
-        }
-        .clamped()
     }
 
     /// Remember `look` for `uuid`, marking the file for a later write.

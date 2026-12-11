@@ -350,7 +350,7 @@ mod tests {
 
     #[test]
     fn a_too_long_table_is_refused_rather_than_truncated() {
-        let looks: Vec<HoloLook> = (0..MAX_HOLO_ROWS + 1).map(|i| look(i)).collect();
+        let looks: Vec<HoloLook> = (0..MAX_HOLO_ROWS + 1).map(|i| look(i as u128)).collect();
         assert_eq!(encode(&looks).unwrap_err(), HoloLoadError::TooManyRows);
     }
 

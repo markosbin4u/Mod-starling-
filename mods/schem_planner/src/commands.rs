@@ -1264,7 +1264,7 @@ fn with_session<T>(
         update_hud(host, player, session, prefs, now, true);
         // Take the look while the session is still borrowed; the table is updated below, after
         // that borrow ends, so the store is not borrowed twice at once.
-        let look = store.holo_look_of(session, prefs);
+        let look = session.holo_look(uuid, prefs);
         (out, look)
     };
     let (out, look) = out;
@@ -2152,8 +2152,8 @@ fn holo_save(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvoc
     let Some(session) = store.sessions.get(&uuid) else {
         return Err(fail(no_placement()));
     };
-    let look = store.holo_look_of(session, prefs);
-    // End the immutable borrow of the session before the table is written.
+    let look = session.holo_look(uuid, prefs);
+    // End the borrow of the session before the table is written.
     drop(session);
     store.remember_holo(uuid, look);
     let result = store.flush_holo(host);
