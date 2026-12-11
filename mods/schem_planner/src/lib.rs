@@ -50,6 +50,7 @@ mod easy_core;
 mod easy_place;
 mod holo;
 mod holo_core;
+mod holo_save;
 mod session;
 mod text;
 

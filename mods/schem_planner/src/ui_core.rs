@@ -76,9 +76,11 @@ pub const ROWS: [Row; 12] = [
         label: "schem_planner.ui.materials",
         command: "schem materials",
     },
+    // The one tap a phone user wants after tuning the ghost: keep the look. It replaced
+    // "All layers", which is still one command away and is the least-used card at phone size.
     Row {
-        label: "schem_planner.ui.layer_all",
-        command: "schem layer all",
+        label: "schem_planner.ui.holo_save",
+        command: "schem holo save",
     },
 ];
 
@@ -119,6 +121,8 @@ pub fn fallback(key: &str) -> &'static str {
         "schem_planner.ui.drop_to_ground" => "Drop to ground",
         "schem_planner.ui.materials" => "Materials",
         "schem_planner.ui.layer_all" => "All layers",
+        "schem_planner.ui.holo_save" => "Save hologram look",
+        "schem_planner.ui.holo_saved" => "Hologram saved",
         "schem_planner.ui.no_schematic" => "No schematic loaded - tap Load",
         "schem_planner.ui.page_place" => "Place",
         "schem_planner.ui.page_tools" => "Tools",

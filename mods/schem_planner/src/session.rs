@@ -41,6 +41,9 @@ pub const SIDEBAR_KEEPALIVE: u64 = 100;
 /// Debounce for persisting `schem_planner.state.tsv` after origin / rotation / layer edits.
 pub const SAVE_DEBOUNCE_TICKS: u64 = 40;
 pub const STATE_FILE: &str = "schem_planner.state.tsv";
+
+/// The file that remembers each player's hologram look.
+pub const HOLO_FILE: &str = "schem_planner.holo.tsv";
 /// Minimum server ticks between coalesced hologram dirty flushes (0.2 s at 20 TPS).
 pub const HOLO_FLUSH_INTERVAL: u64 = 4;
 /// Small per-edit batches (manual placement / breaking and `auto_burst <= 4` + companions) flush on
@@ -717,6 +720,24 @@ impl Session {
             .clamp(12, 95)
     }
 
+    /// Everything the hologram currently looks like, ready to be remembered.
+    ///
+    /// This lives on the session rather than on the store because the caller is already holding
+    /// the session, which lives inside the store: asking the store for it would borrow the store
+    /// twice and does not compile.
+    pub fn holo_look(&self, uuid: u128, prefs: Prefs) -> crate::holo_save::HoloLook {
+        crate::holo_save::HoloLook {
+            uuid,
+            mode: self.effective_holo_mode(prefs),
+            placed: self.effective_holo_placed(prefs),
+            tint: self.effective_holo_tint(prefs),
+            frame: self.effective_holo_frame(prefs),
+            alpha: self.effective_holo_alpha(prefs),
+            radius: self.effective_holo_radius(prefs),
+        }
+        .clamped()
+    }
+
     pub fn effective_holo_radius(&self, prefs: Prefs) -> u32 {
         self.holo_radius_override
             .unwrap_or(prefs.holo_radius)
@@ -1021,6 +1042,14 @@ pub struct Store {
     pub sessions: BTreeMap<u128, Session>,
     pub saved: BTreeMap<u128, SavedPlacement>,
     pub saved_loaded: bool,
+    /// Each player's remembered hologram look, from `schem_planner.holo.tsv`.
+    pub holo_saved: BTreeMap<u128, crate::holo_save::HoloLook>,
+    /// Whether the hologram table has been read from disk yet this run.
+    pub holo_loaded: bool,
+    /// Whether the hologram table differs from the file and needs a write.
+    pub holo_dirty: bool,
+    /// The tick of the last hologram write, so a slider drag does not write every tick.
+    pub last_holo_tick: u64,
     pub state_dirty: bool,
     pub last_edit_tick: u64,
     pub tick: u64,
@@ -1089,6 +1118,63 @@ impl Store {
     }
 }
 
+impl Store {
+    /// Read the hologram table once, from `schem_planner.holo.tsv`.
+    ///
+    /// A missing file, an oversized one, a symlink, or one this build cannot parse all leave the
+    /// table empty: the hologram then follows Settings, which is the behaviour before this file
+    /// existed. Loading never fails a join.
+    pub fn ensure_holo_loaded(&mut self, host: &dyn Host) {
+        if self.holo_loaded {
+            return;
+        }
+        self.holo_loaded = true;
+        let path = holo_file(host);
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            return;
+        };
+        if !meta.file_type().is_file() || meta.len() > crate::holo_save::MAX_HOLO_BYTES as u64 {
+            return;
+        }
+        if let Ok(text) = fs::read_to_string(&path)
+            && let Ok(looks) = crate::holo_save::decode(&text)
+        {
+            self.holo_saved = looks.into_iter().map(|look| (look.uuid, look)).collect();
+        }
+    }
+
+    /// Write the hologram table, atomically, only when something changed.
+    ///
+    /// The `.tmp` + rename dance is the same one the placement state uses: a phone that is killed
+    /// mid-write leaves the previous file whole rather than a truncated one.
+    pub fn flush_holo(&mut self, host: &dyn Host) -> Result<(), String> {
+        if !self.holo_dirty {
+            return Ok(());
+        }
+        let dir = schematics_dir(host);
+        fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+        let looks: Vec<crate::holo_save::HoloLook> = self.holo_saved.values().copied().collect();
+        let encoded = crate::holo_save::encode(&looks).map_err(|e| e.to_string())?;
+        let path = holo_file(host);
+        let tmp = dir.join("schem_planner.holo.tsv.tmp");
+        fs::write(&tmp, encoded.as_bytes()).map_err(|e| format!("write {}: {e}", tmp.display()))?;
+        fs::rename(&tmp, &path).map_err(|e| format!("replace {}: {e}", path.display()))?;
+        self.holo_dirty = false;
+        Ok(())
+    }
+
+    /// Remember `look` for `uuid`, marking the file for a later write.
+    ///
+    /// Only a change marks the file dirty, so opening a panel that changes nothing costs no write.
+    pub fn remember_holo(&mut self, uuid: u128, look: crate::holo_save::HoloLook) {
+        let look = crate::holo_save::HoloLook { uuid, ..look };
+        if self.holo_saved.get(&uuid) != Some(&look) {
+            self.holo_saved.insert(uuid, look);
+            self.holo_dirty = true;
+        }
+    }
+}
+
 pub fn schematics_dir(host: &dyn Host) -> PathBuf {
     host.config_dir().join("schematics")
 }
@@ -1099,6 +1185,11 @@ pub fn exports_dir(host: &dyn Host) -> PathBuf {
 
 pub fn state_file(host: &dyn Host) -> PathBuf {
     schematics_dir(host).join(STATE_FILE)
+}
+
+/// Where a player's hologram look lives.
+pub fn holo_file(host: &dyn Host) -> PathBuf {
+    schematics_dir(host).join(HOLO_FILE)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -152,15 +152,6 @@ pub struct Layout {
 }
 
 impl Layout {
-    /// Lay the panel out for a window of `width` by `height` GUI pixels, showing `page`.
-    ///
-    /// The panel is as wide as the window allows up to [`MAX_PANEL_W`] and as tall as its content
-    /// needs, centred on both axes. It never leaves the window: a screen too short for the full
-    /// panel shrinks it rather than letting rows fall off the bottom, which is what the 22-pixel
-    /// eight-row design got wrong on a 360x180 phone.
-    pub fn for_window(width: f32, height: f32) -> Self {
-        Self::page(0, width, height)
-    }
 
     /// The panel as `page` shows it: three lines of two cards, a tab row, and Done.
     pub fn page(page: usize, width: f32, height: f32) -> Self {
@@ -521,6 +512,22 @@ pub fn paint_ops(draw: &mut dyn DrawContext, ops: &[Op]) {
     });
 }
 
+/// Fill `layout`'s cards from `labels`, which holds one `Text` per `ui_core::ROWS` entry.
+///
+/// The match is by row, never by position. `labels` spans every row while a layout holds one
+/// page, so zipping them labelled page two with page one's words; and a page rebuilt by a tab
+/// press had no labels at all, which is what drew six blank cards on Tools.
+pub fn apply_labels(layout: &mut Layout, labels: &[Text]) {
+    for card in layout.cards.iter_mut() {
+        if let Some(index) = ui_core::ROWS.iter().position(|row| *row == card.row)
+            && let Some(text) = labels.get(index)
+        {
+            card.label = text.clone();
+        }
+        card.enabled = !card.row.command.trim().is_empty();
+    }
+}
+
 /// What a press does. The widget calls this after closing the screen, so the host it is handed is
 /// the only way out: this trait keeps that decision out of the geometry.
 pub trait DashboardActions: Send {
@@ -536,6 +543,8 @@ pub struct Dashboard {
     actions: Box<dyn DashboardActions>,
     title: Text,
     subtitle: Text,
+    /// One translated label per `ui_core::ROWS` entry, kept so a tab press can re-label.
+    labels: Vec<Text>,
     /// The page on show. Changing it rebuilds the layout, which is cheap and keeps one code path.
     page: usize,
     /// The window size from the last frame, so a tab press can re-lay out without a draw call.
@@ -555,12 +564,14 @@ impl Dashboard {
         actions: Box<dyn DashboardActions>,
         title: Text,
         subtitle: Text,
+        labels: Vec<Text>,
     ) -> Self {
         Self {
             layout,
             actions,
             title,
             subtitle,
+            labels,
             page: 0,
             window: [0.0; 2],
             clock_ms: 0,
@@ -633,6 +644,9 @@ impl ScreenWidget for Dashboard {
                 self.page = slot;
                 if self.window[0] > 0.0 {
                     self.layout = Layout::page(slot, self.window[0], self.window[1]);
+                    // Geometry carries no words, so the new page is labelled here. Without this
+                    // the Tools page drew six cards and no text at all.
+                    apply_labels(&mut self.layout, &self.labels);
                 }
                 true
             }
@@ -654,7 +668,7 @@ mod tests {
 
     #[test]
     fn every_card_is_on_screen_at_phone_size() {
-        let layout = Layout::for_window(PHONE[0], PHONE[1]);
+        let layout = Layout::page(0, PHONE[0], PHONE[1]);
         assert!(layout.panel[1] >= 0.0, "panel starts above the screen");
         assert!(
             layout.panel[1] + layout.panel[3] <= PHONE[1] + 0.01,
@@ -685,7 +699,7 @@ mod tests {
 
     #[test]
     fn a_card_is_a_fingertip_at_phone_size() {
-        let layout = Layout::for_window(PHONE[0], PHONE[1]);
+        let layout = Layout::page(0, PHONE[0], PHONE[1]);
         for card in &layout.cards {
             assert!(
                 card.rect[3] >= 24.0,
@@ -704,7 +718,7 @@ mod tests {
 
     #[test]
     fn no_two_cards_overlap() {
-        let layout = Layout::for_window(900.0, 500.0);
+        let layout = Layout::page(0, 900.0, 500.0);
         for (i, a) in layout.cards.iter().enumerate() {
             for b in layout.cards.iter().skip(i + 1) {
                 let x = a.rect[0] < b.rect[0] + b.rect[2] && b.rect[0] < a.rect[0] + a.rect[2];
@@ -716,7 +730,7 @@ mod tests {
 
     #[test]
     fn a_press_lands_on_the_card_under_it() {
-        let layout = Layout::for_window(PHONE[0], PHONE[1]);
+        let layout = Layout::page(0, PHONE[0], PHONE[1]);
         for card in &layout.cards {
             let centre = [
                 card.rect[0] + card.rect[2] / 2.0,
@@ -738,7 +752,7 @@ mod tests {
 
     #[test]
     fn a_press_on_the_bare_panel_runs_nothing() {
-        let layout = Layout::for_window(PHONE[0], PHONE[1]);
+        let layout = Layout::page(0, PHONE[0], PHONE[1]);
         let at = [layout.panel[0] + 2.0, layout.header[1] + layout.header[3] + 2.0];
         assert_eq!(layout.hit(at), None, "a press on the panel face ran something");
         assert_eq!(layout.hit([0.0, 0.0]), None);
@@ -746,7 +760,7 @@ mod tests {
 
     #[test]
     fn the_done_bar_stays_a_reachable_thumb_target() {
-        let layout = Layout::for_window(PHONE[0], PHONE[1]);
+        let layout = Layout::page(0, PHONE[0], PHONE[1]);
         assert!(layout.done[2] <= MAX_DONE_W, "Done stretched too wide");
         assert!(layout.done[2] >= MIN_DONE_W, "Done shrank too far");
         assert!(layout.done[3] >= 12.0, "Done is too short to press");
@@ -754,20 +768,20 @@ mod tests {
 
     #[test]
     fn a_tablet_panel_does_not_stretch_across_the_glass() {
-        let layout = Layout::for_window(1280.0, 720.0);
+        let layout = Layout::page(0, 1280.0, 720.0);
         assert!(layout.panel[2] <= MAX_PANEL_W, "the panel stretched a tablet");
     }
 
     #[test]
     fn a_short_window_keeps_the_panel_inside_it() {
-        let layout = Layout::for_window(360.0, 120.0);
+        let layout = Layout::page(0, 360.0, 120.0);
         assert!(layout.panel[3] <= 120.0 + 0.01);
         assert!(layout.panel[1] >= 0.0);
     }
 
     #[test]
     fn a_tiny_window_produces_no_negative_extent() {
-        let layout = Layout::for_window(40.0, 30.0);
+        let layout = Layout::page(0, 40.0, 30.0);
         for rect in [layout.panel, layout.header, layout.done] {
             assert!(
                 rect[2] >= 0.0 && rect[3] >= 0.0,
@@ -782,7 +796,7 @@ mod tests {
 
     #[test]
     fn the_paint_list_is_back_to_front() {
-        let layout = Layout::for_window(PHONE[0], PHONE[1]);
+        let layout = Layout::page(0, PHONE[0], PHONE[1]);
         let ops = layout.paint(PHONE, [0.0, 0.0], &Text::literal("Litematica"), &Text::literal("mobtrap"), 0, 0);
         // The scrim covers the window, then the shadow, then the panel.
         assert!(matches!(ops[0], Op::Fill(_, SCRIM)));
@@ -816,7 +830,7 @@ mod tests {
 
     #[test]
     fn the_card_under_the_finger_lights_up() {
-        let layout = Layout::for_window(PHONE[0], PHONE[1]);
+        let layout = Layout::page(0, PHONE[0], PHONE[1]);
         let card = &layout.cards[0];
         let centre = [
             card.rect[0] + card.rect[2] / 2.0,
@@ -842,7 +856,7 @@ mod tests {
 
     #[test]
     fn a_card_with_no_command_paints_dim() {
-        let mut layout = Layout::for_window(PHONE[0], PHONE[1]);
+        let mut layout = Layout::page(0, PHONE[0], PHONE[1]);
         layout.cards[0].enabled = false;
         let ops = layout.paint(PHONE, [0.0, 0.0], &Text::literal("t"), &Text::literal(""), 0, 0);
         assert!(
@@ -854,7 +868,7 @@ mod tests {
 
     #[test]
     fn labels_come_from_the_row_keys() {
-        let layout = Layout::for_window(PHONE[0], PHONE[1]);
+        let layout = Layout::page(0, PHONE[0], PHONE[1]);
         let first = &layout.cards[0];
         let _ = &first.label; // every row maps to a Text, translated or its fallback
         // A page shows a page's worth; the other six are behind the second tab.
