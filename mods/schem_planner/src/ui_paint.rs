@@ -717,7 +717,13 @@ mod tests {
         let layout = Layout::for_window(PHONE[0], PHONE[1]);
         let first = &layout.cards[0];
         let _ = &first.label; // every row maps to a Text, translated or its fallback
-        assert_eq!(layout.cards.len(), ui_core::ROWS.len());
+        // A page shows a page's worth; the other six are behind the second tab.
+        assert_eq!(layout.cards.len(), ROWS_PER_PAGE);
+        assert_eq!(
+            layout.cards[0].row.label,
+            ui_core::page(0)[0].label,
+            "the first card is not the first row"
+        );
         assert!(first.enabled, "a row with a command was disabled");
     }
 
