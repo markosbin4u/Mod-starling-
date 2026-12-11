@@ -83,8 +83,10 @@ pub enum Op {
     /// Draw one line of text with its top-left at the given GUI pixel.
     Text {
         /// The label. A translated `Text` is resolved by the game at paint time, so the screen
-        /// follows the player's language without carrying a flat string.
-        text: Text,
+        /// follows the player's language without carrying a flat string. Boxed because a `Text`
+        /// is over 400 bytes against this enum's 24-byte fill variant, and the paint list holds
+        /// dozens of these.
+        text: Box<Text>,
         /// Top-left, GUI pixels.
         at: [f32; 2],
         /// Straight-alpha ARGB.
@@ -263,14 +265,14 @@ impl Layout {
         let title_x = self.header[0] + PAD;
         let title_y = self.header[1] + 5.0;
         ops.push(Op::Text {
-            text: title.clone(),
+            text: Box::new(title.clone()),
             at: [title_x, title_y],
             colour: ACCENT,
             shadow: false,
         });
         if self.header[3] >= 26.0 {
             ops.push(Op::Text {
-                text: subtitle.clone(),
+                text: Box::new(subtitle.clone()),
                 at: [title_x, title_y + TEXT_H + 3.0],
                 colour: INK_DIM,
                 shadow: false,
@@ -278,7 +280,7 @@ impl Layout {
         }
         for card in &self.cards {
             ops.push(Op::Text {
-                text: card.label.clone(),
+                text: Box::new(card.label.clone()),
                 at: [
                     card.rect[0] + LABEL_PAD,
                     card.rect[1] + (card.rect[3] - TEXT_H) / 2.0,
@@ -288,7 +290,7 @@ impl Layout {
             });
         }
         ops.push(Op::Text {
-            text: Text::translate("gui.done", Vec::new()),
+            text: Box::new(Text::translate("gui.done", Vec::new())),
             at: [
                 // Centre by a rough glyph width: measuring needs the canvas, and this list is
                 // built without one. `paint_ops` re-centres on the true width at paint time.
@@ -349,7 +351,7 @@ pub fn paint_ops(draw: &mut dyn DrawContext, ops: &[Op]) {
                     colour,
                     shadow,
                 } => {
-                    let _ = canvas.text(text, *at, *colour, *shadow);
+                    let _ = canvas.text(text.as_ref(), *at, *colour, *shadow);
                 }
             }
         }
