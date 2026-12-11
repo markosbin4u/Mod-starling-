@@ -1507,10 +1507,13 @@ fn rotate(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocati
             Some(raw) => parse_rotation_arg(raw, current)
                 .ok_or_else(|| fail(tr1("msg.bad_arg", "Invalid value: %s", s(raw))))?,
         };
-        session
-            .placement
-            .set_rotation_about_centre(next)
-            .map_err(|_| fail(out_of_world()))?;
+        // The tree's `schem rotate` with no argument turns one quarter from where it is, so the
+        // placement steps rather than being set to a fixed value.
+        match arg {
+            None => session.placement.turn_about_centre(Rotation::Clockwise90),
+            Some(_) => session.placement.set_rotation_about_centre(next),
+        }
+        .map_err(|_| fail(out_of_world()))?;
         session.rebuild(host, prefs.include_fluids);
         let deg = u16::from(next.quarter_turns()) * 90;
         let mut lines = vec![colored(

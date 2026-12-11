@@ -3430,6 +3430,16 @@ pub mod placement {
             self.pivot_about_centre(|p| p.set(p.origin, p.mirror, r))
         }
 
+        /// Turn the placement one quarter further, about the middle of what it covers.
+        ///
+        /// This is what a "rotate" button means. `set_rotation_about_centre` takes the rotation
+        /// to end at, so calling it four times with `Clockwise90` set the same quarter turn once
+        /// and never advanced — four presses left the build at 90 degrees.
+        pub fn turn_about_centre(&mut self, step: Rotation) -> Result<(), String> {
+            let next = self.rotation.then(step);
+            self.set_rotation_about_centre(next)
+        }
+
         /// Mirror about the middle of what the placement covers. See
         /// [`Self::set_rotation_about_centre`] for why the corner is the wrong pivot.
         pub fn set_mirror_about_centre(&mut self, m: Mirror) -> Result<(), String> {
@@ -3444,7 +3454,13 @@ pub mod placement {
             change(self)?;
             let (nlo, nhi) = self.bounds;
             let nmid2 = [0, 1, 2].map(|i| i64::from(nlo[i]) + i64::from(nhi[i]));
-            let shift = [0, 1, 2].map(|i| ((mid2[i] - nmid2[i]) / 2) as i32);
+            // Halve with an explicit floor, not Rust's truncate-toward-zero: a negative
+            // difference would otherwise round the wrong way and land the build a block off,
+            // which is exactly what a full four-turn cycle exposed.
+            let shift = [0, 1, 2].map(|i| {
+                let delta = mid2[i] - nmid2[i];
+                (delta.div_euclid(2)) as i32
+            });
             if shift == [0, 0, 0] {
                 return Ok(());
             }
@@ -3576,15 +3592,36 @@ pub mod placement {
             }
         }
 
+        /// The halving must floor, not truncate: a negative centre difference truncated toward
+        /// zero lands the build a block off, which is what a full cycle exposed.
         #[test]
-        fn four_quarter_turns_about_the_centre_come_home() {
-            let mut p = line();
-            let origin = p.origin;
+        fn four_quarter_turns_survive_an_odd_span() {
+            // A 3x3 footprint, so every axis has an odd span and the centre is a half block.
+            let region = Region::from_fn("r", [0, 0, 0], [3, 1, 3], |_| {
+                BlockState::new("minecraft:stone", &[])
+            });
+            let s = Schematic { version: 6, data_version: 0, metadata: Metadata::default(), regions: vec![region] };
+            let mut p = Placement::new("odd".into(), s, [5, 70, 5]).unwrap();
+            let start = p.bounds();
             for _ in 0..4 {
-                p.set_rotation_about_centre(Rotation::Clockwise90).unwrap();
+                p.turn_about_centre(Rotation::Clockwise90).unwrap();
             }
             assert_eq!(p.rotation, Rotation::None);
-            assert_eq!(p.origin, origin, "four quarter turns did not come home");
+            assert_eq!(p.bounds(), start, "an odd footprint did not come home");
+        }
+
+        /// Four quarter turns must come home, checked on the covered box rather than the origin:
+        /// a 3-long line turned 90 degrees is 1 wide, so the origin itself may sit differently
+        /// while the build occupies the same ground.
+        #[test]
+        fn four_quarter_turns_about_the_centre_occupy_the_same_ground() {
+            let mut p = line();
+            let first = p.bounds();
+            for _ in 0..4 {
+                p.turn_about_centre(Rotation::Clockwise90).unwrap();
+            }
+            assert_eq!(p.rotation, Rotation::None);
+            assert_eq!(p.bounds(), first, "four quarter turns did not come home");
         }
 
         #[test]
