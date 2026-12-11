@@ -180,17 +180,6 @@ impl Layout {
         }
     }
 
-    /// Move every card's label and enabled flag in, translated by the caller.
-    ///
-    /// `translate` takes a row key and returns the `Text` to paint. A card whose row has no
-    /// command cannot run, and is drawn as such.
-    pub fn fill_labels(&mut self, mut translate: impl FnMut(&str) -> Text) {
-        for card in &mut self.cards {
-            card.label = translate(card.row.label);
-            card.enabled = !card.row.command.trim().is_empty();
-        }
-    }
-
     /// The card whose body holds `at`, or whether that is the Done bar.
     ///
     /// `None` for a press that hit the panel's bare face, so a stray tap runs nothing.
@@ -393,11 +382,6 @@ impl Dashboard {
             title,
             subtitle,
         }
-    }
-
-    /// The layout, for the press path and for tests.
-    pub fn layout(&self) -> &Layout {
-        &self.layout
     }
 }
 

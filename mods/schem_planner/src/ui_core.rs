@@ -101,19 +101,15 @@ pub fn line_for(row: Row) -> Option<String> {
     Some(format!("/{trimmed}"))
 }
 
-/// How many lines the grid needs.
-pub fn lines() -> usize {
-    ROWS.len().div_ceil(COLUMNS)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn the_grid_is_two_columns_of_six() {
-        assert_eq!(lines(), 6);
-        assert_eq!(ROWS.len(), COLUMNS * lines());
+    fn the_grid_is_two_even_columns() {
+        // Two columns of six: an odd count would leave a card alone on the last line.
+        assert_eq!(ROWS.len() % COLUMNS, 0);
+        assert_eq!(ROWS.len(), 12);
     }
 
     #[test]
