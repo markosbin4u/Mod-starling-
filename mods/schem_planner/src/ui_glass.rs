@@ -173,9 +173,11 @@ pub const fn vertex(pos: [f32; 2], argb: Argb) -> GuiVertex {
 pub fn lerp_argb(a: Argb, b: Argb, t: f32) -> Argb {
     let t = t.clamp(0.0, 1.0);
     let ch = |shift: u32| -> u32 {
-        let av = (a >> shift) & 0xFF;
-        let bv = (b >> shift) & 0xFF;
-        (av as f32 + (bv as f32 - av as f32) * t).round() as u32
+        // As f32 before the subtraction: `u32 - u32` panics on the first channel that runs
+        // downhill, which is most of them, and this is called with a full black for every card.
+        let av = ((a >> shift) & 0xFF) as f32;
+        let bv = ((b >> shift) & 0xFF) as f32;
+        (av + (bv - av) * t).round() as u32
     };
     (ch(24) << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0)
 }
@@ -287,6 +289,15 @@ mod tests {
         }
         assert!(saw_top, "no vertex carried the top colour");
         assert!(saw_bottom, "no vertex carried the bottom colour");
+    }
+
+    /// The overflow the first CI run caught: `u32 - u32` on a channel that runs downhill.
+    #[test]
+    fn the_lerp_survives_a_channel_running_downhill() {
+        assert_eq!(lerp_argb(0xFF_FF_FF_FF, 0xFF_00_00_00, 0.5), 0xFF_80_80_80);
+        assert_eq!(lerp_argb(0xFF_FF_FF_FF, 0xFF_00_00_00, 0.0), 0xFF_FF_FF_FF);
+        // The far end goes all the way down to zero without wrapping past it.
+        assert_eq!(lerp_argb(0xFF_80_80_80, 0x00_00_00_00, 1.0), 0x00_00_00_00);
     }
 
     #[test]
