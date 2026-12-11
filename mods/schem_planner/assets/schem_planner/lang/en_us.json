@@ -396,5 +396,14 @@
   "schem_planner.sidebar.partial": "Large layer: live delta",
   "schem_planner.sidebar.placed": "Placed",
   "schem_planner.sidebar.scope": "Scope",
-  "schem_planner.sidebar.title": "Schem: %s"
+  "schem_planner.sidebar.title": "Schem: %s",
+  "schem_planner.ui.title": "Litematica",
+  "schem_planner.ui.load": "Load a schematic",
+  "schem_planner.ui.schematics": "Loaded schematics",
+  "schem_planner.ui.layer_up": "Next layer",
+  "schem_planner.ui.layer_down": "Previous layer",
+  "schem_planner.ui.rotate": "Rotate 90°",
+  "schem_planner.ui.mirror": "Mirror",
+  "schem_planner.ui.easy_place": "Easy Place",
+  "schem_planner.ui.auto_place": "Auto placer"
 }
