@@ -39,6 +39,8 @@
 
 mod auto_core;
 mod bar_core;
+mod ui_core;
+mod ui_screen;
 mod auto_place;
 mod commands;
 mod controls;
@@ -65,7 +67,7 @@ use mod_api::{
     RegisterClientCommandsEvent, RegisterCommandsEvent, RegisterGuiLayersEvent, Registrar,
     RegistrationContext, ServerHost, ServerStoppingEvent, ServerTickEvent, ServerTickPhase,
     SettingChangedEvent, SettingError, SettingKey, SettingSpec, SubmitCustomGeometryEvent,
-    GuiLayerPlacement, MouseButtonPreEvent,
+    GuiLayerPlacement, InputKeyEvent, KeyAction, MouseButtonPreEvent, ScreenInitPostEvent,
 };
 
 use controls::ControlsHub;
@@ -1162,6 +1164,51 @@ impl Hooks for SchemPlanner {
         }
         drop(store);
         self.shared.hud_dirty.store(true, Ordering::Relaxed);
+    }
+
+    /// `M` opens the dashboard, wherever the player is: in a world or on a server, because the
+    /// screen is the client's own (`mod_screen_open`) and nothing about it reaches the network.
+    fn input_key(&self, host: &mut dyn ClientHost, event: &mut InputKeyEvent<'_>) {
+        if event.action != KeyAction::Press {
+            return;
+        }
+        // The physical key under the binding, so a translation or a layout cannot move it.
+        let on = self
+            .shared
+            .settings
+            .enabled
+            .get()
+            .is_none_or(|&key| host.setting_bool(key).unwrap_or(true));
+        if event.key != "key.keyboard.m" || !on {
+            return;
+        }
+        // Never over another screen: a player typing in chat or in a container keeps their screen.
+        if host.screen_widgets().is_some() {
+            return;
+        }
+        // No cancellation field on this event: opening the screen is the whole job, and the game
+        // still sees the key, which is what a normal `M` binding does anyway.
+        host.mod_screen_open(ui_screen::SCREEN_ID);
+    }
+
+    /// The dashboard's rows, mounted as the engine's own buttons.
+    fn screen_init_post(&self, host: &dyn ClientHost, event: &mut ScreenInitPostEvent<'_>) {
+        ui_screen::mount(host, event.screen, event.widgets);
+    }
+
+    /// The dashboard's title, over its rows. The buttons are the game's; this is the one line the
+    /// screen paints itself, so the player can tell which screen they opened.
+    /// `screen_render_post` carries the draw context and the screen, no host, so the title is
+    /// resolved by `mount` (which has one) into a shared string this reads back.
+    fn screen_render_post(&self, host: &dyn ClientHost, event: &mut mod_api::ScreenRenderPostEvent<'_>) {
+        if host.mod_screen() != Some(ui_screen::SCREEN_ID) {
+            return;
+        }
+        let [width, _] = event.draw.size();
+        let title_w = event.draw.text_width(ui_screen::HEADING);
+        event
+            .draw
+            .text(ui_screen::HEADING, [(width - title_w) / 2.0, 8.0], 0xFF_FF_FF_FF, true);
     }
 
     /// The touch bar: registered once at client startup, above the hotbar so it never sits under

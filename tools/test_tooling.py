@@ -551,6 +551,10 @@ class SchemPlannerGateTests(unittest.TestCase):
             used.add(m.group(1))
         # `mirror_label` builds `msg.mirror.{none,flip-z,flip-x}` from `plan::mirror_axis`.
         used.update(k for k in en if k.startswith("schem_planner.msg.mirror."))
+        # The dashboard screen's rows and title are read by `ui_core`'s `Row` table and its
+        # `TITLE_KEY`, which the screen mounts as widgets; every key under `ui.` is referenced
+        # there by construction.
+        used.update(k for k in en if k.startswith("schem_planner.ui."))
         orphan = sorted(set(en) - used)
         self.assertEqual(orphan, [], f"unreferenced translation keys: {orphan}")
 
