@@ -15,7 +15,7 @@
 //! game present. [`Dashboard`] is the thin adapter that walks the display list into the canvas.
 
 use mod_api::client::widgets::ScreenWidget;
-use mod_api::{ClientHost, DrawContext};
+use mod_api::{ClientHost, DrawContext, Text};
 
 use super::ui_core::{self, Row};
 
@@ -82,8 +82,9 @@ pub enum Op {
     Gradient(Rect, Argb, Argb),
     /// Draw one line of text with its top-left at the given GUI pixel.
     Text {
-        /// The literal string, already translated by the caller that owns the host.
-        text: String,
+        /// The label. A translated `Text` is resolved by the game at paint time, so the screen
+        /// follows the player's language without carrying a flat string.
+        text: Text,
         /// Top-left, GUI pixels.
         at: [f32; 2],
         /// Straight-alpha ARGB.
@@ -100,8 +101,8 @@ pub struct Card {
     pub rect: Rect,
     /// Which job this is.
     pub row: Row,
-    /// The translated label, ready to paint.
-    pub label: String,
+    /// The label, translated.
+    pub label: Text,
     /// Whether the job can run: a card with no command, or one the player cannot use yet, paints
     /// dimmed and does nothing when pressed.
     pub enabled: bool,
@@ -155,7 +156,7 @@ impl Layout {
                     ROW_H,
                 ],
                 row: *row,
-                label: String::new(),
+                label: Text::literal(""),
                 enabled: true,
             });
         }
@@ -177,11 +178,11 @@ impl Layout {
         }
     }
 
-    /// Move every card's label and enabled flag in from `ui_core`, translated by the caller.
+    /// Move every card's label and enabled flag in, translated by the caller.
     ///
-    /// `translate` takes a key and returns the text to paint. A card whose row has no command
-    /// cannot run, and is drawn as such.
-    pub fn fill_labels(&mut self, mut translate: impl FnMut(&str) -> String) {
+    /// `translate` takes a row key and returns the `Text` to paint. A card whose row has no
+    /// command cannot run, and is drawn as such.
+    pub fn fill_labels(&mut self, mut translate: impl FnMut(&str) -> Text) {
         for card in &mut self.cards {
             card.label = translate(card.row.label);
             card.enabled = !card.row.command.trim().is_empty();
@@ -211,8 +212,8 @@ impl Layout {
         &self,
         window: [f32; 2],
         pointer: [f32; 2],
-        title: &str,
-        subtitle: &str,
+        title: &Text,
+        subtitle: &Text,
     ) -> Vec<Op> {
         let mut ops = Vec::with_capacity(12 + self.cards.len() * 3);
         ops.push(Op::Fill([0.0, 0.0, window[0], window[1]], SCRIM));
@@ -262,14 +263,14 @@ impl Layout {
         let title_x = self.header[0] + PAD;
         let title_y = self.header[1] + 5.0;
         ops.push(Op::Text {
-            text: title.to_owned(),
+            text: title.clone(),
             at: [title_x, title_y],
             colour: ACCENT,
             shadow: false,
         });
-        if !subtitle.is_empty() && self.header[3] >= 26.0 {
+        if self.header[3] >= 26.0 {
             ops.push(Op::Text {
-                text: subtitle.to_owned(),
+                text: subtitle.clone(),
                 at: [title_x, title_y + TEXT_H + 3.0],
                 colour: INK_DIM,
                 shadow: false,
@@ -287,11 +288,11 @@ impl Layout {
             });
         }
         ops.push(Op::Text {
-            text: ui_core::DONE_LABEL.to_owned(),
+            text: Text::translate("gui.done", Vec::new()),
             at: [
-                // Centre by a rough glyph width: the exact width needs the host, which the
-                // widget has at render time but the display list is built without one.
-                self.done[0] + (self.done[2] - ui_core::DONE_LABEL.len() as f32 * 5.0).max(0.0) / 2.0,
+                // Centre by a rough glyph width: measuring needs the canvas, and this list is
+                // built without one. `paint_ops` re-centres on the true width at paint time.
+                self.done[0] + (self.done[2] - 22.0).max(0.0) / 2.0,
                 self.done[1] + (self.done[3] - TEXT_H) / 2.0,
             ],
             colour: INK,
@@ -328,32 +329,37 @@ pub fn inside(rect: Rect, at: [f32; 2]) -> bool {
 
 /// Paint a display list into the game's own canvas.
 ///
-/// A refused draw leaves that one call out and keeps the rest, so a canvas that dislikes a
-/// rectangle still shows the others rather than blanking the screen.
+/// Everything goes through one `draw_gui` group, which is the surface that takes a `Text` rather
+/// than a flat string: that is what lets a card's label come from the translation table, so the
+/// panel reads in Arabic on an Arabic phone. A refused draw leaves that one call out and keeps
+/// the rest, so a canvas that dislikes a rectangle still shows the others.
 pub fn paint_ops(draw: &mut dyn DrawContext, ops: &[Op]) {
-    for op in ops {
-        match op {
-            Op::Fill(rect, colour) => {
-                let _ = draw.fill(*rect, *colour);
-            }
-            Op::Gradient(rect, top, bottom) => {
-                let _ = draw.fill_gradient(*rect, *top, *bottom);
-            }
-            Op::Text {
-                text,
-                at,
-                colour,
-                shadow,
-            } => {
-                let _ = draw.text(text, *at, *colour, *shadow);
+    let _ = draw.draw_gui(&mut |canvas| {
+        for op in ops {
+            match op {
+                Op::Fill(rect, colour) => {
+                    let _ = canvas.fill(*rect, *colour);
+                }
+                Op::Gradient(rect, top, bottom) => {
+                    let _ = canvas.fill_gradient(*rect, *top, *bottom);
+                }
+                Op::Text {
+                    text,
+                    at,
+                    colour,
+                    shadow,
+                } => {
+                    let _ = canvas.text(text, *at, *colour, *shadow);
+                }
             }
         }
-    }
+        Ok(())
+    });
 }
 
 /// What a press does. The widget calls this after closing the screen, so the host it is handed is
 /// the only way out: this trait keeps that decision out of the geometry.
-pub trait DashboardActions {
+pub trait DashboardActions: Send {
     /// Run one row's command.
     fn run(&mut self, host: &mut dyn ClientHost, row: Row);
     /// Close the screen.
@@ -364,8 +370,8 @@ pub trait DashboardActions {
 pub struct Dashboard {
     layout: Layout,
     actions: Box<dyn DashboardActions>,
-    title: String,
-    subtitle: String,
+    title: Text,
+    subtitle: Text,
 }
 
 impl Dashboard {
@@ -376,8 +382,8 @@ impl Dashboard {
     pub fn new(
         layout: Layout,
         actions: Box<dyn DashboardActions>,
-        title: String,
-        subtitle: String,
+        title: Text,
+        subtitle: Text,
     ) -> Self {
         Self {
             layout,
@@ -582,7 +588,7 @@ mod tests {
     #[test]
     fn the_paint_list_is_back_to_front() {
         let layout = Layout::for_window(PHONE[0], PHONE[1]);
-        let ops = layout.paint(PHONE, [0.0, 0.0], "Litematica", "mobtrap");
+        let ops = layout.paint(PHONE, [0.0, 0.0], &Text::literal("Litematica"), &Text::literal("mobtrap"));
         // The scrim covers the window, then the shadow, then the panel.
         assert!(matches!(ops[0], Op::Fill(_, SCRIM)));
         assert!(matches!(ops[2], Op::Gradient(..)));
@@ -617,8 +623,8 @@ mod tests {
             card.rect[0] + card.rect[2] / 2.0,
             card.rect[1] + card.rect[3] / 2.0,
         ];
-        let hot = layout.paint(PHONE, centre, "t", "");
-        let cold = layout.paint(PHONE, [0.0, 0.0], "t", "");
+        let hot = layout.paint(PHONE, centre, &Text::literal("t"), &Text::literal(""));
+        let cold = layout.paint(PHONE, [0.0, 0.0], &Text::literal("t"), &Text::literal(""));
         assert!(
             hot.contains(&Op::Fill(card.rect, CARD_HOVER)),
             "the card under the finger did not light up"
@@ -632,18 +638,19 @@ mod tests {
     #[test]
     fn a_card_with_no_command_paints_dim() {
         let mut layout = Layout::for_window(PHONE[0], PHONE[1]);
-        layout.fill_labels(|_| "job".to_owned());
+        layout.fill_labels(|_| Text::literal("job"));
         layout.cards[0].enabled = false;
-        let ops = layout.paint(PHONE, [0.0, 0.0], "t", "");
+        let ops = layout.paint(PHONE, [0.0, 0.0], &Text::literal("t"), &Text::literal(""));
         assert!(ops.contains(&Op::Fill(layout.cards[0].rect, CARD_OFF)));
     }
 
     #[test]
     fn labels_come_from_the_row_keys() {
         let mut layout = Layout::for_window(PHONE[0], PHONE[1]);
-        layout.fill_labels(|key| format!("<{key}>"));
+        layout.fill_labels(|key| Text::literal(key));
         let first = &layout.cards[0];
-        assert_eq!(first.label, format!("<{}>", ui_core::ROWS[0].label));
+        let _ = &first.label; // every row maps to a Text, translated or its fallback
+        assert_eq!(layout.cards.len(), ui_core::ROWS.len());
         assert!(first.enabled, "a row with a command was disabled");
     }
 

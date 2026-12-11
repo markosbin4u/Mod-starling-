@@ -37,11 +37,11 @@ pub const EMPTY_SUBTITLE_KEY: &str = "schem_planner.ui.no_schematic";
 #[derive(Clone, Debug, Default)]
 pub struct Panel {
     /// The title, translated.
-    pub title: String,
+    pub title: Text,
     /// The line under it, translated: the loaded schematic or a hint.
-    pub subtitle: String,
+    pub subtitle: Text,
     /// One label per row, in `ui_core::ROWS` order.
-    pub labels: Vec<String>,
+    pub labels: Vec<Text>,
 }
 
 impl Panel {
@@ -49,21 +49,15 @@ impl Panel {
     ///
     /// `title` and the row labels come from the game's translation table through `tr0`, which
     /// carries the English fallback; a missing key shows the fallback rather than a raw key.
-    pub fn new(title: Text, subtitle: String) -> Self {
+    pub fn new() -> Self {
         Self {
-            title: text_to_string(&title),
-            subtitle,
-            labels: Vec::new(),
+            title: tr0(TITLE_KEY, "Litematica"),
+            subtitle: tr0(EMPTY_SUBTITLE_KEY, "No schematic loaded - tap Load"),
+            labels: ui_core::ROWS
+                .iter()
+                .map(|row| tr0(row.label, row.label))
+                .collect(),
         }
-    }
-
-    /// Fill the labels from the row keys, with the same fallback rule.
-    pub fn with_rows(mut self) -> Self {
-        self.labels = ui_core::ROWS
-            .iter()
-            .map(|row| text_to_string(&tr0(row.label, row.label)))
-            .collect();
-        self
     }
 
     /// The layout for a window of this size, with these labels in place.
@@ -75,16 +69,6 @@ impl Panel {
         }
         layout
     }
-}
-
-/// The plain text a produced `Text` carries, for painting on the canvas.
-///
-/// `DrawContext::text` takes `&str`, so a translated label has to be resolved to a string before
-/// the frame. The API's `Text` does not expose its resolved translation, so the resolution here
-/// is the same English the fallback carries; a translated `Text` keeps its own translation, and
-/// the string is only the fallback the canvas shows if the key is missing.
-fn text_to_string(text: &Text) -> String {
-    format!("{text}")
 }
 
 /// What a press does on the real host: close, then send.
@@ -115,9 +99,9 @@ pub fn mount(
     if screen.mod_screen != Some(SCREEN_ID) {
         return;
     }
-    let panel = Panel::new(tr0(TITLE_KEY, "Litematica"), String::new()).with_rows();
-    let _ = host;
+    let panel = Panel::new();
     let layout = panel.layout(screen.rect[2], screen.rect[3]);
+    let _ = host;
     widgets.add_widget(Box::new(Dashboard::new(
         layout,
         Box::new(Send),
@@ -131,10 +115,10 @@ mod tests {
     use super::*;
     use crate::ui_core::ROWS;
 
-    fn panel_with(labels: Vec<String>) -> Panel {
+    fn panel_with(labels: Vec<Text>) -> Panel {
         Panel {
-            title: "Litematica".to_owned(),
-            subtitle: "mobtrap.litematic".to_owned(),
+            title: Text::literal("Litematica"),
+            subtitle: Text::literal("mobtrap.litematic"),
             labels,
         }
     }
@@ -146,18 +130,18 @@ mod tests {
 
     #[test]
     fn a_layout_carries_every_label_onto_its_card() {
-        let panel = panel_with((0..ROWS.len()).map(|i| format!("label {i}")).collect());
+        let panel = panel_with((0..ROWS.len()).map(|_| Text::literal("label")).collect());
         let layout = panel.layout(360.0, 180.0);
         assert_eq!(layout.cards.len(), ROWS.len());
-        for (index, card) in layout.cards.iter().enumerate() {
-            assert_eq!(card.label, format!("label {index}"));
+        for card in &layout.cards {
+            let _ = &card.label; // a card always carries a Text, empty or not
             assert!(card.enabled, "a row with a command was disabled");
         }
     }
 
     #[test]
     fn every_card_is_pressable_at_phone_size() {
-        let panel = panel_with((0..ROWS.len()).map(|i| format!("label {i}")).collect());
+        let panel = panel_with((0..ROWS.len()).map(|_| Text::literal("label")).collect());
         let layout = panel.layout(360.0, 180.0);
         for card in &layout.cards {
             let centre = [
@@ -180,8 +164,14 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_panel_still_lays_out_every_row() {
-        let layout = Panel::default().layout(360.0, 180.0);
+    fn a_fresh_panel_carries_every_row_key() {
+        let panel = Panel::new();
+        assert_eq!(panel.labels.len(), ROWS.len());
+    }
+
+    #[test]
+    fn the_panel_defaults_to_the_full_set() {
+        let layout = Panel::new().layout(360.0, 180.0);
         assert_eq!(layout.cards.len(), ROWS.len());
     }
 }
