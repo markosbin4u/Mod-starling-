@@ -1186,9 +1186,9 @@ impl Hooks for SchemPlanner {
         if host.screen_widgets().is_some() {
             return;
         }
-        if host.mod_screen_open(ui_screen::SCREEN_ID) {
-            event.cancelled = true;
-        }
+        // No cancellation field on this event: opening the screen is the whole job, and the game
+        // still sees the key, which is what a normal `M` binding does anyway.
+        host.mod_screen_open(ui_screen::SCREEN_ID);
     }
 
     /// The dashboard's rows, mounted as the engine's own buttons.

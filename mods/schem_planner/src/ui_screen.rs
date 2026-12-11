@@ -40,7 +40,9 @@ pub fn mount(host: &dyn ClientHost, screen: &mod_api::ScreenView<'_>, widgets: &
     widgets.add_button(Button::new(
         ui_core::done_rect(width, height),
         Text::translate("gui.done", Vec::new()),
-        |_state, host| host.close_screen(),
+        |_state, host| {
+            host.close_screen();
+        },
     ));
 }
 
