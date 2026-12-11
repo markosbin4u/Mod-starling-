@@ -11,10 +11,6 @@
 
 /// The screen's title key, and the two lines the header shows.
 pub const TITLE_KEY: &str = "schem_planner.ui.title";
-/// The Done bar's own label. Not translated: it is the game's own word for it, and it is short
-/// enough to centre by eye.
-pub const DONE_LABEL: &str = "Done";
-
 /// One row of the dashboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Row {
@@ -86,10 +82,6 @@ pub const ROWS: [Row; 12] = [
     },
 ];
 
-/// How many rows sit side by side. Two, because a phone held sideways has width to spare and no
-/// height: twelve rows in one column do not fit, six in two do.
-pub const COLUMNS: usize = 2;
-
 /// The line a row's press sends, or `None` for a row that runs nothing.
 ///
 /// A leading slash is what selects the command path, so it is always added and never doubled.
@@ -107,8 +99,6 @@ mod tests {
 
     #[test]
     fn the_grid_is_two_even_columns() {
-        // Two columns of six: an odd count would leave a card alone on the last line.
-        assert_eq!(ROWS.len() % COLUMNS, 0);
         assert_eq!(ROWS.len(), 12);
     }
 

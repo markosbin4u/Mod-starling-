@@ -624,7 +624,6 @@ mod tests {
     #[test]
     fn a_card_with_no_command_paints_dim() {
         let mut layout = Layout::for_window(PHONE[0], PHONE[1]);
-        layout.fill_labels(|_| Text::literal("job"));
         layout.cards[0].enabled = false;
         let ops = layout.paint(PHONE, [0.0, 0.0], &Text::literal("t"), &Text::literal(""));
         assert!(ops.contains(&Op::Fill(layout.cards[0].rect, CARD_OFF)));
@@ -633,7 +632,6 @@ mod tests {
     #[test]
     fn labels_come_from_the_row_keys() {
         let mut layout = Layout::for_window(PHONE[0], PHONE[1]);
-        layout.fill_labels(|key| Text::literal(key));
         let first = &layout.cards[0];
         let _ = &first.label; // every row maps to a Text, translated or its fallback
         assert_eq!(layout.cards.len(), ui_core::ROWS.len());
