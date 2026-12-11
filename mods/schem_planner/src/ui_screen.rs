@@ -20,9 +20,9 @@ use crate::ui_core;
 /// The id the screen opens under, which is also the mod's id.
 pub const SCREEN_ID: &str = "schem_planner";
 
-/// The one line the screen paints itself. The buttons carry translated labels, but
-/// `screen_render_post` gets a draw context and no host to translate with, so the heading is the
-/// mod's own name in both languages.
+/// The one line the screen paints itself. The buttons carry translated labels; the heading is
+/// translated here, at mount time, because it is mounted into a hidden button's message and read
+/// back by `heading_message` when the render hook paints it.
 pub const HEADING: &str = "Litematica";
 
 /// Mounts the dashboard's widgets. Called from `screen_init_post`, for this mod's screen only.
@@ -35,6 +35,12 @@ pub fn mount(
         return;
     }
     let [width, height] = [screen.rect[2], screen.rect[3]];
+    // The title's own key, mounted as a hidden label: `screen_render_post` has no host to
+    // translate with, so the translation happens here where one is at hand.
+    let heading = Text::translate(ui_core::TITLE_KEY, Vec::new());
+    widgets.add_button(
+        Button::inactive([0.0, 0.0, 0.0, 0.0], heading).visible(false),
+    );
     for placed in ui_core::layout(width) {
         widgets.add_button(Button::new(
             placed.rect,
