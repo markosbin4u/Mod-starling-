@@ -412,5 +412,11 @@
   "schem_planner.ui.layer_all": "كل الطبقات",
   "schem_planner.ui.no_schematic": "لا يوجد مخطط — اضغط تحميل",
   "schem_planner.ui.page_place": "البناء",
-  "schem_planner.ui.page_tools": "الأدوات"
+  "schem_planner.ui.page_tools": "الأدوات",
+  "schem_planner.ui.holo_save": "حفظ شكل الهولوغرام",
+  "schem_planner.ui.holo_saved": "تم حفظ الهولوغرام",
+  "schem_planner.msg.holo_saved": "تم حفظ شكل الهولوغرام على جهازك.",
+  "schem_planner.msg.holo_saved_where": "سيعود بعد فتح هذا المخطط مرة أخرى. الملف: %s",
+  "schem_planner.msg.holo_saved_hint": "لإلغائه استخدم /schem holo reset.",
+  "schem_planner.msg.holo_save_failed": "تعذر حفظ شكل الهولوغرام: %s"
 }

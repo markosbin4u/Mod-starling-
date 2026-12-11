@@ -40,6 +40,13 @@ use crate::text::{
 };
 use crate::{MOD_ID, Shared};
 
+/// How long the hologram look may wait before it is written.
+///
+/// Every edit remembers the look, but writing on each one would mean a disk write per drag on a
+/// phone. Two seconds is short enough that killing the app loses nothing a player would notice,
+/// and long enough that a slider drag costs one write.
+const HOLO_SAVE_TICKS: u64 = 40;
+
 type CmdResult = Result<i32, Box<Text>>;
 type Handler = fn(&Arc<Shared>, &mut dyn ServerHost, &CommandInvocation) -> CmdResult;
 
@@ -121,6 +128,7 @@ pub fn register(shared: &Arc<Shared>, ev: &mut RegisterCommandsEvent<'_>) {
         ("schem holo details", holo_details),
         ("schem holo alpha [pct:integer(0,95)]", holo_alpha),
         ("schem holo radius [blocks:integer(0,256)]", holo_radius),
+        ("schem holo save", holo_save),
         ("schem holo reset", holo_reset),
         ("schem holo refresh", holo_refresh),
         ("schem auto", auto_cmd),
@@ -794,6 +802,17 @@ fn load(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation
     let uuid = player.uuid();
     let mut store = Store::lock(&shared.store);
     store.ensure_saved_loaded(host);
+    // A player's saved hologram look comes back with the schematic, so a phone does not have to
+    // re-set alpha, radius and colours on every join.
+    store.ensure_holo_loaded(host);
+    if let Some(look) = store.holo_saved.get(&uuid).copied() {
+        session.holo_mode_override = Some(look.mode);
+        session.holo_placed_override = Some(look.placed);
+        session.holo_tint_override = Some(look.tint);
+        session.holo_frame_override = Some(look.frame);
+        session.holo_alpha_override = Some(look.alpha);
+        session.holo_radius_override = Some(look.radius);
+    }
     session.load_id = store.allocate_load_id();
     let now = store.tick;
     update_hud(host, player, &mut session, prefs, now, true);
@@ -1243,9 +1262,18 @@ fn with_session<T>(
         // `Session::to_saved` reads only placement + layer mode, so refreshing the HUD before
         // releasing the `&mut Session` borrow keeps `Store::mark_saved(&mut self)` borrow-safe.
         update_hud(host, player, session, prefs, now, true);
-        out
+        // Take the look while the session is still borrowed; the table is updated below, after
+        // that borrow ends, so the store is not borrowed twice at once.
+        let look = store.holo_look_of(session, prefs);
+        (out, look)
     };
+    let (out, look) = out;
+    store.remember_holo(uuid, look);
     store.mark_saved(uuid, now);
+    if store.holo_dirty && now.saturating_sub(store.last_holo_tick) >= HOLO_SAVE_TICKS {
+        store.last_holo_tick = now;
+        let _ = store.flush_holo(host);
+    }
     drop(store);
     shared.holo.sync_player(shared, host, player, prefs, true);
     Ok(out)
@@ -2106,6 +2134,58 @@ fn holo_radius(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInv
             .map_err(|()| fail(tr1("msg.holo_radius_bad", "Hologram radius must be 16..256 blocks (or 0 for Options default); got %s", s(raw.unwrap_or(-1)))))?;
         Ok(unified_panel_lines(session, prefs))
     })?;
+    send(host, Some(player), lines);
+    Ok(1)
+}
+
+/// `schem holo save`: remember the current look on this device.
+///
+/// The look was only ever in memory, so every reconnect put the ghost back to the defaults and a
+/// builder set alpha, radius and colours again on each join. This writes the choice to
+/// `config/schematics/schem_planner.holo.tsv` and says where it went, because a file a player
+/// cannot find is not a save.
+fn holo_save(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
+    let (player, prefs) = player_guard(shared, host, cmd)?;
+    let uuid = player.uuid();
+    let mut store = Store::lock(&shared.store);
+    store.ensure_holo_loaded(host);
+    let Some(session) = store.sessions.get(&uuid) else {
+        return Err(fail(no_placement()));
+    };
+    let look = store.holo_look_of(session, prefs);
+    // End the immutable borrow of the session before the table is written.
+    drop(session);
+    store.remember_holo(uuid, look);
+    let result = store.flush_holo(host);
+    let path = session::holo_file(host);
+    drop(store);
+    let lines = match result {
+        Ok(()) => vec![
+            colored(
+                tr0("msg.holo_saved", "Hologram look saved on this device."),
+                GREEN,
+            ),
+            colored(
+                tr1(
+                    "msg.holo_saved_where",
+                    "It returns after you reopen this schematic. File: %s",
+                    s(path.display().to_string()),
+                ),
+                GRAY,
+            ),
+            colored(
+                tr0(
+                    "msg.holo_saved_hint",
+                    "Turn it off again with /schem holo reset.",
+                ),
+                GRAY,
+            ),
+        ],
+        Err(e) => vec![colored(
+            tr1("msg.holo_save_failed", "Could not save the hologram look: %s", s(e)),
+            RED,
+        )],
+    };
     send(host, Some(player), lines);
     Ok(1)
 }

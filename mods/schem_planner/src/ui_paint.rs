@@ -521,6 +521,22 @@ pub fn paint_ops(draw: &mut dyn DrawContext, ops: &[Op]) {
     });
 }
 
+/// Fill `layout`'s cards from `labels`, which holds one `Text` per `ui_core::ROWS` entry.
+///
+/// The match is by row, never by position. `labels` spans every row while a layout holds one
+/// page, so zipping them labelled page two with page one's words; and a page rebuilt by a tab
+/// press had no labels at all, which is what drew six blank cards on Tools.
+fn apply_labels(layout: &mut Layout, labels: &[Text]) {
+    for card in layout.cards.iter_mut() {
+        if let Some(index) = ui_core::ROWS.iter().position(|row| *row == card.row) {
+            if let Some(text) = labels.get(index) {
+                card.label = text.clone();
+            }
+        }
+        card.enabled = !card.row.command.trim().is_empty();
+    }
+}
+
 /// What a press does. The widget calls this after closing the screen, so the host it is handed is
 /// the only way out: this trait keeps that decision out of the geometry.
 pub trait DashboardActions: Send {
@@ -536,6 +552,8 @@ pub struct Dashboard {
     actions: Box<dyn DashboardActions>,
     title: Text,
     subtitle: Text,
+    /// One translated label per `ui_core::ROWS` entry, kept so a tab press can re-label.
+    labels: Vec<Text>,
     /// The page on show. Changing it rebuilds the layout, which is cheap and keeps one code path.
     page: usize,
     /// The window size from the last frame, so a tab press can re-lay out without a draw call.
@@ -555,12 +573,14 @@ impl Dashboard {
         actions: Box<dyn DashboardActions>,
         title: Text,
         subtitle: Text,
+        labels: Vec<Text>,
     ) -> Self {
         Self {
             layout,
             actions,
             title,
             subtitle,
+            labels,
             page: 0,
             window: [0.0; 2],
             clock_ms: 0,
@@ -633,6 +653,9 @@ impl ScreenWidget for Dashboard {
                 self.page = slot;
                 if self.window[0] > 0.0 {
                     self.layout = Layout::page(slot, self.window[0], self.window[1]);
+                    // Geometry carries no words, so the new page is labelled here. Without this
+                    // the Tools page drew six cards and no text at all.
+                    apply_labels(&mut self.layout, &self.labels);
                 }
                 true
             }

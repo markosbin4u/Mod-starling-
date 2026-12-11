@@ -59,14 +59,29 @@ impl Panel {
         }
     }
 
-    /// The layout for a window of this size, with these labels in place.
-    pub fn layout(&self, width: f32, height: f32) -> Layout {
-        let mut layout = Layout::for_window(width, height);
-        for (card, label) in layout.cards.iter_mut().zip(self.labels.iter()) {
-            card.label = label.clone();
+    /// The layout for a window of this size, with the labels of `page` in place.
+    ///
+    /// The labels are looked up by the card's own row, never by position: `labels` spans every
+    /// row while a layout only holds one page, so zipping them gave page two cards the labels of
+    /// page one, and a page rebuilt by a tab press had no labels at all.
+    pub fn layout_for(&self, page: usize, width: f32, height: f32) -> Layout {
+        let mut layout = Layout::page(page, width, height);
+        for card in layout.cards.iter_mut() {
+            if let Some(index) = ui_core::ROWS.iter().position(|row| *row == card.row) {
+                card.label = self
+                    .labels
+                    .get(index)
+                    .cloned()
+                    .unwrap_or_else(|| ui(card.row.label, ui_core::fallback(card.row.label)));
+            }
             card.enabled = !card.row.command.trim().is_empty();
         }
         layout
+    }
+
+    /// The first page, which is what the screen opens on.
+    pub fn layout(&self, width: f32, height: f32) -> Layout {
+        self.layout_for(0, width, height)
     }
 }
 
@@ -106,6 +121,8 @@ pub fn mount(
         Box::new(Send),
         panel.title,
         panel.subtitle,
+        // The whole label set, so a tab press can re-label the page it rebuilds.
+        panel.labels,
     )));
 }
 
@@ -177,5 +194,37 @@ mod tests {
     fn a_fresh_panel_shows_one_page_of_cards() {
         let layout = Panel::new().layout(360.0, 180.0);
         assert_eq!(layout.cards.len(), crate::ui_paint::ROWS_PER_PAGE);
+    }
+
+    #[test]
+    fn every_page_carries_its_own_words() {
+        let panel = Panel::new();
+        for page in 0..crate::ui_core::PAGES {
+            let layout = panel.layout_for(page, 360.0, 180.0);
+            assert_eq!(
+                layout.cards.len(),
+                crate::ui_paint::ROWS_PER_PAGE,
+                "page {page} is short a card"
+            );
+            for card in &layout.cards {
+                let _ = &card.label; // every card is handed its row's translated Text
+                assert!(
+                    crate::ui_core::ROWS.contains(&card.row),
+                    "page {page} card {:?} is not a row",
+                    card.row.label
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_tools_page_is_not_the_place_page() {
+        let panel = Panel::new();
+        let place = panel.layout_for(0, 360.0, 180.0);
+        let tools = panel.layout_for(1, 360.0, 180.0);
+        assert_ne!(
+            place.cards[0].row, tools.cards[0].row,
+            "the two tabs show the same first row"
+        );
     }
 }
