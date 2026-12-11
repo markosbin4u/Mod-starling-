@@ -1509,7 +1509,7 @@ fn rotate(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocati
         };
         session
             .placement
-            .set_rotation(next)
+            .set_rotation_about_centre(next)
             .map_err(|_| fail(out_of_world()))?;
         session.rebuild(host, prefs.include_fluids);
         let deg = u16::from(next.quarter_turns()) * 90;
@@ -1544,7 +1544,7 @@ fn mirror(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocati
         };
         session
             .placement
-            .set_mirror(next)
+            .set_mirror_about_centre(next)
             .map_err(|_| fail(out_of_world()))?;
         session.rebuild(host, prefs.include_fluids);
         let mut lines = vec![colored(

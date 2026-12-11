@@ -3418,6 +3418,40 @@ pub mod placement {
         pub fn set_rotation(&mut self, r: Rotation) -> Result<(), String> {
             self.set(self.origin, self.mirror, r)
         }
+
+        /// Turn the placement about the middle of what it covers, keeping that middle where it is.
+        ///
+        /// `Rotation::apply` turns about the schematic's own zero corner, and that corner is a corner,
+        /// not a centre: turning a 49-wide build 90 degrees swings its far side 48 blocks round and the
+        /// ghost visibly walks away from where it was being built. A player who presses "Rotate 90"
+        /// means "turn this thing where it stands", so the box's centre is held and `origin` is
+        /// re-derived from it.
+        pub fn set_rotation_about_centre(&mut self, r: Rotation) -> Result<(), String> {
+            self.pivot_about_centre(|p| p.set(p.origin, p.mirror, r))
+        }
+
+        /// Mirror about the middle of what the placement covers. See
+        /// [`Self::set_rotation_about_centre`] for why the corner is the wrong pivot.
+        pub fn set_mirror_about_centre(&mut self, m: Mirror) -> Result<(), String> {
+            self.pivot_about_centre(|p| p.set(p.origin, m, p.rotation))
+        }
+
+        /// Run `change`, then shift the origin so the covered box keeps the centre it had.
+        fn pivot_about_centre(&mut self, change: impl FnOnce(&mut Self) -> Result<(), String>) -> Result<(), String> {
+            let (lo, hi) = self.bounds;
+            // Doubled, so a side with an even span has no half block.
+            let mid2 = [0, 1, 2].map(|i| i64::from(lo[i]) + i64::from(hi[i]));
+            change(self)?;
+            let (nlo, nhi) = self.bounds;
+            let nmid2 = [0, 1, 2].map(|i| i64::from(nlo[i]) + i64::from(nhi[i]));
+            let shift = [0, 1, 2].map(|i| ((mid2[i] - nmid2[i]) / 2) as i32);
+            if shift == [0, 0, 0] {
+                return Ok(());
+            }
+            let moved = [0, 1, 2].map(|i| self.origin[i].saturating_add(shift[i]));
+            let (mirror, rotation) = (self.mirror, self.rotation);
+            self.set(moved, mirror, rotation)
+        }
         pub fn set_mirror(&mut self, m: Mirror) -> Result<(), String> {
             self.set(self.origin, m, self.rotation)
         }
@@ -3520,6 +3554,53 @@ pub mod placement {
             });
             let s = Schematic { version: 6, data_version: 0, metadata: Metadata::default(), regions: vec![region] };
             Placement::new("line".into(), s, [10, 64, 10]).unwrap()
+        }
+
+        /// The bug the phone showed: pressing Rotate moved the build across the world, because
+        /// the turn was about the schematic's corner. The box must keep its centre.
+        #[test]
+        fn turning_about_the_centre_keeps_the_centre() {
+            let mut p = line();
+            let (lo, hi) = p.bounds();
+            let before = [0, 1, 2].map(|i| (lo[i] + hi[i]) as f32 / 2.0);
+            p.set_rotation_about_centre(Rotation::Clockwise90).unwrap();
+            let (lo, hi) = p.bounds();
+            let after = [0, 1, 2].map(|i| (lo[i] + hi[i]) as f32 / 2.0);
+            for axis in 0..3 {
+                assert!(
+                    (before[axis] - after[axis]).abs() <= 1.0,
+                    "axis {axis} moved from {} to {}",
+                    before[axis],
+                    after[axis]
+                );
+            }
+        }
+
+        #[test]
+        fn four_quarter_turns_about_the_centre_come_home() {
+            let mut p = line();
+            let origin = p.origin;
+            for _ in 0..4 {
+                p.set_rotation_about_centre(Rotation::Clockwise90).unwrap();
+            }
+            assert_eq!(p.rotation, Rotation::None);
+            assert_eq!(p.origin, origin, "four quarter turns did not come home");
+        }
+
+        #[test]
+        fn mirroring_about_the_centre_keeps_the_centre() {
+            let mut p = line();
+            let (lo, hi) = p.bounds();
+            let before = [0, 1, 2].map(|i| (lo[i] + hi[i]) as f32 / 2.0);
+            p.set_mirror_about_centre(Mirror::LeftRight).unwrap();
+            let (lo, hi) = p.bounds();
+            let after = [0, 1, 2].map(|i| (lo[i] + hi[i]) as f32 / 2.0);
+            for axis in 0..3 {
+                assert!(
+                    (before[axis] - after[axis]).abs() <= 1.0,
+                    "axis {axis} moved under a mirror"
+                );
+            }
         }
 
         #[test]
