@@ -18,7 +18,7 @@ use mod_api::client::widgets::ScreenWidget;
 use mod_api::{ClientHost, DrawContext, Text};
 
 use super::ui_core::{self, Row};
-use super::ui_glass::{self, Argb as GlassArgb, Rect as GlassRect};
+use super::ui_glass;
 
 /// A straight-alpha ARGB colour, the form the canvas takes.
 pub type Argb = u32;
@@ -816,13 +816,19 @@ mod tests {
         ];
         let hot = layout.paint(PHONE, centre, &Text::literal("t"), &Text::literal(""), 0, 0);
         let cold = layout.paint(PHONE, [0.0, 0.0], &Text::literal("t"), &Text::literal(""), 0, 0);
+
+        // A card is a rounded surface now, and the hovered one also lifts a pixel and takes a
+        // ring, so the check is on the surface's top colour rather than a flat fill.
+        let top_of = |ops: &[Op], want: Argb| {
+            ops.iter().any(|op| {
+                matches!(op, Op::Rounded { top, .. } if *top == want)
+            })
+        };
+        assert!(top_of(&hot, CARD_HOVER), "the card under the finger did not light up");
+        assert!(top_of(&cold, CARD), "a card at rest painted as hovered");
         assert!(
-            hot.contains(&Op::Fill(card.rect, CARD_HOVER)),
-            "the card under the finger did not light up"
-        );
-        assert!(
-            cold.contains(&Op::Fill(card.rect, CARD)),
-            "a card at rest painted as hovered"
+            hot.iter().any(|op| matches!(op, Op::Fill(rect, RING) if rect[3] == 1.0)),
+            "the hovered card took no ring"
         );
     }
 
@@ -831,7 +837,11 @@ mod tests {
         let mut layout = Layout::for_window(PHONE[0], PHONE[1]);
         layout.cards[0].enabled = false;
         let ops = layout.paint(PHONE, [0.0, 0.0], &Text::literal("t"), &Text::literal(""), 0, 0);
-        assert!(ops.contains(&Op::Fill(layout.cards[0].rect, CARD_OFF)));
+        assert!(
+            ops.iter()
+                .any(|op| matches!(op, Op::Rounded { top, .. } if *top == CARD_OFF)),
+            "a disabled card painted as enabled"
+        );
     }
 
     #[test]
