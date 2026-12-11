@@ -81,6 +81,8 @@ impl Panel {
 
     /// The first page, which is what the screen opens on.
     pub fn layout(&self, width: f32, height: f32) -> Layout {
+        // The opened page is labelled by the same function a tab press calls, so the first page
+        // and a rebuilt page cannot drift apart.
         self.layout_for(0, width, height)
     }
 }
