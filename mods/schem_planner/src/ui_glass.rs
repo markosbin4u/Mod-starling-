@@ -1,31 +1,21 @@
 //! Glass, light and motion for the dashboard: the shapes a plain rectangle cannot make.
 //!
 //! The canvas has no stroke, no rounded rectangle and no blur, but it has two things that get
-//! there: `fill_gradient` for a surface that catches light, and `triangles` for corners that are
-//! not square. This module builds both as plain data, so a test can check that a rounded corner
-//! keeps eight vertices, that a rim samples the right colours and that an animation's phase is
-//! always in range, with no game to draw in.
+//! there: `fill_gradient` for a surface that catches light, and a one-pixel rim for an edge that
+//! reads. An earlier version built rounded corners out of `triangles`; the canvas blended that fan
+//! into spikes across the panel on the phone, so surfaces are gradient fills now and the bevel is
+//! a lit top edge and a shaded bottom edge. Everything here is plain data, so a test can check the
+//! clamps, the gradient ends and the animation range with no game to draw in.
 //!
 //! Glass is not transparency for its own sake. Over a busy world a flat 30% black panel makes
 //! text hard to read, so the panel here is layered: a faint lit top, a dark body, and a bright
 //! one-pixel rim that reads as a bevel. That is what makes it look like a surface with an edge
 //! rather than a translucent hole.
 
-use mod_api::GuiVertex;
-
 /// A straight-alpha ARGB colour.
 pub type Argb = u32;
 /// A rectangle in GUI pixels.
 pub type Rect = [f32; 4];
-
-/// The corner radius of the panel and of a card, in GUI pixels. Small enough to read as a
-/// machined edge at phone scale, large enough to be visibly round at tablet scale.
-pub const PANEL_RADIUS: f32 = 7.0;
-pub const CARD_RADIUS: f32 = 4.0;
-
-/// Corner vertices per rounded corner. Six gives a smooth arc at 4 pixels and seventy-two
-/// vertices for the whole panel, which is nothing to draw and enough that no corner looks cut.
-pub const CORNER_STEPS: usize = 6;
 
 /// How far a card lifts out of the panel when the finger is on it, in GUI pixels.
 pub const LIFT: f32 = 1.0;
@@ -69,76 +59,6 @@ pub fn pulse(elapsed_ms: u64, period_ms: u64) -> f32 {
     ease(if p < 0.5 { p * 2.0 } else { (1.0 - p) * 2.0 })
 }
 
-/// A rounded rectangle as triangles, with `argb` flat across it.
-///
-/// The four corners are fanned from the centre, so the whole shape is `CORNER_STEPS * 4 * 2` or
-/// fewer triangles and the middle is never over-drawn. `radius` is clamped to half the shorter
-/// side, so a card shorter than its radius still comes out as a closed stadium rather than
-/// folding inside out.
-pub fn rounded(rect: Rect, radius: f32, argb: Argb) -> Vec<[GuiVertex; 3]> {
-    let [x, y, w, h] = rect;
-    if w <= 0.0 || h <= 0.0 {
-        return Vec::new();
-    }
-    let radius = radius.max(0.0).min(w / 2.0).min(h / 2.0);
-    if radius < 0.5 {
-        // Too square for a corner to read: one quad is exact and cheaper.
-        return quad(rect, argb, argb);
-    }
-    let centre = vertex([x + w / 2.0, y + h / 2.0], argb);
-    let mut out = Vec::with_capacity(CORNER_STEPS * 8 + 8);
-    // The rim, walked clockwise from the top-left corner's start.
-    let mut points: Vec<GuiVertex> = Vec::with_capacity(CORNER_STEPS * 4 + 4);
-    let corners: [(f32, f32, f32); 4] = [
-        (x + radius, y + radius, std::f32::consts::PI),
-        (x + w - radius, y + radius, -std::f32::consts::FRAC_PI_2),
-        (x + w - radius, y + h - radius, 0.0),
-        (x + radius, y + h - radius, std::f32::consts::FRAC_PI_2),
-    ];
-    for (cx, cy, start) in corners {
-        for step in 0..=CORNER_STEPS {
-            let angle = start + (step as f32 / CORNER_STEPS as f32) * std::f32::consts::FRAC_PI_2;
-            points.push(vertex(
-                [cx + radius * angle.cos(), cy + radius * angle.sin()],
-                argb,
-            ));
-        }
-    }
-    // Fan the rim from the centre: a strip of triangles, no overdraw in the middle.
-    for pair in points.windows(2) {
-        out.push([centre, pair[0], pair[1]]);
-    }
-    out
-}
-
-/// A rounded rectangle filled with a vertical gradient, built as a fan from the centre.
-///
-/// Every rim vertex takes the colour its own height earns, so the ramp is continuous around the
-/// shape rather than banded per corner.
-pub fn rounded_gradient(rect: Rect, radius: f32, top: Argb, bottom: Argb) -> Vec<[GuiVertex; 3]> {
-    let [_, y, _, h] = rect;
-    if h <= 0.0 {
-        return Vec::new();
-    }
-    let at = |py: f32| -> Argb {
-        let t = ((py - y) / h).clamp(0.0, 1.0);
-        lerp_argb(top, bottom, t)
-    };
-    let flat = rounded(rect, radius, top);
-    let mut out = flat;
-    // Re-colour each corner by its height: the fan's rim vertices are the second and third of
-    // every triangle, so this is a single pass over them.
-    for tri in &mut out {
-        tri[1].argb = at(tri[1].pos[1]);
-        tri[2].argb = at(tri[2].pos[1]);
-    }
-    // The fan's centre is the first triangle's first vertex; give it the middle of the ramp.
-    if let Some(first) = out.first_mut() {
-        first[0].argb = lerp_argb(top, bottom, 0.5);
-    }
-    out
-}
-
 /// A one-pixel rim around `rect`: four thin quads, which is what the canvas can draw exactly.
 ///
 /// The rim is what makes a panel read as glass with an edge instead of a coloured rectangle, so
@@ -151,22 +71,6 @@ pub fn rim(rect: Rect, lit: Argb, shade: Argb) -> [ (Rect, Argb); 4 ] {
         ([x, y + h - 1.0, w, 1.0], shade),
         ([x + w - 1.0, y, 1.0, h], shade),
     ]
-}
-
-/// A quad as two triangles.
-pub fn quad(rect: Rect, top: Argb, bottom: Argb) -> Vec<[GuiVertex; 3]> {
-    let [x, y, w, h] = rect;
-    if w <= 0.0 || h <= 0.0 {
-        return Vec::new();
-    }
-    let (tl, tr) = (vertex([x, y], top), vertex([x + w, y], top));
-    let (bl, br) = (vertex([x, y + h], bottom), vertex([x + w, y + h], bottom));
-    vec![[tl, tr, br], [tl, br, bl]]
-}
-
-/// One corner vertex.
-pub const fn vertex(pos: [f32; 2], argb: Argb) -> GuiVertex {
-    GuiVertex { pos, argb }
 }
 
 /// Straight-alpha blend from `a` to `b`, with `t` clamped.
@@ -188,108 +92,12 @@ mod tests {
 
     const PANEL: Rect = [40.0, 20.0, 200.0, 120.0];
 
-    #[test]
-    fn a_rounded_rect_stays_inside_its_bounds() {
-        for tri in rounded(PANEL, PANEL_RADIUS, 0xFF00_0000) {
-            for vertex in tri {
-                assert!(
-                    vertex.pos[0] >= PANEL[0] - 0.01
-                        && vertex.pos[0] <= PANEL[0] + PANEL[2] + 0.01,
-                    "a vertex escaped the width: {:?}",
-                    vertex.pos
-                );
-                assert!(
-                    vertex.pos[1] >= PANEL[1] - 0.01
-                        && vertex.pos[1] <= PANEL[1] + PANEL[3] + 0.01,
-                    "a vertex escaped the height: {:?}",
-                    vertex.pos
-                );
-            }
-        }
-    }
 
-    #[test]
-    fn a_rounded_rect_is_all_finite() {
-        for tri in rounded(PANEL, PANEL_RADIUS, 0xFF12_3456) {
-            for vertex in tri {
-                assert!(vertex.pos[0].is_finite() && vertex.pos[1].is_finite());
-            }
-        }
-    }
 
-    #[test]
-    fn the_corners_are_actually_rounded() {
-        // No vertex may sit exactly on a corner of the bounds: that is a square corner, and the
-        // whole point of the fan is that they are cut.
-        let cut = rounded(PANEL, PANEL_RADIUS, 0xFF00_0000);
-        let corners = [
-            [PANEL[0], PANEL[1]],
-            [PANEL[0] + PANEL[2], PANEL[1]],
-            [PANEL[0], PANEL[1] + PANEL[3]],
-            [PANEL[0] + PANEL[2], PANEL[1] + PANEL[3]],
-        ];
-        for tri in &cut {
-            for vertex in tri {
-                for corner in corners {
-                    let dx = (vertex.pos[0] - corner[0]).abs();
-                    let dy = (vertex.pos[1] - corner[1]).abs();
-                    assert!(
-                        dx > 0.01 || dy > 0.01,
-                        "vertex {:?} sits on the square corner {:?}",
-                        vertex.pos,
-                        corner
-                    );
-                }
-            }
-        }
-    }
 
-    #[test]
-    fn a_radius_wider_than_the_card_closes_the_shape() {
-        // A card 10 tall with a 20 radius must still be a closed stadium, not an inverted fan.
-        let stadium = rounded([0.0, 0.0, 40.0, 10.0], 20.0, 0xFFFF_FFFF);
-        assert!(!stadium.is_empty());
-        for tri in stadium {
-            for vertex in tri {
-                assert!(vertex.pos[1] >= -0.01 && vertex.pos[1] <= 10.01);
-                assert!(vertex.pos[0] >= -0.01 && vertex.pos[0] <= 40.01);
-            }
-        }
-    }
 
-    #[test]
-    fn a_card_too_small_to_round_is_one_quad() {
-        let flat = rounded([0.0, 0.0, 40.0, 20.0], 0.0, 0xFF00_0000);
-        assert_eq!(flat.len(), 2, "a square card should be two triangles");
-    }
 
-    #[test]
-    fn an_empty_rect_draws_nothing() {
-        assert!(rounded([0.0, 0.0, 0.0, 20.0], 4.0, 0xFFFF_FFFF).is_empty());
-        assert!(rounded([0.0, 0.0, 20.0, 0.0], 4.0, 0xFFFF_FFFF).is_empty());
-        assert!(rounded_gradient([0.0, 0.0, 20.0, 0.0], 4.0, 0, 0).is_empty());
-    }
 
-    #[test]
-    fn a_gradient_runs_from_the_top_colour_to_the_bottom() {
-        let top = 0xFF_00_00_00;
-        let bottom = 0xFF_FF_FF_FF;
-        let mesh = rounded_gradient([0.0, 0.0, 100.0, 40.0], 4.0, top, bottom);
-        let mut saw_top = false;
-        let mut saw_bottom = false;
-        for tri in &mesh {
-            for vertex in tri {
-                if vertex.pos[1] < 1.0 && vertex.argb == top {
-                    saw_top = true;
-                }
-                if vertex.pos[1] > 39.0 && vertex.argb == bottom {
-                    saw_bottom = true;
-                }
-            }
-        }
-        assert!(saw_top, "no vertex carried the top colour");
-        assert!(saw_bottom, "no vertex carried the bottom colour");
-    }
 
     /// The overflow the first CI run caught: `u32 - u32` on a channel that runs downhill.
     #[test]

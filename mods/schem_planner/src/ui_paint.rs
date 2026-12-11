@@ -27,24 +27,24 @@ pub type Rect = [f32; 4];
 
 /// The panel's face: a dark slate with a blue cast, so it reads as ours against vanilla's dirt
 /// brown and the launcher's flat grey.
-pub const PANEL_TOP: Argb = 0xFF_1C_1F_2E;
-pub const PANEL_BOTTOM: Argb = 0xFF_12_13_1D;
+pub const PANEL_TOP: Argb = 0xFF_22_26_38;
+pub const PANEL_BOTTOM: Argb = 0xFF_0E_10_1A;
 /// The header strip, lifted from the panel so the title has its own band.
-pub const HEADER: Argb = 0xFF_26_2A_3D;
+pub const HEADER: Argb = 0xFF_2E_34_4C;
 /// The accent: an amber that matches the gold of the schematic's own text and carries on dark.
 pub const ACCENT: Argb = 0xFF_F5_A6_23;
 /// A card at rest and under the finger. The hover pair is the only feedback a screen this size
 /// can give, so it is a clear step rather than a tint.
-pub const CARD: Argb = 0xFF_2E_33_49;
-pub const CARD_HOVER: Argb = 0xFF_43_4A_6B;
+pub const CARD: Argb = 0xFF_39_40_5C;
+pub const CARD_HOVER: Argb = 0xFF_55_5F_8A;
 /// A card whose job cannot run: dimmer, and its label says why.
-pub const CARD_OFF: Argb = 0xFF_22_25_35;
+pub const CARD_OFF: Argb = 0xFF_1E_22_30;
 /// The Done bar, quieter than a card so it does not compete with the jobs.
-pub const DONE: Argb = 0xFF_2E_33_49;
-pub const DONE_HOVER: Argb = 0xFF_43_4A_6B;
+pub const DONE: Argb = 0xFF_39_40_5C;
+pub const DONE_HOVER: Argb = 0xFF_55_5F_8A;
 /// Label ink, and the dimmed ink of a job that cannot run.
-pub const INK: Argb = 0xFF_EC_EE_F6;
-pub const INK_DIM: Argb = 0xFF_86_8C_A3;
+pub const INK: Argb = 0xFF_F4_F6_FC;
+pub const INK_DIM: Argb = 0xFF_9A_A2_BD;
 /// The pointer-driven highlight ring, and the shadow under the panel.
 pub const RING: Argb = 0xFF_F5_A6_23;
 pub const SHADOW: Argb = 0x66_00_00_00;
@@ -97,12 +97,10 @@ pub enum Op {
     Fill(Rect, Argb),
     /// Fill a rectangle as a vertical gradient, top colour then bottom.
     Gradient(Rect, Argb, Argb),
-    /// A rounded, gradient-filled surface, as triangles.
-    Rounded {
+    /// A gradient-filled surface with a bevelled edge.
+    Surface {
         /// The surface's bounds.
         rect: Rect,
-        /// Corner radius in GUI pixels.
-        radius: f32,
         /// The colour at the top edge.
         top: Argb,
         /// The colour at the bottom edge.
@@ -295,9 +293,8 @@ impl Layout {
         ));
         // Glass: a lit top falling to a dark body, with rounded corners and a bright rim, which
         // is what reads as a surface with an edge rather than a translucent hole.
-        ops.push(Op::Rounded {
+        ops.push(Op::Surface {
             rect: self.panel,
-            radius: ui_glass::PANEL_RADIUS,
             top: PANEL_TOP,
             bottom: PANEL_BOTTOM,
         });
@@ -343,13 +340,21 @@ impl Layout {
             // A card under the finger lifts a pixel and brightens at its top edge, so the press
             // reads before the command runs.
             let lift = if lit && card.enabled { ui_glass::LIFT } else { 0.0 };
+            let edge_lit = ui_glass::lerp_argb(body, 0xFF_FF_FF_FF, 0.18);
+            let edge_shade = ui_glass::lerp_argb(body, 0xFF_00_00_00, 0.30);
             let rect = [card.rect[0], card.rect[1] - lift, card.rect[2], card.rect[3]];
-            ops.push(Op::Rounded {
+            ops.push(Op::Surface {
                 rect,
-                radius: ui_glass::CARD_RADIUS,
                 top: body,
                 bottom: ui_glass::lerp_argb(body, 0xFF_00_00_00, 0.22),
             });
+            // A lit top edge and a shaded bottom edge on every card: this is what reads as a
+            // bevelled surface rather than a flat rectangle, and it costs two fills.
+            ops.push(Op::Fill([rect[0], rect[1], rect[2], 1.0], edge_lit));
+            ops.push(Op::Fill(
+                [rect[0], rect[1] + rect[3] - 1.0, rect[2], 1.0],
+                edge_shade,
+            ));
             if lit && card.enabled {
                 for edge in ring(rect) {
                     ops.push(Op::Fill(edge, RING));
@@ -360,9 +365,8 @@ impl Layout {
         for (slot, rect) in self.tabs.iter().enumerate() {
             let lit = hover == Some(Hit::Tab(slot));
             let active = slot == page;
-            ops.push(Op::Rounded {
+            ops.push(Op::Surface {
                 rect: *rect,
-                radius: ui_glass::CARD_RADIUS,
                 top: if active {
                     ACCENT
                 } else if lit {
@@ -379,9 +383,8 @@ impl Layout {
         }
 
         let done_lit = hover == Some(Hit::Done);
-        ops.push(Op::Rounded {
+        ops.push(Op::Surface {
             rect: self.done,
-            radius: ui_glass::CARD_RADIUS,
             top: if done_lit { DONE_HOVER } else { DONE },
             bottom: ui_glass::lerp_argb(
                 if done_lit { DONE_HOVER } else { DONE },
@@ -426,7 +429,9 @@ impl Layout {
         for (slot, rect) in self.tabs.iter().enumerate() {
             let label = ui_core::PAGE_KEYS[slot.min(ui_core::PAGE_KEYS.len() - 1)];
             ops.push(Op::Text {
-                text: Box::new(crate::text::tr0(label, label)),
+                // `tr0` would prefix the key a second time and fall back to the key itself,
+                // which is exactly how the tabs came to read `schem_planner.ui.page_place`.
+                text: Box::new(crate::text::ui(label, ui_core::fallback(label))),
                 at: [rect[0] + 4.0, rect[1] + (rect[3] - TEXT_H) / 2.0],
                 colour: if slot == page { PANEL_BOTTOM } else { INK_DIM },
                 shadow: false,
@@ -490,14 +495,17 @@ pub fn paint_ops(draw: &mut dyn DrawContext, ops: &[Op]) {
                 Op::Gradient(rect, top, bottom) => {
                     let _ = canvas.fill_gradient(*rect, *top, *bottom);
                 }
-                Op::Rounded {
+                Op::Surface {
                     rect,
-                    radius,
                     top,
                     bottom,
                 } => {
-                    let mesh = ui_glass::rounded_gradient(*rect, *radius, *top, *bottom);
-                    let _ = canvas.triangles(&mesh);
+                    // Drawn as a rectangle with a gradient, not a triangle fan. The fan is
+                    // correct geometry — its vertices are inside the bounds, which the tests
+                    // assert — but the canvas blended them into spikes across the panel on the
+                    // phone. A gradient fill is exact, one draw call, and cannot go wrong.
+                    //
+                    let _ = canvas.fill_gradient(*rect, *top, *bottom);
                 }
                 Op::Text {
                     text,
@@ -780,12 +788,12 @@ mod tests {
         assert!(matches!(ops[0], Op::Fill(_, SCRIM)));
         // The scrim, the drop, then the glass surface itself.
         assert!(
-            matches!(ops[2], Op::Rounded { .. }),
+            matches!(ops[2], Op::Surface { .. }),
             "the panel is not the rounded glass surface"
         );
         for op in &ops {
             let rect = match op {
-                Op::Fill(rect, _) | Op::Gradient(rect, ..) | Op::Rounded { rect, .. } => *rect,
+                Op::Fill(rect, _) | Op::Gradient(rect, ..) | Op::Surface { rect, .. } => *rect,
                 Op::Text { .. } => continue,
             };
             assert!(
@@ -821,7 +829,7 @@ mod tests {
         // ring, so the check is on the surface's top colour rather than a flat fill.
         let top_of = |ops: &[Op], want: Argb| {
             ops.iter().any(|op| {
-                matches!(op, Op::Rounded { top, .. } if *top == want)
+                matches!(op, Op::Surface { top, .. } if *top == want)
             })
         };
         assert!(top_of(&hot, CARD_HOVER), "the card under the finger did not light up");
@@ -839,7 +847,7 @@ mod tests {
         let ops = layout.paint(PHONE, [0.0, 0.0], &Text::literal("t"), &Text::literal(""), 0, 0);
         assert!(
             ops.iter()
-                .any(|op| matches!(op, Op::Rounded { top, .. } if *top == CARD_OFF)),
+                .any(|op| matches!(op, Op::Surface { top, .. } if *top == CARD_OFF)),
             "a disabled card painted as enabled"
         );
     }
