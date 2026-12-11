@@ -82,6 +82,23 @@ pub const ROWS: [Row; 12] = [
     },
 ];
 
+/// How many pages the rows span.
+pub const PAGES: usize = 2;
+
+/// The tab label for each page: what kind of job lives there.
+pub const PAGE_KEYS: [&str; PAGES] = [
+    "schem_planner.ui.page_place",
+    "schem_planner.ui.page_tools",
+];
+
+/// The rows on `page`, in order.
+pub fn page(page: usize) -> &'static [Row] {
+    let per = ROWS.len().div_ceil(PAGES);
+    let start = (page * per).min(ROWS.len());
+    let end = (start + per).min(ROWS.len());
+    &ROWS[start..end]
+}
+
 /// The line a row's press sends, or `None` for a row that runs nothing.
 ///
 /// A leading slash is what selects the command path, so it is always added and never doubled.
@@ -98,8 +115,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_grid_is_two_even_columns() {
+    fn the_grid_splits_into_two_even_pages() {
         assert_eq!(ROWS.len(), 12);
+        assert_eq!(ui_core_pages(), 2);
+        assert_eq!(page(0).len(), 6);
+        assert_eq!(page(1).len(), 6);
+        // No row appears on both pages and none is lost.
+        let mut seen: Vec<&str> = page(0).iter().chain(page(1)).map(|r| r.label).collect();
+        let total = seen.len();
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen.len(), total, "a row is on both pages");
+        assert_eq!(total, ROWS.len(), "a row is on neither page");
+    }
+
+    /// `PAGES` as a value, so the test reads the constant rather than restating it.
+    fn ui_core_pages() -> usize {
+        PAGES
     }
 
     #[test]
@@ -142,6 +174,7 @@ mod tests {
     /// `prev` and `at <Y>`.
     #[test]
     fn no_row_sends_a_bare_word_to_layer() {
+        // `step` is the subcommand the arrows use; the rest are the layer modes the tree takes.
         const MODES: [&str; 12] = [
             "here", "~", "~+", "~-", "single", "above", "below", "range", "all", "next", "prev",
             "at",
@@ -152,7 +185,7 @@ mod tests {
             };
             let first = rest.split_whitespace().next().unwrap_or("");
             assert!(
-                MODES.iter().any(|mode| first.starts_with(mode)),
+                first == "step" || MODES.iter().any(|mode| first.starts_with(mode)),
                 "row {:?} sends `{first}` to `schem layer`, which is not a layer mode",
                 row.label
             );

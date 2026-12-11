@@ -410,5 +410,7 @@
   "schem_planner.ui.drop_to_ground": "أنزل إلى الأرض",
   "schem_planner.ui.materials": "المواد",
   "schem_planner.ui.layer_all": "كل الطبقات",
-  "schem_planner.ui.no_schematic": "لا يوجد مخطط — اضغط تحميل"
+  "schem_planner.ui.no_schematic": "لا يوجد مخطط — اضغط تحميل",
+  "schem_planner.ui.page_place": "البناء",
+  "schem_planner.ui.page_tools": "الأدوات"
 }

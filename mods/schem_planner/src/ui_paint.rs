@@ -50,12 +50,18 @@ pub const SHADOW: Argb = 0x66_00_00_00;
 /// The scrim over the world behind the panel, so the build stays readable but recedes.
 pub const SCRIM: Argb = 0x99_00_00_00;
 
-/// Two columns of four, as `ui_core::ROWS` orders them.
+/// Two columns, as `ui_core::ROWS` orders them.
 pub const COLUMNS: usize = 2;
-/// Tall enough that a row reads as a card rather than a line: 26 GUI pixels is 52 device pixels
+/// Three lines of two per page: a 360x180 phone at GUI scale 2 has 180 pixels of height, and
+/// header, padding, three 24-pixel lines, a tab row and the Done bar add up to 177. Four lines
+/// would be 206 and fall off the bottom, which is what the 12-row first cut did.
+pub const ROWS_PER_PAGE: usize = 6;
+/// Tall enough that a card reads as a card rather than a line: 24 GUI pixels is 48 device pixels
 /// at scale 2, above the 44 a thumb needs.
-pub const ROW_H: f32 = 26.0;
-pub const ROW_GAP: f32 = 5.0;
+pub const ROW_H: f32 = 24.0;
+pub const ROW_GAP: f32 = 4.0;
+/// The page tabs, under the cards.
+pub const TAB_H: f32 = 16.0;
 pub const COL_GAP: f32 = 7.0;
 /// The header carries the title and the loaded schematic's name on two lines.
 pub const HEADER_H: f32 = 30.0;
@@ -117,23 +123,31 @@ pub struct Layout {
     pub panel: Rect,
     /// The header strip across the panel's top.
     pub header: Rect,
-    /// Every card, left column then right.
+    /// Every card on this page, left column then right.
     pub cards: Vec<Card>,
+    /// The page tabs, one per page.
+    pub tabs: Vec<Rect>,
     /// The Done bar.
     pub done: Rect,
 }
 
 impl Layout {
-    /// Lay the panel out for a window of `width` by `height` GUI pixels.
+    /// Lay the panel out for a window of `width` by `height` GUI pixels, showing `page`.
     ///
     /// The panel is as wide as the window allows up to [`MAX_PANEL_W`] and as tall as its content
     /// needs, centred on both axes. It never leaves the window: a screen too short for the full
     /// panel shrinks it rather than letting rows fall off the bottom, which is what the 22-pixel
     /// eight-row design got wrong on a 360x180 phone.
     pub fn for_window(width: f32, height: f32) -> Self {
-        let lines = ui_core::ROWS.len().div_ceil(COLUMNS);
+        Self::page(0, width, height)
+    }
+
+    /// The panel as `page` shows it: three lines of two cards, a tab row, and Done.
+    pub fn page(page: usize, width: f32, height: f32) -> Self {
+        let lines = ROWS_PER_PAGE.div_ceil(COLUMNS);
         let body = lines as f32 * ROW_H + (lines.saturating_sub(1)) as f32 * ROW_GAP;
-        let natural = HEADER_H + PAD + body + PAD + FOOTER_H;
+        let natural = HEADER_H + PAD + body + TAB_GAP + TAB_H + PAD + FOOTER_H;
+        let _ = &body;
         let room_w = (width - PAD * 2.0).max(0.0);
         let panel_h = natural.min((height - PAD).max(0.0));
         let panel_w = room_w.clamp(MIN_PANEL_W.min(room_w), MAX_PANEL_W).min(width);
@@ -146,8 +160,8 @@ impl Layout {
         let header = [panel[0], panel[1], panel[2], HEADER_H.min(panel[3])];
 
         let column_w = ((panel[2] - PAD * 2.0 - COL_GAP) / COLUMNS as f32).max(0.0);
-        let mut cards = Vec::with_capacity(ui_core::ROWS.len());
-        for (index, row) in ui_core::ROWS.iter().enumerate() {
+        let mut cards = Vec::with_capacity(ROWS_PER_PAGE);
+        for (index, row) in ui_core::page(page).iter().enumerate() {
             let column = index % COLUMNS;
             let line = index / COLUMNS;
             cards.push(Card {
@@ -163,6 +177,19 @@ impl Layout {
             });
         }
 
+        let tab_y = panel[1] + HEADER_H + PAD + body + TAB_GAP;
+        let tab_w = (panel[2] - PAD * 2.0 - COL_GAP) / ui_core::PAGES as f32;
+        let tabs: Vec<Rect> = (0..ui_core::PAGES)
+            .map(|slot| {
+                [
+                    panel[0] + PAD + slot as f32 * (tab_w + COL_GAP),
+                    tab_y,
+                    tab_w,
+                    TAB_H,
+                ]
+            })
+            .collect();
+
         let done_w = (panel[2] - PAD * 2.0)
             .clamp(MIN_DONE_W, MAX_DONE_W)
             .min(panel[2].max(0.0));
@@ -176,6 +203,7 @@ impl Layout {
             panel,
             header,
             cards,
+            tabs,
             done,
         }
     }
@@ -187,6 +215,11 @@ impl Layout {
         for card in &self.cards {
             if inside(card.rect, at) {
                 return Some(Hit::Row(card.row));
+            }
+        }
+        for (slot, rect) in self.tabs.iter().enumerate() {
+            if inside(*rect, at) {
+                return Some(Hit::Tab(slot));
             }
         }
         if inside(self.done, at) {
@@ -205,6 +238,7 @@ impl Layout {
         pointer: [f32; 2],
         title: &Text,
         subtitle: &Text,
+        page: usize,
     ) -> Vec<Op> {
         let mut ops = Vec::with_capacity(12 + self.cards.len() * 3);
         ops.push(Op::Fill([0.0, 0.0, window[0], window[1]], SCRIM));
@@ -240,6 +274,21 @@ impl Layout {
                     ops.push(Op::Fill(edge, RING));
                 }
             }
+        }
+
+        for (slot, rect) in self.tabs.iter().enumerate() {
+            let lit = hover == Some(Hit::Tab(slot));
+            let active = slot == page;
+            ops.push(Op::Fill(
+                *rect,
+                if active {
+                    ACCENT
+                } else if lit {
+                    CARD_HOVER
+                } else {
+                    CARD
+                },
+            ));
         }
 
         let done_lit = hover == Some(Hit::Done);
@@ -278,6 +327,15 @@ impl Layout {
                 shadow: false,
             });
         }
+        for (slot, rect) in self.tabs.iter().enumerate() {
+            let label = ui_core::PAGE_KEYS[slot.min(ui_core::PAGE_KEYS.len() - 1)];
+            ops.push(Op::Text {
+                text: Box::new(crate::text::tr0(label, label)),
+                at: [rect[0] + 4.0, rect[1] + (rect[3] - TEXT_H) / 2.0],
+                colour: if slot == page { PANEL_BOTTOM } else { INK_DIM },
+                shadow: false,
+            });
+        }
         ops.push(Op::Text {
             text: Box::new(Text::translate("gui.done", Vec::new())),
             at: [
@@ -309,6 +367,8 @@ fn ring(rect: Rect) -> [Rect; 4] {
 pub enum Hit {
     /// One of the job cards.
     Row(Row),
+    /// A page tab: switch to that page, run nothing.
+    Tab(usize),
     /// The Done bar: close, run nothing.
     Done,
 }
@@ -363,6 +423,10 @@ pub struct Dashboard {
     actions: Box<dyn DashboardActions>,
     title: Text,
     subtitle: Text,
+    /// The page on show. Changing it rebuilds the layout, which is cheap and keeps one code path.
+    page: usize,
+    /// The window size from the last frame, so a tab press can re-lay out without a draw call.
+    window: [f32; 2],
 }
 
 impl Dashboard {
@@ -381,6 +445,8 @@ impl Dashboard {
             actions,
             title,
             subtitle,
+            page: 0,
+            window: [0.0; 2],
         }
     }
 }
@@ -406,9 +472,10 @@ impl ScreenWidget for Dashboard {
         _partial_tick: f32,
     ) {
         let window = draw.size();
+        self.window = window;
         let ops = self
             .layout
-            .paint(window, mouse, &self.title, &self.subtitle);
+            .paint(window, mouse, &self.title, &self.subtitle, self.page);
         paint_ops(draw, &ops);
     }
 
@@ -431,6 +498,15 @@ impl ScreenWidget for Dashboard {
                 // panel would otherwise sit behind the screen while the command ran unseen.
                 self.actions.close(host);
                 self.actions.run(host, row);
+                true
+            }
+            Some(Hit::Tab(slot)) => {
+                // Turning a page runs nothing and keeps the screen open: it is a view change,
+                // not a job. The layout is rebuilt for the new page from the same window size.
+                self.page = slot;
+                if self.window[0] > 0.0 {
+                    self.layout = Layout::page(slot, self.window[0], self.window[1]);
+                }
                 true
             }
             Some(Hit::Done) => {
@@ -467,9 +543,15 @@ mod tests {
                 card.row.label
             );
             assert!(
-                card.rect[1] + card.rect[3] <= layout.done[1] + 0.01,
-                "card {:?} overlaps the Done bar",
+                card.rect[1] + card.rect[3] <= layout.tabs[0][1] + 0.01,
+                "card {:?} overlaps the tabs",
                 card.row.label
+            );
+        }
+        for tab in &layout.tabs {
+            assert!(
+                tab[1] + tab[3] <= layout.done[1] + 0.01,
+                "a tab overlaps the Done bar"
             );
         }
     }
@@ -574,7 +656,7 @@ mod tests {
     #[test]
     fn the_paint_list_is_back_to_front() {
         let layout = Layout::for_window(PHONE[0], PHONE[1]);
-        let ops = layout.paint(PHONE, [0.0, 0.0], &Text::literal("Litematica"), &Text::literal("mobtrap"));
+        let ops = layout.paint(PHONE, [0.0, 0.0], &Text::literal("Litematica"), &Text::literal("mobtrap"), 0);
         // The scrim covers the window, then the shadow, then the panel.
         assert!(matches!(ops[0], Op::Fill(_, SCRIM)));
         assert!(matches!(ops[2], Op::Gradient(..)));
@@ -609,8 +691,8 @@ mod tests {
             card.rect[0] + card.rect[2] / 2.0,
             card.rect[1] + card.rect[3] / 2.0,
         ];
-        let hot = layout.paint(PHONE, centre, &Text::literal("t"), &Text::literal(""));
-        let cold = layout.paint(PHONE, [0.0, 0.0], &Text::literal("t"), &Text::literal(""));
+        let hot = layout.paint(PHONE, centre, &Text::literal("t"), &Text::literal(""), 0);
+        let cold = layout.paint(PHONE, [0.0, 0.0], &Text::literal("t"), &Text::literal(""), 0);
         assert!(
             hot.contains(&Op::Fill(card.rect, CARD_HOVER)),
             "the card under the finger did not light up"
@@ -625,7 +707,7 @@ mod tests {
     fn a_card_with_no_command_paints_dim() {
         let mut layout = Layout::for_window(PHONE[0], PHONE[1]);
         layout.cards[0].enabled = false;
-        let ops = layout.paint(PHONE, [0.0, 0.0], &Text::literal("t"), &Text::literal(""));
+        let ops = layout.paint(PHONE, [0.0, 0.0], &Text::literal("t"), &Text::literal(""), 0);
         assert!(ops.contains(&Op::Fill(layout.cards[0].rect, CARD_OFF)));
     }
 

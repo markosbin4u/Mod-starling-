@@ -129,9 +129,14 @@ mod tests {
 
     #[test]
     fn a_layout_carries_every_label_onto_its_card() {
-        let panel = panel_with((0..ROWS.len()).map(|_| Text::literal("label")).collect());
+        let labels: Vec<Text> = ROWS.iter().map(|_| Text::literal("label")).collect();
+        let panel = panel_with(labels);
         let layout = panel.layout(360.0, 180.0);
-        assert_eq!(layout.cards.len(), ROWS.len());
+        assert_eq!(
+            layout.cards.len(),
+            crate::ui_paint::ROWS_PER_PAGE,
+            "a page does not show a page's worth of cards"
+        );
         for card in &layout.cards {
             let _ = &card.label; // a card always carries a Text, empty or not
             assert!(card.enabled, "a row with a command was disabled");
@@ -169,8 +174,8 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_defaults_to_the_full_set() {
+    fn a_fresh_panel_shows_one_page_of_cards() {
         let layout = Panel::new().layout(360.0, 180.0);
-        assert_eq!(layout.cards.len(), ROWS.len());
+        assert_eq!(layout.cards.len(), crate::ui_paint::ROWS_PER_PAGE);
     }
 }
