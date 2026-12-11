@@ -1196,6 +1196,20 @@ impl Hooks for SchemPlanner {
         ui_screen::mount(host, event.screen, event.widgets);
     }
 
+    /// The dashboard's title, over its rows. The buttons are the game's; this is the one line the
+    /// screen paints itself, so the player can tell which screen they opened.
+    /// `screen_render_post` carries the draw context and the screen, no host, so the title is
+    /// resolved by `mount` (which has one) into a shared string this reads back.
+    fn screen_render_post(&self, draw: &mut dyn mod_api::DrawContext, screen: &mod_api::ScreenView<'_>) {
+        if screen.mod_screen != Some(ui_screen::SCREEN_ID) {
+            return;
+        }
+        let [width, _] = draw.size();
+        let title = ui_screen::HEADING;
+        let title_w = draw.text_width(&title);
+        draw.text(&title, [(width - title_w) / 2.0, 8.0], 0xFF_FF_FF_FF, true);
+    }
+
     /// The touch bar: registered once at client startup, above the hotbar so it never sits under
     /// the player's own controls. Tapping a pill is handled in `mouse_button_pre`.
     fn register_gui_layers(&self, _: &RegistrationContext, event: &mut RegisterGuiLayersEvent<'_>) {

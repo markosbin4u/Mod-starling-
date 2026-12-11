@@ -80,8 +80,7 @@ pub struct Placed {
     pub row: Row,
 }
 
-/// Where the first row starts, given the screen's height. Kept small enough that eight rows and
-/// the footer fit on a phone held sideways.
+/// Where the first row starts: under the header, which leaves room for the screen's own title.
 pub fn first_row_y() -> f32 {
     HEADER_H
 }
@@ -111,8 +110,9 @@ pub fn layout(screen_w: f32) -> Vec<Placed> {
         .collect()
 }
 
-/// The total height every row needs, footer excluded: what a screen must offer to show them all
-/// without scrolling.
+/// The total height every row needs, footer included: what a screen must offer to show them all
+/// without scrolling. The screen mounts every row regardless, so this is a guard for tests and for
+/// a future scrolled layout rather than a clip.
 pub fn content_height() -> f32 {
     HEADER_H + ROWS.len() as f32 * (ROW_H + ROW_GAP) + FOOTER_H
 }

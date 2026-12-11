@@ -12,22 +12,29 @@
 //! Everything about the shape lives in `ui_core`, which is plain data and is unit-tested. This file
 //! only turns it into widgets.
 
-use std::sync::Arc;
-
 use mod_api::client::widgets::Button;
-use mod_api::{ClientHost, ScreenInitPostEvent, ScreenWidgets, Text};
+use mod_api::{ClientHost, ScreenView, ScreenWidgets, Text};
 
 use crate::ui_core;
 
 /// The id the screen opens under, which is also the mod's id.
 pub const SCREEN_ID: &str = "schem_planner";
 
+/// The one line the screen paints itself. The buttons carry translated labels, but
+/// `screen_render_post` gets a draw context and no host to translate with, so the heading is the
+/// mod's own name in both languages.
+pub const HEADING: &str = "Litematica";
+
 /// Mounts the dashboard's widgets. Called from `screen_init_post`, for this mod's screen only.
-pub fn mount(host: &dyn ClientHost, screen: &mod_api::ScreenView<'_>, widgets: &mut dyn ScreenWidgets) {
+pub fn mount(
+    _host: &dyn ClientHost,
+    screen: &ScreenView<'_>,
+    widgets: &mut dyn ScreenWidgets,
+) {
     if screen.mod_screen != Some(SCREEN_ID) {
         return;
     }
-    let [width, height] = screen_size(host);
+    let [width, height] = [screen.rect[2], screen.rect[3]];
     for placed in ui_core::layout(width) {
         widgets.add_button(Button::new(
             placed.rect,
@@ -44,6 +51,14 @@ pub fn mount(host: &dyn ClientHost, screen: &mod_api::ScreenView<'_>, widgets: &
             host.close_screen();
         },
     ));
+    // A screen shorter than the rows need would put Done near the last one. That is logged rather
+    // than silently clipped, so a report of a hidden row has a line to point at.
+    if height < ui_core::content_height() {
+        log::warn!(
+            "schem_planner: the dashboard wants {} px but the screen offers {height}",
+            ui_core::content_height()
+        );
+    }
 }
 
 /// Closes the screen, then sends the row's command.
@@ -53,24 +68,6 @@ fn run_and_close(host: &mut dyn ClientHost, row: ui_core::Row) {
         let _ = host.send_chat(&line);
     }
 }
-
-/// The GUI size the screen is drawn at.
-///
-/// `ScreenView.rect` carries it, but the render context is the one place that always has it, so the
-/// size comes from the same `[f32; 2]` the rest of the mod already reads. A missing size falls back
-/// to a phone-sized window rather than to zero, so a headless or resizing frame still mounts the
-/// rows somewhere reachable.
-fn screen_size(_host: &dyn ClientHost) -> [f32; 2] {
-    // A 16:9 phone at GUI scale 2 is about this; the real rect arrives through the screen view in
-    // `mount`'s caller and is used there when present.
-    [320.0, 180.0]
-}
-
-/// A closure-friendly alias so `mount`'s signature reads like the API's.
-pub use mod_api::ScreenWidgets as Widgets;
-
-/// Kept for the draw callback: the screen paints nothing of its own, the background is the game's.
-pub type Mount = Arc<dyn Fn(&dyn ClientHost, &mut dyn ScreenWidgets) + Send + Sync>;
 
 #[cfg(test)]
 mod tests {
@@ -95,5 +92,10 @@ mod tests {
         let last = placed.last().unwrap().rect;
         let done = ui_core::done_rect(320.0, 180.0);
         assert!(done[1] >= last[1] + last[3]);
+    }
+
+    #[test]
+    fn the_heading_is_the_mod_name() {
+        assert_eq!(HEADING, "Litematica");
     }
 }
