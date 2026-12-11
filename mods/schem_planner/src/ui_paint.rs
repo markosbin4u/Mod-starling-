@@ -97,12 +97,10 @@ pub enum Op {
     Fill(Rect, Argb),
     /// Fill a rectangle as a vertical gradient, top colour then bottom.
     Gradient(Rect, Argb, Argb),
-    /// A rounded, gradient-filled surface, as triangles.
-    Rounded {
+    /// A gradient-filled surface with a bevelled edge.
+    Surface {
         /// The surface's bounds.
         rect: Rect,
-        /// Corner radius in GUI pixels.
-        radius: f32,
         /// The colour at the top edge.
         top: Argb,
         /// The colour at the bottom edge.
@@ -295,9 +293,8 @@ impl Layout {
         ));
         // Glass: a lit top falling to a dark body, with rounded corners and a bright rim, which
         // is what reads as a surface with an edge rather than a translucent hole.
-        ops.push(Op::Rounded {
+        ops.push(Op::Surface {
             rect: self.panel,
-            radius: ui_glass::PANEL_RADIUS,
             top: PANEL_TOP,
             bottom: PANEL_BOTTOM,
         });
@@ -346,9 +343,8 @@ impl Layout {
             let edge_lit = ui_glass::lerp_argb(body, 0xFF_FF_FF_FF, 0.18);
             let edge_shade = ui_glass::lerp_argb(body, 0xFF_00_00_00, 0.30);
             let rect = [card.rect[0], card.rect[1] - lift, card.rect[2], card.rect[3]];
-            ops.push(Op::Rounded {
+            ops.push(Op::Surface {
                 rect,
-                radius: ui_glass::CARD_RADIUS,
                 top: body,
                 bottom: ui_glass::lerp_argb(body, 0xFF_00_00_00, 0.22),
             });
@@ -369,9 +365,8 @@ impl Layout {
         for (slot, rect) in self.tabs.iter().enumerate() {
             let lit = hover == Some(Hit::Tab(slot));
             let active = slot == page;
-            ops.push(Op::Rounded {
+            ops.push(Op::Surface {
                 rect: *rect,
-                radius: ui_glass::CARD_RADIUS,
                 top: if active {
                     ACCENT
                 } else if lit {
@@ -388,9 +383,8 @@ impl Layout {
         }
 
         let done_lit = hover == Some(Hit::Done);
-        ops.push(Op::Rounded {
+        ops.push(Op::Surface {
             rect: self.done,
-            radius: ui_glass::CARD_RADIUS,
             top: if done_lit { DONE_HOVER } else { DONE },
             bottom: ui_glass::lerp_argb(
                 if done_lit { DONE_HOVER } else { DONE },
@@ -501,9 +495,8 @@ pub fn paint_ops(draw: &mut dyn DrawContext, ops: &[Op]) {
                 Op::Gradient(rect, top, bottom) => {
                     let _ = canvas.fill_gradient(*rect, *top, *bottom);
                 }
-                Op::Rounded {
+                Op::Surface {
                     rect,
-                    radius,
                     top,
                     bottom,
                 } => {
@@ -512,9 +505,6 @@ pub fn paint_ops(draw: &mut dyn DrawContext, ops: &[Op]) {
                     // assert — but the canvas blended them into spikes across the panel on the
                     // phone. A gradient fill is exact, one draw call, and cannot go wrong.
                     //
-                    // The rounding survives as a bevel: a one-pixel inset line along each edge,
-                    // drawn by the card's own ring below.
-                    let _ = radius;
                     let _ = canvas.fill_gradient(*rect, *top, *bottom);
                 }
                 Op::Text {
@@ -798,12 +788,12 @@ mod tests {
         assert!(matches!(ops[0], Op::Fill(_, SCRIM)));
         // The scrim, the drop, then the glass surface itself.
         assert!(
-            matches!(ops[2], Op::Rounded { .. }),
+            matches!(ops[2], Op::Surface { .. }),
             "the panel is not the rounded glass surface"
         );
         for op in &ops {
             let rect = match op {
-                Op::Fill(rect, _) | Op::Gradient(rect, ..) | Op::Rounded { rect, .. } => *rect,
+                Op::Fill(rect, _) | Op::Gradient(rect, ..) | Op::Surface { rect, .. } => *rect,
                 Op::Text { .. } => continue,
             };
             assert!(
@@ -839,7 +829,7 @@ mod tests {
         // ring, so the check is on the surface's top colour rather than a flat fill.
         let top_of = |ops: &[Op], want: Argb| {
             ops.iter().any(|op| {
-                matches!(op, Op::Rounded { top, .. } if *top == want)
+                matches!(op, Op::Surface { top, .. } if *top == want)
             })
         };
         assert!(top_of(&hot, CARD_HOVER), "the card under the finger did not light up");
@@ -857,7 +847,7 @@ mod tests {
         let ops = layout.paint(PHONE, [0.0, 0.0], &Text::literal("t"), &Text::literal(""), 0, 0);
         assert!(
             ops.iter()
-                .any(|op| matches!(op, Op::Rounded { top, .. } if *top == CARD_OFF)),
+                .any(|op| matches!(op, Op::Surface { top, .. } if *top == CARD_OFF)),
             "a disabled card painted as enabled"
         );
     }
