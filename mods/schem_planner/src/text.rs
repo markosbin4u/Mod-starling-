@@ -29,6 +29,16 @@ pub fn tr(key: &str, fallback: &str, args: Vec<Text>) -> Text {
     Text::translate_with_fallback(format!("schem_planner.{key}"), fallback, args)
 }
 
+/// A `Text` for a key that already carries its full `schem_planner.` prefix.
+///
+/// `tr` adds the prefix, so passing a full key through it doubles it: `schem_planner.ui.load`
+/// went to the game as `schem_planner.schem_planner.ui.load`, missed, and the screen drew the
+/// raw key. The `ui.*` family is spelled out in the language files with its prefix, so it comes
+/// through here instead.
+pub fn ui(key: &str, fallback: &str) -> Text {
+    Text::translate_with_fallback(key.to_string(), fallback, Vec::new())
+}
+
 pub fn tr0(key: &str, fallback: &str) -> Text {
     tr(key, fallback, Vec::new())
 }

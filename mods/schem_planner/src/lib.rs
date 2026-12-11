@@ -40,6 +40,7 @@
 mod auto_core;
 mod bar_core;
 mod ui_core;
+mod ui_glass;
 mod ui_paint;
 mod ui_screen;
 mod auto_place;
