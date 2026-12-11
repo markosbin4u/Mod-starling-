@@ -399,11 +399,18 @@
   "schem_planner.sidebar.title": "مخطط: %s",
   "schem_planner.ui.title": "Litematica",
   "schem_planner.ui.load": "حمّل مخططًا",
-  "schem_planner.ui.schematics": "المخططات المحمّلة",
   "schem_planner.ui.layer_up": "الطبقة التالية",
   "schem_planner.ui.layer_down": "الطبقة السابقة",
   "schem_planner.ui.rotate": "أدر 90°",
   "schem_planner.ui.mirror": "اعكس",
   "schem_planner.ui.easy_place": "الوضع السهل",
-  "schem_planner.ui.auto_place": "الواضع التلقائي"
+  "schem_planner.ui.auto_place": "الواضع التلقائي",
+  "schem_planner.ui.loaded": "المخططات المحمّلة",
+  "schem_planner.ui.move_here": "انقل إلى هنا",
+  "schem_planner.ui.drop_to_ground": "أنزل إلى الأرض",
+  "schem_planner.ui.materials": "المواد",
+  "schem_planner.ui.layer_all": "كل الطبقات",
+  "schem_planner.ui.no_schematic": "لا يوجد مخطط — اضغط تحميل",
+  "schem_planner.ui.page_place": "البناء",
+  "schem_planner.ui.page_tools": "الأدوات"
 }

@@ -399,11 +399,18 @@
   "schem_planner.sidebar.title": "Schem: %s",
   "schem_planner.ui.title": "Litematica",
   "schem_planner.ui.load": "Load a schematic",
-  "schem_planner.ui.schematics": "Loaded schematics",
   "schem_planner.ui.layer_up": "Next layer",
   "schem_planner.ui.layer_down": "Previous layer",
   "schem_planner.ui.rotate": "Rotate 90°",
   "schem_planner.ui.mirror": "Mirror",
   "schem_planner.ui.easy_place": "Easy Place",
-  "schem_planner.ui.auto_place": "Auto placer"
+  "schem_planner.ui.auto_place": "Auto placer",
+  "schem_planner.ui.loaded": "Loaded schematics",
+  "schem_planner.ui.move_here": "Move here",
+  "schem_planner.ui.drop_to_ground": "Drop to ground",
+  "schem_planner.ui.materials": "Materials",
+  "schem_planner.ui.layer_all": "All layers",
+  "schem_planner.ui.no_schematic": "No schematic loaded — tap Load",
+  "schem_planner.ui.page_place": "Place",
+  "schem_planner.ui.page_tools": "Tools"
 }

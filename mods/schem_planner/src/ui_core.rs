@@ -1,48 +1,50 @@
-//! The dashboard screen's shape: what it shows, where each button sits, and what a press runs.
+//! The dashboard's rows: what it offers, what each runs, and the line a press sends.
 //!
-//! Plain data and plain functions, so `cargo test` covers the layout and the command mapping
-//! without a game. `lib.rs` only mounts these as real widgets.
+//! Plain data and plain functions, so `cargo test` covers the command mapping and the labels
+//! without a game. `ui_paint` turns these into geometry and pixels.
 //!
-//! The screen is a grid of full-width rows, three columns of nothing, so a phone held in either
-//! hand reaches every button: the GUI is drawn at the screen's own scale, and a row is 26 pixels
-//! high, which is roughly a fingertip at scale 2. Content is centred on the screen's width, and a
-//! row never gets wider than [`MAX_ROW_W`] so a tablet does not stretch a button across half a
-//! metre of glass.
+//! Every command here was read out of `commands.rs`, where the command tree is registered. A
+//! command that is not in that tree is a row that does nothing but print an error, which is
+//! exactly what `schem layer down` did: `schem layer` takes an optional *mode*, so `down` was
+//! read as a layer mode and refused with "Unknown layer mode 'down'". The tree's own way to walk
+//! one layer is `schem layer step <delta>`, and that is what the arrows run now.
 
-/// The screen's title key.
+/// The screen's title key, and the two lines the header shows.
 pub const TITLE_KEY: &str = "schem_planner.ui.title";
-
 /// One row of the dashboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Row {
     /// Translation key for the label.
     pub label: &'static str,
-    /// The command this row runs, without the leading slash. Empty for a row that only reports a
-    /// value and runs nothing.
+    /// The command this row runs, without the leading slash. Empty for a row that only reports
+    /// a value and runs nothing.
     pub command: &'static str,
 }
 
-/// Every row, top to bottom.
+/// The row that opens the schematic picker, then loads, then adjusts the ghost, then places.
 ///
-/// These are the jobs a builder opens this screen for, in the order they reach for them: get a
-/// schematic in, see what is loaded, adjust the ghost, then the two behaviours that place blocks.
-/// Anything not here is one tap away through the panel row, which prints the full command list.
-pub const ROWS: [Row; 8] = [
+/// These are the jobs a builder opens this screen for, in the order they reach for them. Every
+/// command is a line from `commands.rs`; nothing here is invented.
+pub const ROWS: [Row; 12] = [
     Row {
         label: "schem_planner.ui.load",
+        // Lists the files in `config/schematics` as tappable buttons, client-side, so this works
+        // on a server that does not run the mod at all.
         command: "schemlocal",
     },
     Row {
-        label: "schem_planner.ui.schematics",
+        label: "schem_planner.ui.loaded",
         command: "schem list",
     },
     Row {
         label: "schem_planner.ui.layer_up",
-        command: "schem layer",
+        // `schem layer step` takes a delta and re-anchors, and `All` becomes the single layer
+        // the player is standing on: one tap is one layer up, as the arrow promises.
+        command: "schem layer step 1",
     },
     Row {
         label: "schem_planner.ui.layer_down",
-        command: "schem layer down",
+        command: "schem layer step -1",
     },
     Row {
         label: "schem_planner.ui.rotate",
@@ -60,84 +62,41 @@ pub const ROWS: [Row; 8] = [
         label: "schem_planner.ui.auto_place",
         command: "schem auto",
     },
+    // The next four are the ones the session already knows how to do but the screen did not
+    // offer: move the ghost, see what it needs, and get the files out.
+    Row {
+        label: "schem_planner.ui.move_here",
+        command: "schem origin here",
+    },
+    Row {
+        label: "schem_planner.ui.drop_to_ground",
+        command: "schem origin ground",
+    },
+    Row {
+        label: "schem_planner.ui.materials",
+        command: "schem materials",
+    },
+    Row {
+        label: "schem_planner.ui.layer_all",
+        command: "schem layer all",
+    },
 ];
 
-/// Height of one row, and the gap under it, in GUI pixels.
-pub const ROW_H: f32 = 22.0;
-pub const ROW_GAP: f32 = 4.0;
-/// The widest a button may get, so a tablet does not stretch one across the world.
-pub const MAX_ROW_W: f32 = 220.0;
-/// The narrowest that still holds a translated label at GUI scale 2.
-pub const MIN_ROW_W: f32 = 76.0;
-/// Space kept at the top of the screen for the title, and at the bottom for Done.
-pub const HEADER_H: f32 = 26.0;
-pub const FOOTER_H: f32 = 28.0;
-/// The gap between the two columns.
-pub const COL_GAP: f32 = 6.0;
+/// How many pages the rows span.
+pub const PAGES: usize = 2;
 
-/// One mounted button: its rectangle and the row it came from.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Placed {
-    pub rect: [f32; 4],
-    pub row: Row,
-}
+/// The tab label for each page: what kind of job lives there.
+pub const PAGE_KEYS: [&str; PAGES] = [
+    "schem_planner.ui.page_place",
+    "schem_planner.ui.page_tools",
+];
 
-/// Where the first row starts: under the header, which leaves room for the screen's own title.
-pub fn first_row_y() -> f32 {
-    HEADER_H
-}
-
-/// The row's width for a screen `screen_w` wide: fit the two columns and their gap in the space
-/// left after the side margins, then hold that between the readable minimum and the cap.
-pub fn row_width(screen_w: f32) -> f32 {
-    let available = screen_w - 16.0 - COL_GAP;
-    (available / 2.0).clamp(MIN_ROW_W, MAX_ROW_W)
-}
-
-/// How many rows sit side by side. Two, because a phone held sideways has width to spare and no
-/// height: eight rows in one column do not fit, four rows in two do.
-pub const COLUMNS: usize = 2;
-
-/// Lay every row out in two columns, the whole block centred.
-pub fn layout(screen_w: f32) -> Vec<Placed> {
-    let width = row_width(screen_w);
-    let block_w = width * COLUMNS as f32 + COL_GAP * (COLUMNS - 1) as f32;
-    let left = ((screen_w - block_w) / 2.0).floor().max(8.0);
-    ROWS.iter()
-        .enumerate()
-        .map(|(index, row)| {
-            let column = index % COLUMNS;
-            let line = index / COLUMNS;
-            Placed {
-                rect: [
-                    left + column as f32 * (width + COL_GAP),
-                    first_row_y() + line as f32 * (ROW_H + ROW_GAP),
-                    width,
-                    ROW_H,
-                ],
-                row: *row,
-            }
-        })
-        .collect()
-}
-
-/// The number of lines the grid needs at this width.
-pub fn lines() -> usize {
-    ROWS.len().div_ceil(COLUMNS)
-}
-
-/// The total height every row needs, footer included: what a screen must offer to show them all
-/// without scrolling. The screen mounts every row regardless, so this is a guard for tests and for
-/// a future scrolled layout rather than a clip.
-pub fn content_height() -> f32 {
-    HEADER_H + lines() as f32 * (ROW_H + ROW_GAP) + FOOTER_H
-}
-
-/// The rectangle for a Done button, centred under the last row, given the screen's size.
-pub fn done_rect(screen_w: f32, screen_h: f32) -> [f32; 4] {
-    let width = 100.0_f32.min(row_width(screen_w));
-    let y = (screen_h - FOOTER_H).max(first_row_y());
-    [((screen_w - width) / 2.0).floor().max(8.0), y, width, 20.0]
+/// The rows on `page`, in order.
+pub fn page(page: usize) -> &'static [Row] {
+    let per = ROWS.len().div_ceil(PAGES);
+    let start = (page * per).min(ROWS.len());
+    let end = (start + per).min(ROWS.len());
+    &ROWS[start..end]
 }
 
 /// The line a row's press sends, or `None` for a row that runs nothing.
@@ -156,65 +115,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_grid_is_two_columns_of_four() {
-        let placed = layout(360.0);
-        assert_eq!(placed.len(), ROWS.len());
-        assert_eq!(lines(), 4);
-        // The first two entries are the top line, side by side at the same height.
-        assert_eq!(placed[0].rect[1], placed[1].rect[1]);
-        assert_ne!(placed[0].rect[0], placed[1].rect[0]);
-        // The third drops to the next line.
-        assert!(placed[2].rect[1] > placed[0].rect[1]);
+    fn the_grid_splits_into_two_even_pages() {
+        assert_eq!(ROWS.len(), 12);
+        assert_eq!(ui_core_pages(), 2);
+        assert_eq!(page(0).len(), 6);
+        assert_eq!(page(1).len(), 6);
+        // No row appears on both pages and none is lost.
+        let mut seen: Vec<&str> = page(0).iter().chain(page(1)).map(|r| r.label).collect();
+        let total = seen.len();
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen.len(), total, "a row is on both pages");
+        assert_eq!(total, ROWS.len(), "a row is on neither page");
     }
 
-    #[test]
-    fn rows_never_overlap_in_either_direction() {
-        let placed = layout(360.0);
-        for (index, a) in placed.iter().enumerate() {
-            for b in placed.iter().skip(index + 1) {
-                let [ax, ay, aw, ah] = a.rect;
-                let [bx, by, bw, bh] = b.rect;
-                let apart = ax + aw <= bx || bx + bw <= ax || ay + ah <= by || by + bh <= ay;
-                assert!(apart, "{:?} overlaps {:?}", a.rect, b.rect);
-            }
-        }
-    }
-
-    #[test]
-    fn the_block_is_centred() {
-        let placed = layout(360.0);
-        let left = placed[0].rect[0];
-        let right = placed[1].rect[0] + placed[1].rect[2];
-        assert!(((360.0 - right) - left).abs() < 1.5, "not centred");
-    }
-
-    #[test]
-    fn a_phone_width_gets_a_readable_button() {
-        let placed = layout(180.0);
-        assert!(placed[0].rect[2] >= MIN_ROW_W);
-        assert!(placed[1].rect[0] + placed[1].rect[2] <= 180.0);
-    }
-
-    #[test]
-    fn a_tablet_does_not_stretch_the_row() {
-        assert_eq!(row_width(1200.0), MAX_ROW_W);
-    }
-
-    #[test]
-    fn every_row_fits_before_done_on_a_sideways_phone() {
-        // A 640x360 phone held sideways.
-        let placed = layout(640.0);
-        let lowest = placed
-            .iter()
-            .map(|p| p.rect[1] + p.rect[3])
-            .fold(0.0_f32, f32::max);
-        let done = done_rect(640.0, 360.0);
-        assert!(lowest <= done[1], "a row would sit under Done: {lowest} > {}", done[1]);
-    }
-
-    #[test]
-    fn the_content_height_covers_the_grid_and_done() {
-        assert!(content_height() <= 180.0, "the grid would not fit a short screen");
+    /// `PAGES` as a value, so the test reads the constant rather than restating it.
+    fn ui_core_pages() -> usize {
+        PAGES
     }
 
     #[test]
@@ -224,6 +141,7 @@ mod tests {
                 Some(line) => {
                     assert!(line.starts_with('/'), "{line} would be sent as chat");
                     assert!(!line.starts_with("//"), "{line} has a doubled slash");
+                    assert!(line.len() > 1, "{line} has no command");
                 }
                 None => assert!(row.command.is_empty()),
             }
@@ -250,8 +168,58 @@ mod tests {
         }
     }
 
+    /// The bug the phone found: `schem layer` takes an optional *mode*, so `down` was parsed as
+    /// one and refused. `down` and `up` are not modes in the command tree — the only modes are
+    /// `here`, `~`, `~+N`, `~-N`, `<Y>`, `single`, `above`, `below`, `range`, `all`, `next`,
+    /// `prev` and `at <Y>`.
+    #[test]
+    fn no_row_sends_a_bare_word_to_layer() {
+        // `step` is the subcommand the arrows use; the rest are the layer modes the tree takes.
+        const MODES: [&str; 12] = [
+            "here", "~", "~+", "~-", "single", "above", "below", "range", "all", "next", "prev",
+            "at",
+        ];
+        for row in ROWS {
+            let Some(rest) = row.command.strip_prefix("schem layer ") else {
+                continue;
+            };
+            let first = rest.split_whitespace().next().unwrap_or("");
+            assert!(
+                first == "step" || MODES.iter().any(|mode| first.starts_with(mode)),
+                "row {:?} sends `{first}` to `schem layer`, which is not a layer mode",
+                row.label
+            );
+        }
+    }
+
+    /// A step row must name `step`: `schem layer 1` would be read as absolute layer Y=1.
+    #[test]
+    fn the_arrows_step_rather_than_set() {
+        for (label, want) in [
+            ("schem_planner.ui.layer_up", "schem layer step 1"),
+            ("schem_planner.ui.layer_down", "schem layer step -1"),
+        ] {
+            let row = ROWS
+                .iter()
+                .find(|row| row.label == label)
+                .unwrap_or_else(|| panic!("no row for {label}"));
+            assert_eq!(row.command, want, "{label} does not step a layer");
+        }
+    }
+
     #[test]
     fn the_title_key_is_the_screens_own() {
         assert_eq!(TITLE_KEY, "schem_planner.ui.title");
+    }
+
+    #[test]
+    fn every_row_has_a_translation_key_in_the_ui_family() {
+        for row in ROWS {
+            assert!(
+                row.label.starts_with("schem_planner.ui."),
+                "{} is not a ui key",
+                row.label
+            );
+        }
     }
 }
