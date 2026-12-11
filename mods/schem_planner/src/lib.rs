@@ -40,6 +40,7 @@
 mod auto_core;
 mod bar_core;
 mod ui_core;
+mod ui_paint;
 mod ui_screen;
 mod auto_place;
 mod commands;
@@ -1191,24 +1192,12 @@ impl Hooks for SchemPlanner {
         host.mod_screen_open(ui_screen::SCREEN_ID);
     }
 
-    /// The dashboard's rows, mounted as the engine's own buttons.
+    /// The dashboard: one custom widget that paints the whole panel and takes its own presses.
+    ///
+    /// Nothing is drawn here. The widget owns every pixel, which is what lets the screen look
+    /// like this mod rather than like the launcher's default button art.
     fn screen_init_post(&self, host: &dyn ClientHost, event: &mut ScreenInitPostEvent<'_>) {
         ui_screen::mount(host, event.screen, event.widgets);
-    }
-
-    /// The dashboard's title, over its rows. The buttons are the game's; this is the one line the
-    /// screen paints itself, so the player can tell which screen they opened.
-    /// `screen_render_post` carries the draw context and the screen, no host, so the title is
-    /// resolved by `mount` (which has one) into a shared string this reads back.
-    fn screen_render_post(&self, host: &dyn ClientHost, event: &mut mod_api::ScreenRenderPostEvent<'_>) {
-        if host.mod_screen() != Some(ui_screen::SCREEN_ID) {
-            return;
-        }
-        let [width, _] = event.draw.size();
-        let title_w = event.draw.text_width(ui_screen::HEADING);
-        event
-            .draw
-            .text(ui_screen::HEADING, [(width - title_w) / 2.0, 8.0], 0xFF_FF_FF_FF, true);
     }
 
     /// The touch bar: registered once at client startup, above the hotbar so it never sits under

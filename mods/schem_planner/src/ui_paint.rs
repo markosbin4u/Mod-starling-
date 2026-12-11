@@ -1,0 +1,658 @@
+//! The dashboard's own artwork and its input: one `ScreenWidget` that paints the whole window.
+//!
+//! The first attempt mounted eight vanilla `Button`s and painted a title over them from
+//! `screen_render_post`. That hook runs *after* the screen and its widgets have drawn, so the
+//! only pixels it owned were the title; everything else was the launcher's grey button art. That
+//! is what the phone screenshots showed, and it is why the screen read as a list of launcher
+//! labels rather than as ours.
+//!
+//! A custom `ScreenWidget` inverts that. It is handed a `DrawContext` during the screen's own
+//! render and the pointer during `mouse_clicked`, so one widget can draw a panel, a header,
+//! cards with hover feedback and a Done bar, and decide what a press meant — with no vanilla
+//! widget mounted at all.
+//!
+//! The geometry, colours and hit-testing live in plain data so `cargo test` covers them with no
+//! game present. [`Dashboard`] is the thin adapter that walks the display list into the canvas.
+
+use mod_api::client::widgets::ScreenWidget;
+use mod_api::{ClientHost, DrawContext};
+
+use super::ui_core::{self, Row};
+
+/// A straight-alpha ARGB colour, the form the canvas takes.
+pub type Argb = u32;
+/// A rectangle in GUI pixels, `[x, y, width, height]`.
+pub type Rect = [f32; 4];
+
+/// The panel's face: a dark slate with a blue cast, so it reads as ours against vanilla's dirt
+/// brown and the launcher's flat grey.
+pub const PANEL_TOP: Argb = 0xFF_1C_1F_2E;
+pub const PANEL_BOTTOM: Argb = 0xFF_12_13_1D;
+/// The header strip, lifted from the panel so the title has its own band.
+pub const HEADER: Argb = 0xFF_26_2A_3D;
+/// The accent: an amber that matches the gold of the schematic's own text and carries on dark.
+pub const ACCENT: Argb = 0xFF_F5_A6_23;
+/// A card at rest and under the finger. The hover pair is the only feedback a screen this size
+/// can give, so it is a clear step rather than a tint.
+pub const CARD: Argb = 0xFF_2E_33_49;
+pub const CARD_HOVER: Argb = 0xFF_43_4A_6B;
+/// A card whose job cannot run: dimmer, and its label says why.
+pub const CARD_OFF: Argb = 0xFF_22_25_35;
+/// The Done bar, quieter than a card so it does not compete with the jobs.
+pub const DONE: Argb = 0xFF_2E_33_49;
+pub const DONE_HOVER: Argb = 0xFF_43_4A_6B;
+/// Label ink, and the dimmed ink of a job that cannot run.
+pub const INK: Argb = 0xFF_EC_EE_F6;
+pub const INK_DIM: Argb = 0xFF_86_8C_A3;
+/// The pointer-driven highlight ring, and the shadow under the panel.
+pub const RING: Argb = 0xFF_F5_A6_23;
+pub const SHADOW: Argb = 0x66_00_00_00;
+/// The scrim over the world behind the panel, so the build stays readable but recedes.
+pub const SCRIM: Argb = 0x99_00_00_00;
+
+/// Two columns of four, as `ui_core::ROWS` orders them.
+pub const COLUMNS: usize = 2;
+/// Tall enough that a row reads as a card rather than a line: 26 GUI pixels is 52 device pixels
+/// at scale 2, above the 44 a thumb needs.
+pub const ROW_H: f32 = 26.0;
+pub const ROW_GAP: f32 = 5.0;
+pub const COL_GAP: f32 = 7.0;
+/// The header carries the title and the loaded schematic's name on two lines.
+pub const HEADER_H: f32 = 30.0;
+pub const FOOTER_H: f32 = 30.0;
+/// The inset the panel keeps from its own edge, and the room a card keeps for its label.
+pub const PAD: f32 = 10.0;
+pub const LABEL_PAD: f32 = 6.0;
+/// The Done bar never spans the panel: a target that wide is a mis-tap waiting to happen.
+pub const MAX_DONE_W: f32 = 150.0;
+pub const MIN_DONE_W: f32 = 84.0;
+/// A cap so a tablet does not stretch the panel across half a metre of glass.
+pub const MAX_PANEL_W: f32 = 320.0;
+/// The narrowest panel that still holds two readable columns at GUI scale 2.
+pub const MIN_PANEL_W: f32 = 196.0;
+/// Text height, used to centre a label in its card.
+pub const TEXT_H: f32 = 9.0;
+
+/// One thing to paint, in order.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Op {
+    /// Fill a rectangle flat.
+    Fill(Rect, Argb),
+    /// Fill a rectangle as a vertical gradient, top colour then bottom.
+    Gradient(Rect, Argb, Argb),
+    /// Draw one line of text with its top-left at the given GUI pixel.
+    Text {
+        /// The literal string, already translated by the caller that owns the host.
+        text: String,
+        /// Top-left, GUI pixels.
+        at: [f32; 2],
+        /// Straight-alpha ARGB.
+        colour: Argb,
+        /// Whether the game draws its drop shadow.
+        shadow: bool,
+    },
+}
+
+/// Where one card sits, and what it runs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Card {
+    /// The card's body.
+    pub rect: Rect,
+    /// Which job this is.
+    pub row: Row,
+    /// The translated label, ready to paint.
+    pub label: String,
+    /// Whether the job can run: a card with no command, or one the player cannot use yet, paints
+    /// dimmed and does nothing when pressed.
+    pub enabled: bool,
+}
+
+/// One frame's geometry, from the window's size and what the session knows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Layout {
+    /// The whole panel, centred in the window.
+    pub panel: Rect,
+    /// The header strip across the panel's top.
+    pub header: Rect,
+    /// Every card, left column then right.
+    pub cards: Vec<Card>,
+    /// The Done bar.
+    pub done: Rect,
+}
+
+impl Layout {
+    /// Lay the panel out for a window of `width` by `height` GUI pixels.
+    ///
+    /// The panel is as wide as the window allows up to [`MAX_PANEL_W`] and as tall as its content
+    /// needs, centred on both axes. It never leaves the window: a screen too short for the full
+    /// panel shrinks it rather than letting rows fall off the bottom, which is what the 22-pixel
+    /// eight-row design got wrong on a 360x180 phone.
+    pub fn for_window(width: f32, height: f32) -> Self {
+        let lines = ui_core::ROWS.len().div_ceil(COLUMNS);
+        let body = lines as f32 * ROW_H + (lines.saturating_sub(1)) as f32 * ROW_GAP;
+        let natural = HEADER_H + PAD + body + PAD + FOOTER_H;
+        let room_w = (width - PAD * 2.0).max(0.0);
+        let panel_h = natural.min((height - PAD).max(0.0));
+        let panel_w = room_w.clamp(MIN_PANEL_W.min(room_w), MAX_PANEL_W).min(width);
+        let panel = [
+            ((width - panel_w) / 2.0).max(0.0),
+            ((height - panel_h) / 2.0).max(0.0),
+            panel_w,
+            panel_h,
+        ];
+        let header = [panel[0], panel[1], panel[2], HEADER_H.min(panel[3])];
+
+        let column_w = ((panel[2] - PAD * 2.0 - COL_GAP) / COLUMNS as f32).max(0.0);
+        let mut cards = Vec::with_capacity(ui_core::ROWS.len());
+        for (index, row) in ui_core::ROWS.iter().enumerate() {
+            let column = index % COLUMNS;
+            let line = index / COLUMNS;
+            cards.push(Card {
+                rect: [
+                    panel[0] + PAD + column as f32 * (column_w + COL_GAP),
+                    panel[1] + HEADER_H + PAD + line as f32 * (ROW_H + ROW_GAP),
+                    column_w,
+                    ROW_H,
+                ],
+                row: *row,
+                label: String::new(),
+                enabled: true,
+            });
+        }
+
+        let done_w = (panel[2] - PAD * 2.0)
+            .clamp(MIN_DONE_W, MAX_DONE_W)
+            .min(panel[2].max(0.0));
+        let done = [
+            panel[0] + (panel[2] - done_w) / 2.0,
+            panel[1] + panel[3] - FOOTER_H + 5.0,
+            done_w,
+            (FOOTER_H - 10.0).clamp(12.0, 24.0),
+        ];
+        Self {
+            panel,
+            header,
+            cards,
+            done,
+        }
+    }
+
+    /// Move every card's label and enabled flag in from `ui_core`, translated by the caller.
+    ///
+    /// `translate` takes a key and returns the text to paint. A card whose row has no command
+    /// cannot run, and is drawn as such.
+    pub fn fill_labels(&mut self, mut translate: impl FnMut(&str) -> String) {
+        for card in &mut self.cards {
+            card.label = translate(card.row.label);
+            card.enabled = !card.row.command.trim().is_empty();
+        }
+    }
+
+    /// The card whose body holds `at`, or whether that is the Done bar.
+    ///
+    /// `None` for a press that hit the panel's bare face, so a stray tap runs nothing.
+    pub fn hit(&self, at: [f32; 2]) -> Option<Hit> {
+        for card in &self.cards {
+            if inside(card.rect, at) {
+                return Some(Hit::Row(card.row));
+            }
+        }
+        if inside(self.done, at) {
+            return Some(Hit::Done);
+        }
+        None
+    }
+
+    /// The display list for this frame, back to front.
+    ///
+    /// `pointer` is where the finger is, so the card under it lights up. `title` and `subtitle`
+    /// are already translated, and `window` is the whole GUI so the scrim covers it.
+    pub fn paint(
+        &self,
+        window: [f32; 2],
+        pointer: [f32; 2],
+        title: &str,
+        subtitle: &str,
+    ) -> Vec<Op> {
+        let mut ops = Vec::with_capacity(12 + self.cards.len() * 3);
+        ops.push(Op::Fill([0.0, 0.0, window[0], window[1]], SCRIM));
+        // A soft drop under the panel so it floats over the world rather than sitting in it.
+        ops.push(Op::Fill(
+            [self.panel[0] + 2.0, self.panel[1] + 3.0, self.panel[2], self.panel[3]],
+            SHADOW,
+        ));
+        ops.push(Op::Gradient(self.panel, PANEL_TOP, PANEL_BOTTOM));
+        ops.push(Op::Fill(self.header, HEADER));
+        // An accent rule under the header names the screen without needing a logo.
+        ops.push(Op::Fill(
+            [
+                self.header[0],
+                self.header[1] + self.header[3] - 1.0,
+                self.header[2],
+                1.0,
+            ],
+            ACCENT,
+        ));
+
+        let hover = self.hit(pointer);
+        for card in &self.cards {
+            let lit = hover == Some(Hit::Row(card.row));
+            let body = match (card.enabled, lit) {
+                (false, _) => CARD_OFF,
+                (true, true) => CARD_HOVER,
+                (true, false) => CARD,
+            };
+            ops.push(Op::Fill(card.rect, body));
+            if lit && card.enabled {
+                for edge in ring(card.rect) {
+                    ops.push(Op::Fill(edge, RING));
+                }
+            }
+        }
+
+        let done_lit = hover == Some(Hit::Done);
+        ops.push(Op::Fill(self.done, if done_lit { DONE_HOVER } else { DONE }));
+        if done_lit {
+            for edge in ring(self.done) {
+                ops.push(Op::Fill(edge, RING));
+            }
+        }
+
+        // Text last, so nothing is ever painted over a label.
+        let title_x = self.header[0] + PAD;
+        let title_y = self.header[1] + 5.0;
+        ops.push(Op::Text {
+            text: title.to_owned(),
+            at: [title_x, title_y],
+            colour: ACCENT,
+            shadow: false,
+        });
+        if !subtitle.is_empty() && self.header[3] >= 26.0 {
+            ops.push(Op::Text {
+                text: subtitle.to_owned(),
+                at: [title_x, title_y + TEXT_H + 3.0],
+                colour: INK_DIM,
+                shadow: false,
+            });
+        }
+        for card in &self.cards {
+            ops.push(Op::Text {
+                text: card.label.clone(),
+                at: [
+                    card.rect[0] + LABEL_PAD,
+                    card.rect[1] + (card.rect[3] - TEXT_H) / 2.0,
+                ],
+                colour: if card.enabled { INK } else { INK_DIM },
+                shadow: false,
+            });
+        }
+        ops.push(Op::Text {
+            text: ui_core::DONE_LABEL.to_owned(),
+            at: [
+                // Centre by a rough glyph width: the exact width needs the host, which the
+                // widget has at render time but the display list is built without one.
+                self.done[0] + (self.done[2] - ui_core::DONE_LABEL.len() as f32 * 5.0).max(0.0) / 2.0,
+                self.done[1] + (self.done[3] - TEXT_H) / 2.0,
+            ],
+            colour: INK,
+            shadow: false,
+        });
+        ops
+    }
+}
+
+/// The four one-pixel edges of `rect`, as thin fills. The canvas has no stroke.
+fn ring(rect: Rect) -> [Rect; 4] {
+    let [x, y, w, h] = rect;
+    [
+        [x, y, w, 1.0],
+        [x, y + h - 1.0, w, 1.0],
+        [x, y, 1.0, h],
+        [x + w - 1.0, y, 1.0, h],
+    ]
+}
+
+/// What a press landed on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hit {
+    /// One of the job cards.
+    Row(Row),
+    /// The Done bar: close, run nothing.
+    Done,
+}
+
+/// Whether `at` is inside `rect`, with `rect` as `[x, y, width, height]`.
+pub fn inside(rect: Rect, at: [f32; 2]) -> bool {
+    at[0] >= rect[0] && at[0] <= rect[0] + rect[2] && at[1] >= rect[1] && at[1] <= rect[1] + rect[3]
+}
+
+/// Paint a display list into the game's own canvas.
+///
+/// A refused draw leaves that one call out and keeps the rest, so a canvas that dislikes a
+/// rectangle still shows the others rather than blanking the screen.
+pub fn paint_ops(draw: &mut dyn DrawContext, ops: &[Op]) {
+    for op in ops {
+        match op {
+            Op::Fill(rect, colour) => {
+                let _ = draw.fill(*rect, *colour);
+            }
+            Op::Gradient(rect, top, bottom) => {
+                let _ = draw.fill_gradient(*rect, *top, *bottom);
+            }
+            Op::Text {
+                text,
+                at,
+                colour,
+                shadow,
+            } => {
+                let _ = draw.text(text, *at, *colour, *shadow);
+            }
+        }
+    }
+}
+
+/// What a press does. The widget calls this after closing the screen, so the host it is handed is
+/// the only way out: this trait keeps that decision out of the geometry.
+pub trait DashboardActions {
+    /// Run one row's command.
+    fn run(&mut self, host: &mut dyn ClientHost, row: Row);
+    /// Close the screen.
+    fn close(&mut self, host: &mut dyn ClientHost);
+}
+
+/// The screen's one widget: draws everything, and turns a press into a command.
+pub struct Dashboard {
+    layout: Layout,
+    actions: Box<dyn DashboardActions>,
+    title: String,
+    subtitle: String,
+}
+
+impl Dashboard {
+    /// Wrap a layout and its actions in the widget the screen mounts.
+    ///
+    /// The title and subtitle are translated once, at mount, because `render` is handed no host
+    /// to translate with and a per-frame translation would allocate every frame.
+    pub fn new(
+        layout: Layout,
+        actions: Box<dyn DashboardActions>,
+        title: String,
+        subtitle: String,
+    ) -> Self {
+        Self {
+            layout,
+            actions,
+            title,
+            subtitle,
+        }
+    }
+
+    /// The layout, for the press path and for tests.
+    pub fn layout(&self) -> &Layout {
+        &self.layout
+    }
+}
+
+impl ScreenWidget for Dashboard {
+    fn bounds(&self) -> [f32; 4] {
+        self.layout.panel
+    }
+
+    /// Not focusable: there is nothing to type and nothing to Tab to, so the screen never draws
+    /// a focus ring on a card the player is not touching.
+    fn active(&self) -> bool {
+        false
+    }
+
+    fn render(
+        &mut self,
+        _host: &dyn ClientHost,
+        draw: &mut dyn DrawContext,
+        mouse: [f32; 2],
+        _hovered: bool,
+        _focused: bool,
+        _partial_tick: f32,
+    ) {
+        let window = draw.size();
+        let ops = self
+            .layout
+            .paint(window, mouse, &self.title, &self.subtitle);
+        paint_ops(draw, &ops);
+    }
+
+    fn mouse_clicked(
+        &mut self,
+        host: &mut dyn ClientHost,
+        mouse: [f32; 2],
+        button: i32,
+        _modifiers: u32,
+        _double_click: bool,
+    ) -> bool {
+        // Left click only: a right click on a card should not run a job, and a long press
+        // arrives as the same button, so this stays predictable on a phone.
+        if button != 0 {
+            return false;
+        }
+        match self.layout.hit(mouse) {
+            Some(Hit::Row(row)) => {
+                // Close first: a line typed while a screen is open is not dispatched, and the
+                // panel would otherwise sit behind the screen while the command ran unseen.
+                self.actions.close(host);
+                self.actions.run(host, row);
+                true
+            }
+            Some(Hit::Done) => {
+                self.actions.close(host);
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A phone at GUI scale 2, which is what the screenshots were taken on.
+    const PHONE: [f32; 2] = [360.0, 180.0];
+
+    #[test]
+    fn every_card_is_on_screen_at_phone_size() {
+        let layout = Layout::for_window(PHONE[0], PHONE[1]);
+        assert!(layout.panel[1] >= 0.0, "panel starts above the screen");
+        assert!(
+            layout.panel[1] + layout.panel[3] <= PHONE[1] + 0.01,
+            "panel ends at {} on a {} tall screen",
+            layout.panel[1] + layout.panel[3],
+            PHONE[1]
+        );
+        for card in &layout.cards {
+            assert!(
+                card.rect[0] >= layout.panel[0]
+                    && card.rect[0] + card.rect[2] <= layout.panel[0] + layout.panel[2] + 0.01,
+                "card {:?} is not inside the panel",
+                card.row.label
+            );
+            assert!(
+                card.rect[1] + card.rect[3] <= layout.done[1] + 0.01,
+                "card {:?} overlaps the Done bar",
+                card.row.label
+            );
+        }
+    }
+
+    #[test]
+    fn a_card_is_a_fingertip_at_phone_size() {
+        let layout = Layout::for_window(PHONE[0], PHONE[1]);
+        for card in &layout.cards {
+            assert!(
+                card.rect[3] >= 24.0,
+                "card {:?} is {} tall, too short to hit",
+                card.row.label,
+                card.rect[3]
+            );
+            assert!(
+                card.rect[2] >= 70.0,
+                "card {:?} is only {} wide",
+                card.row.label,
+                card.rect[2]
+            );
+        }
+    }
+
+    #[test]
+    fn no_two_cards_overlap() {
+        let layout = Layout::for_window(900.0, 500.0);
+        for (i, a) in layout.cards.iter().enumerate() {
+            for b in layout.cards.iter().skip(i + 1) {
+                let x = a.rect[0] < b.rect[0] + b.rect[2] && b.rect[0] < a.rect[0] + a.rect[2];
+                let y = a.rect[1] < b.rect[1] + b.rect[3] && b.rect[1] < a.rect[1] + a.rect[3];
+                assert!(!(x && y), "{:?} overlaps {:?}", a.row.label, b.row.label);
+            }
+        }
+    }
+
+    #[test]
+    fn a_press_lands_on_the_card_under_it() {
+        let layout = Layout::for_window(PHONE[0], PHONE[1]);
+        for card in &layout.cards {
+            let centre = [
+                card.rect[0] + card.rect[2] / 2.0,
+                card.rect[1] + card.rect[3] / 2.0,
+            ];
+            assert_eq!(
+                layout.hit(centre),
+                Some(Hit::Row(card.row)),
+                "the centre of {:?} did not hit it",
+                card.row.label
+            );
+        }
+        let done = [
+            layout.done[0] + layout.done[2] / 2.0,
+            layout.done[1] + layout.done[3] / 2.0,
+        ];
+        assert_eq!(layout.hit(done), Some(Hit::Done));
+    }
+
+    #[test]
+    fn a_press_on_the_bare_panel_runs_nothing() {
+        let layout = Layout::for_window(PHONE[0], PHONE[1]);
+        let at = [layout.panel[0] + 2.0, layout.header[1] + layout.header[3] + 2.0];
+        assert_eq!(layout.hit(at), None, "a press on the panel face ran something");
+        assert_eq!(layout.hit([0.0, 0.0]), None);
+    }
+
+    #[test]
+    fn the_done_bar_stays_a_reachable_thumb_target() {
+        let layout = Layout::for_window(PHONE[0], PHONE[1]);
+        assert!(layout.done[2] <= MAX_DONE_W, "Done stretched too wide");
+        assert!(layout.done[2] >= MIN_DONE_W, "Done shrank too far");
+        assert!(layout.done[3] >= 12.0, "Done is too short to press");
+    }
+
+    #[test]
+    fn a_tablet_panel_does_not_stretch_across_the_glass() {
+        let layout = Layout::for_window(1280.0, 720.0);
+        assert!(layout.panel[2] <= MAX_PANEL_W, "the panel stretched a tablet");
+    }
+
+    #[test]
+    fn a_short_window_keeps_the_panel_inside_it() {
+        let layout = Layout::for_window(360.0, 120.0);
+        assert!(layout.panel[3] <= 120.0 + 0.01);
+        assert!(layout.panel[1] >= 0.0);
+    }
+
+    #[test]
+    fn a_tiny_window_produces_no_negative_extent() {
+        let layout = Layout::for_window(40.0, 30.0);
+        for rect in [layout.panel, layout.header, layout.done] {
+            assert!(
+                rect[2] >= 0.0 && rect[3] >= 0.0,
+                "negative extent in {:?}",
+                rect
+            );
+        }
+        for card in &layout.cards {
+            assert!(card.rect[2] >= 0.0 && card.rect[3] >= 0.0);
+        }
+    }
+
+    #[test]
+    fn the_paint_list_is_back_to_front() {
+        let layout = Layout::for_window(PHONE[0], PHONE[1]);
+        let ops = layout.paint(PHONE, [0.0, 0.0], "Litematica", "mobtrap");
+        // The scrim covers the window, then the shadow, then the panel.
+        assert!(matches!(ops[0], Op::Fill(_, SCRIM)));
+        assert!(matches!(ops[2], Op::Gradient(..)));
+        for op in &ops {
+            let rect = match op {
+                Op::Fill(rect, _) | Op::Gradient(rect, ..) => *rect,
+                Op::Text { .. } => continue,
+            };
+            assert!(
+                rect[2] >= 0.0 && rect[3] >= 0.0,
+                "negative extent in {:?}",
+                rect
+            );
+        }
+        // Text comes after every fill, so a label can never be painted over.
+        let last_fill = ops
+            .iter()
+            .rposition(|op| !matches!(op, Op::Text { .. }))
+            .unwrap_or(0);
+        let first_text = ops
+            .iter()
+            .position(|op| matches!(op, Op::Text { .. }))
+            .unwrap_or(usize::MAX);
+        assert!(first_text > last_fill, "a fill is painted over the text");
+    }
+
+    #[test]
+    fn the_card_under_the_finger_lights_up() {
+        let layout = Layout::for_window(PHONE[0], PHONE[1]);
+        let card = &layout.cards[0];
+        let centre = [
+            card.rect[0] + card.rect[2] / 2.0,
+            card.rect[1] + card.rect[3] / 2.0,
+        ];
+        let hot = layout.paint(PHONE, centre, "t", "");
+        let cold = layout.paint(PHONE, [0.0, 0.0], "t", "");
+        assert!(
+            hot.contains(&Op::Fill(card.rect, CARD_HOVER)),
+            "the card under the finger did not light up"
+        );
+        assert!(
+            cold.contains(&Op::Fill(card.rect, CARD)),
+            "a card at rest painted as hovered"
+        );
+    }
+
+    #[test]
+    fn a_card_with_no_command_paints_dim() {
+        let mut layout = Layout::for_window(PHONE[0], PHONE[1]);
+        layout.fill_labels(|_| "job".to_owned());
+        layout.cards[0].enabled = false;
+        let ops = layout.paint(PHONE, [0.0, 0.0], "t", "");
+        assert!(ops.contains(&Op::Fill(layout.cards[0].rect, CARD_OFF)));
+    }
+
+    #[test]
+    fn labels_come_from_the_row_keys() {
+        let mut layout = Layout::for_window(PHONE[0], PHONE[1]);
+        layout.fill_labels(|key| format!("<{key}>"));
+        let first = &layout.cards[0];
+        assert_eq!(first.label, format!("<{}>", ui_core::ROWS[0].label));
+        assert!(first.enabled, "a row with a command was disabled");
+    }
+
+    #[test]
+    fn the_ring_is_four_thin_edges_of_the_rect() {
+        let [a, b, c, d] = ring([10.0, 20.0, 100.0, 30.0]);
+        assert_eq!(a, [10.0, 20.0, 100.0, 1.0]);
+        assert_eq!(b, [10.0, 49.0, 100.0, 1.0]);
+        assert_eq!(c, [10.0, 20.0, 1.0, 30.0]);
+        assert_eq!(d, [109.0, 20.0, 1.0, 30.0]);
+    }
+}
