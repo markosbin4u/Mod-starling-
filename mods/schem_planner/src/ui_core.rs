@@ -99,6 +99,33 @@ pub fn page(page: usize) -> &'static [Row] {
     &ROWS[start..end]
 }
 
+/// The English text for a row key, used when the language table has no entry.
+///
+/// The fallback used to be the key itself, so a miss drew `schem_planner.ui.load` on the card
+/// instead of a word. These are the same strings as `en_us.json`, kept here so the screen is
+/// readable even if the table fails to load.
+pub fn fallback(key: &str) -> &'static str {
+    match key {
+        "schem_planner.ui.title" => "Litematica",
+        "schem_planner.ui.load" => "Load a schematic",
+        "schem_planner.ui.loaded" => "Loaded schematics",
+        "schem_planner.ui.layer_up" => "Next layer",
+        "schem_planner.ui.layer_down" => "Previous layer",
+        "schem_planner.ui.rotate" => "Rotate 90",
+        "schem_planner.ui.mirror" => "Mirror",
+        "schem_planner.ui.easy_place" => "Easy Place",
+        "schem_planner.ui.auto_place" => "Auto placer",
+        "schem_planner.ui.move_here" => "Move here",
+        "schem_planner.ui.drop_to_ground" => "Drop to ground",
+        "schem_planner.ui.materials" => "Materials",
+        "schem_planner.ui.layer_all" => "All layers",
+        "schem_planner.ui.no_schematic" => "No schematic loaded - tap Load",
+        "schem_planner.ui.page_place" => "Place",
+        "schem_planner.ui.page_tools" => "Tools",
+        other => other,
+    }
+}
+
 /// The line a row's press sends, or `None` for a row that runs nothing.
 ///
 /// A leading slash is what selects the command path, so it is always added and never doubled.
@@ -204,6 +231,28 @@ mod tests {
                 .find(|row| row.label == label)
                 .unwrap_or_else(|| panic!("no row for {label}"));
             assert_eq!(row.command, want, "{label} does not step a layer");
+        }
+    }
+
+    /// The bug the phone showed: cards read `schem_planner.ui.load` instead of "Load a
+    /// schematic". `tr` prefixes its key, so a full key passed through it missed twice over and
+    /// the fallback was the key itself. Every key must now resolve to prose.
+    #[test]
+    fn every_key_has_prose_for_a_fallback_not_a_key() {
+        let keys: Vec<&str> = ROWS
+            .iter()
+            .map(|row| row.label)
+            .chain(PAGE_KEYS)
+            .chain(["schem_planner.ui.title", "schem_planner.ui.no_schematic"])
+            .collect();
+        for key in keys {
+            let text = fallback(key);
+            assert_ne!(text, key, "{key} falls back to its own key");
+            assert!(
+                !text.contains("schem_planner"),
+                "{key} falls back to something that looks like a key: {text}"
+            );
+            assert!(!text.is_empty(), "{key} has an empty fallback");
         }
     }
 

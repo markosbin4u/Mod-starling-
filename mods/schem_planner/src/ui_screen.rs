@@ -15,7 +15,7 @@
 
 use mod_api::{ClientHost, ScreenView, ScreenWidgets, Text};
 
-use crate::text::tr0;
+use crate::text::ui;
 use crate::ui_core;
 use crate::ui_paint::{Dashboard, DashboardActions, Layout};
 
@@ -50,11 +50,11 @@ impl Panel {
     /// carries the English fallback; a missing key shows the fallback rather than a raw key.
     pub fn new() -> Self {
         Self {
-            title: tr0(TITLE_KEY, "Litematica"),
-            subtitle: tr0(EMPTY_SUBTITLE_KEY, "No schematic loaded - tap Load"),
+            title: ui(TITLE_KEY, "Litematica"),
+            subtitle: ui(EMPTY_SUBTITLE_KEY, "No schematic loaded - tap Load"),
             labels: ui_core::ROWS
                 .iter()
-                .map(|row| tr0(row.label, row.label))
+                .map(|row| ui(row.label, ui_core::fallback(row.label)))
                 .collect(),
         }
     }

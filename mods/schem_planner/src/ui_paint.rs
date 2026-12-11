@@ -18,6 +18,7 @@ use mod_api::client::widgets::ScreenWidget;
 use mod_api::{ClientHost, DrawContext, Text};
 
 use super::ui_core::{self, Row};
+use super::ui_glass::{self, Argb as GlassArgb, Rect as GlassRect};
 
 /// A straight-alpha ARGB colour, the form the canvas takes.
 pub type Argb = u32;
@@ -49,6 +50,11 @@ pub const RING: Argb = 0xFF_F5_A6_23;
 pub const SHADOW: Argb = 0x66_00_00_00;
 /// The scrim over the world behind the panel, so the build stays readable but recedes.
 pub const SCRIM: Argb = 0x99_00_00_00;
+/// The glass rim: lit along the top and left, in shade along the bottom and right.
+pub const RIM_LIT: Argb = 0xFF_B8_C4_DC;
+pub const RIM_SHADE: Argb = 0x66_00_00_00;
+/// The highlight across the top of the glass, white and semi-transparent.
+pub const GLOSS: Argb = 0xFF_FF_FF_FF;
 
 /// Two columns, as `ui_core::ROWS` orders them.
 pub const COLUMNS: usize = 2;
@@ -79,6 +85,10 @@ pub const MAX_PANEL_W: f32 = 320.0;
 pub const MIN_PANEL_W: f32 = 196.0;
 /// Text height, used to centre a label in its card.
 pub const TEXT_H: f32 = 9.0;
+/// How long the panel takes to settle when it opens, in milliseconds.
+pub const OPEN_MS: u64 = 220;
+/// The period of the accent's pulse while the panel settles.
+pub const GLOW_MS: u64 = 900;
 
 /// One thing to paint, in order.
 #[derive(Clone, Debug, PartialEq)]
@@ -87,6 +97,17 @@ pub enum Op {
     Fill(Rect, Argb),
     /// Fill a rectangle as a vertical gradient, top colour then bottom.
     Gradient(Rect, Argb, Argb),
+    /// A rounded, gradient-filled surface, as triangles.
+    Rounded {
+        /// The surface's bounds.
+        rect: Rect,
+        /// Corner radius in GUI pixels.
+        radius: f32,
+        /// The colour at the top edge.
+        top: Argb,
+        /// The colour at the bottom edge.
+        bottom: Argb,
+    },
     /// Draw one line of text with its top-left at the given GUI pixel.
     Text {
         /// The label. A translated `Text` is resolved by the game at paint time, so the screen
@@ -240,15 +261,64 @@ impl Layout {
         title: &Text,
         subtitle: &Text,
         page: usize,
+        clock_ms: u64,
     ) -> Vec<Op> {
-        let mut ops = Vec::with_capacity(12 + self.cards.len() * 3);
+        // How opaque the rim and gloss are right now. The panel fades its edge in as it opens;
+        // once open the values are constant, so a steady screen costs no more than before.
+        let open = ui_glass::ease((clock_ms as f32 / OPEN_MS as f32).min(1.0));
+        let mut ops = self.paint_open(window, pointer, title, subtitle, page, open);
+        ops.shrink_to_fit();
+        ops
+    }
+
+    /// The steady-state list, given how far open the panel is (0 to 1).
+    fn paint_open(
+        &self,
+        window: [f32; 2],
+        pointer: [f32; 2],
+        title: &Text,
+        subtitle: &Text,
+        page: usize,
+        open: f32,
+    ) -> Vec<Op> {
+        // A pulse on the accent rule while the panel settles, so opening has a moment of life
+        // rather than appearing complete.
+        let glow = ui_glass::pulse((open * OPEN_MS as f32) as u64, GLOW_MS);
+        let rim_alpha = (90.0 + 30.0 * open) as u8;
+        let gloss_alpha = (26.0 + 10.0 * open) as u8;
+        let mut ops = Vec::with_capacity(20 + self.cards.len() * 5);
         ops.push(Op::Fill([0.0, 0.0, window[0], window[1]], SCRIM));
         // A soft drop under the panel so it floats over the world rather than sitting in it.
         ops.push(Op::Fill(
             [self.panel[0] + 2.0, self.panel[1] + 3.0, self.panel[2], self.panel[3]],
             SHADOW,
         ));
-        ops.push(Op::Gradient(self.panel, PANEL_TOP, PANEL_BOTTOM));
+        // Glass: a lit top falling to a dark body, with rounded corners and a bright rim, which
+        // is what reads as a surface with an edge rather than a translucent hole.
+        ops.push(Op::Rounded {
+            rect: self.panel,
+            radius: ui_glass::PANEL_RADIUS,
+            top: PANEL_TOP,
+            bottom: PANEL_BOTTOM,
+        });
+        for (rect, colour) in ui_glass::rim(
+            self.panel,
+            ui_glass::alpha_percent(RIM_LIT, rim_alpha),
+            ui_glass::alpha_percent(RIM_SHADE, rim_alpha),
+        ) {
+            ops.push(Op::Fill(rect, colour));
+        }
+        // A single highlight across the top of the glass, fading down: the light catching it.
+        ops.push(Op::Gradient(
+            [
+                self.panel[0] + 1.0,
+                self.panel[1] + 1.0,
+                self.panel[2] - 2.0,
+                (self.panel[3] * 0.45).min(56.0),
+            ],
+            ui_glass::with_alpha(GLOSS, gloss_alpha),
+            ui_glass::with_alpha(GLOSS, 0),
+        ));
         ops.push(Op::Fill(self.header, HEADER));
         // An accent rule under the header names the screen without needing a logo.
         ops.push(Op::Fill(
@@ -258,7 +328,8 @@ impl Layout {
                 self.header[2],
                 1.0,
             ],
-            ACCENT,
+            // While opening, the rule carries a bright pulse; once open it is the steady amber.
+            ui_glass::lerp_argb(ACCENT, GLOSS, glow * (1.0 - open) * 0.6),
         ));
 
         let hover = self.hit(pointer);
@@ -269,9 +340,18 @@ impl Layout {
                 (true, true) => CARD_HOVER,
                 (true, false) => CARD,
             };
-            ops.push(Op::Fill(card.rect, body));
+            // A card under the finger lifts a pixel and brightens at its top edge, so the press
+            // reads before the command runs.
+            let lift = if lit && card.enabled { ui_glass::LIFT } else { 0.0 };
+            let rect = [card.rect[0], card.rect[1] - lift, card.rect[2], card.rect[3]];
+            ops.push(Op::Rounded {
+                rect,
+                radius: ui_glass::CARD_RADIUS,
+                top: body,
+                bottom: ui_glass::lerp_argb(body, 0xFF_00_00_00, 0.22),
+            });
             if lit && card.enabled {
-                for edge in ring(card.rect) {
+                for edge in ring(rect) {
                     ops.push(Op::Fill(edge, RING));
                 }
             }
@@ -280,20 +360,35 @@ impl Layout {
         for (slot, rect) in self.tabs.iter().enumerate() {
             let lit = hover == Some(Hit::Tab(slot));
             let active = slot == page;
-            ops.push(Op::Fill(
-                *rect,
-                if active {
+            ops.push(Op::Rounded {
+                rect: *rect,
+                radius: ui_glass::CARD_RADIUS,
+                top: if active {
                     ACCENT
                 } else if lit {
                     CARD_HOVER
                 } else {
                     CARD
                 },
-            ));
+                bottom: if active {
+                    ui_glass::lerp_argb(ACCENT, 0xFF_00_00_00, 0.25)
+                } else {
+                    ui_glass::lerp_argb(CARD, 0xFF_00_00_00, 0.25)
+                },
+            });
         }
 
         let done_lit = hover == Some(Hit::Done);
-        ops.push(Op::Fill(self.done, if done_lit { DONE_HOVER } else { DONE }));
+        ops.push(Op::Rounded {
+            rect: self.done,
+            radius: ui_glass::CARD_RADIUS,
+            top: if done_lit { DONE_HOVER } else { DONE },
+            bottom: ui_glass::lerp_argb(
+                if done_lit { DONE_HOVER } else { DONE },
+                0xFF_00_00_00,
+                0.28,
+            ),
+        });
         if done_lit {
             for edge in ring(self.done) {
                 ops.push(Op::Fill(edge, RING));
@@ -395,6 +490,15 @@ pub fn paint_ops(draw: &mut dyn DrawContext, ops: &[Op]) {
                 Op::Gradient(rect, top, bottom) => {
                     let _ = canvas.fill_gradient(*rect, *top, *bottom);
                 }
+                Op::Rounded {
+                    rect,
+                    radius,
+                    top,
+                    bottom,
+                } => {
+                    let mesh = ui_glass::rounded_gradient(*rect, *radius, *top, *bottom);
+                    let _ = canvas.triangles(&mesh);
+                }
                 Op::Text {
                     text,
                     at,
@@ -428,6 +532,9 @@ pub struct Dashboard {
     page: usize,
     /// The window size from the last frame, so a tab press can re-lay out without a draw call.
     window: [f32; 2],
+    /// Milliseconds since the screen opened, summed from the frame's partial tick at 20 ticks a
+    /// second. Only the open animation reads it, so a screen sitting open costs one add a frame.
+    clock_ms: u64,
 }
 
 impl Dashboard {
@@ -448,6 +555,7 @@ impl Dashboard {
             subtitle,
             page: 0,
             window: [0.0; 2],
+            clock_ms: 0,
         }
     }
 }
@@ -457,10 +565,11 @@ impl ScreenWidget for Dashboard {
         self.layout.panel
     }
 
-    /// Not focusable: there is nothing to type and nothing to Tab to, so the screen never draws
-    /// a focus ring on a card the player is not touching.
+    /// Interactive: `active` gates pointer input as well as Tab focus, so returning false here
+    /// is what made every card dead on the phone. The screen has no focus ring to avoid — it
+    /// paints its own hover and takes presses through `mouse_clicked`.
     fn active(&self) -> bool {
-        false
+        true
     }
 
     fn render(
@@ -474,9 +583,18 @@ impl ScreenWidget for Dashboard {
     ) {
         let window = draw.size();
         self.window = window;
-        let ops = self
-            .layout
-            .paint(window, mouse, &self.title, &self.subtitle, self.page);
+        // 20 ticks a second, so a partial tick is 50 milliseconds.
+        self.clock_ms = self
+            .clock_ms
+            .saturating_add((_partial_tick.clamp(0.0, 1.0) * 50.0) as u64);
+        let ops = self.layout.paint(
+            window,
+            mouse,
+            &self.title,
+            &self.subtitle,
+            self.page,
+            self.clock_ms,
+        );
         paint_ops(draw, &ops);
     }
 
@@ -657,13 +775,17 @@ mod tests {
     #[test]
     fn the_paint_list_is_back_to_front() {
         let layout = Layout::for_window(PHONE[0], PHONE[1]);
-        let ops = layout.paint(PHONE, [0.0, 0.0], &Text::literal("Litematica"), &Text::literal("mobtrap"), 0);
+        let ops = layout.paint(PHONE, [0.0, 0.0], &Text::literal("Litematica"), &Text::literal("mobtrap"), 0, 0);
         // The scrim covers the window, then the shadow, then the panel.
         assert!(matches!(ops[0], Op::Fill(_, SCRIM)));
-        assert!(matches!(ops[2], Op::Gradient(..)));
+        // The scrim, the drop, then the glass surface itself.
+        assert!(
+            matches!(ops[2], Op::Rounded { .. }),
+            "the panel is not the rounded glass surface"
+        );
         for op in &ops {
             let rect = match op {
-                Op::Fill(rect, _) | Op::Gradient(rect, ..) => *rect,
+                Op::Fill(rect, _) | Op::Gradient(rect, ..) | Op::Rounded { rect, .. } => *rect,
                 Op::Text { .. } => continue,
             };
             assert!(
@@ -692,8 +814,8 @@ mod tests {
             card.rect[0] + card.rect[2] / 2.0,
             card.rect[1] + card.rect[3] / 2.0,
         ];
-        let hot = layout.paint(PHONE, centre, &Text::literal("t"), &Text::literal(""), 0);
-        let cold = layout.paint(PHONE, [0.0, 0.0], &Text::literal("t"), &Text::literal(""), 0);
+        let hot = layout.paint(PHONE, centre, &Text::literal("t"), &Text::literal(""), 0, 0);
+        let cold = layout.paint(PHONE, [0.0, 0.0], &Text::literal("t"), &Text::literal(""), 0, 0);
         assert!(
             hot.contains(&Op::Fill(card.rect, CARD_HOVER)),
             "the card under the finger did not light up"
@@ -708,7 +830,7 @@ mod tests {
     fn a_card_with_no_command_paints_dim() {
         let mut layout = Layout::for_window(PHONE[0], PHONE[1]);
         layout.cards[0].enabled = false;
-        let ops = layout.paint(PHONE, [0.0, 0.0], &Text::literal("t"), &Text::literal(""), 0);
+        let ops = layout.paint(PHONE, [0.0, 0.0], &Text::literal("t"), &Text::literal(""), 0, 0);
         assert!(ops.contains(&Op::Fill(layout.cards[0].rect, CARD_OFF)));
     }
 
