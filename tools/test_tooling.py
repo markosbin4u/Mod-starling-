@@ -558,6 +558,37 @@ class SchemPlannerGateTests(unittest.TestCase):
         orphan = sorted(set(en) - used)
         self.assertEqual(orphan, [], f"unreferenced translation keys: {orphan}")
 
+    def test_preview_variant_matches_the_shipped_source(self) -> None:
+        """A Preview package that lags the shipped one is a silent second-class download.
+
+        The shipped `.smod` pins the current release; `dist/preview/` pins Preview 8 for phones
+        that have not moved. Both come from this one source tree, so a change that reaches one
+        must reach the other — that is what `tools/build_preview_variant.py` does, and it is the
+        CI step this test guards.
+        """
+        import zipfile
+
+        preview = ROOT / "dist" / "preview" / "schem_planner-preview8.smod"
+        stable = ROOT / "dist" / "schem_planner.smod"
+        self.assertTrue(preview.is_file(), "the Preview 8 package is missing")
+        self.assertTrue(stable.is_file(), "the shipped package is missing")
+
+        def payload(path: pathlib.Path) -> str:
+            # The pins differ by design, so the manifest is left out and the rest compared.
+            with zipfile.ZipFile(path) as archive:
+                joined = b"".join(
+                    archive.read(name)
+                    for name in sorted(archive.namelist())
+                    if "sunrise-mod.toml" not in name
+                )
+            return hashlib.sha256(joined).hexdigest()
+
+        self.assertEqual(
+            payload(preview),
+            payload(stable),
+            "the Preview 8 package was built from a different source than the shipped one",
+        )
+
     def test_command_tree_and_tappable_buttons_resolve(self) -> None:
         src = self.prod_sources()["commands.rs"]
         block = src.split("pub fn register(", 1)[1].split("] {", 1)[0]
