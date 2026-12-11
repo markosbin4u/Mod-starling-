@@ -33,6 +33,12 @@ jobs:
       - name: Pack every mod deterministically
         run: python3 tools/smod.py build --all
 
+      - name: Pack the Preview 8 variant from the same source
+        run: |
+          python3 tools/build_preview_variant.py schem_planner \
+            --preview-commit 7a34d592d5da792abe8a003eaab564f2711a83fb \
+            --out dist/preview
+
       - name: Refresh catalog
         run: python3 tools/smod.py catalog
 
@@ -42,7 +48,7 @@ jobs:
       - name: Ensure committed packages and catalog are up to date
         run: |
           if ! git diff --exit-code -- README.md MODS.md dist/; then
-            echo "::error::Run 'python3 tools/smod.py build --all && python3 tools/smod.py catalog' and commit the result."
+            echo "::error::Run 'python3 tools/smod.py build --all && python3 tools/build_preview_variant.py schem_planner --preview-commit 7a34d592d5da792abe8a003eaab564f2711a83fb --out dist/preview && python3 tools/smod.py catalog' and commit the result."
             exit 1
           fi
 
