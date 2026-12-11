@@ -60,12 +60,13 @@ pub const ROWS_PER_PAGE: usize = 6;
 /// at scale 2, above the 44 a thumb needs.
 pub const ROW_H: f32 = 24.0;
 pub const ROW_GAP: f32 = 4.0;
-/// The page tabs, under the cards.
+/// The page tabs, under the cards, and the air between them and the cards.
 pub const TAB_H: f32 = 16.0;
+pub const TAB_GAP: f32 = 4.0;
 pub const COL_GAP: f32 = 7.0;
 /// The header carries the title and the loaded schematic's name on two lines.
-pub const HEADER_H: f32 = 30.0;
-pub const FOOTER_H: f32 = 30.0;
+pub const HEADER_H: f32 = 28.0;
+pub const FOOTER_H: f32 = 28.0;
 /// The inset the panel keeps from its own edge, and the room a card keeps for its label.
 pub const PAD: f32 = 10.0;
 pub const LABEL_PAD: f32 = 6.0;
