@@ -3430,6 +3430,16 @@ pub mod placement {
             self.pivot_about_centre(|p| p.set(p.origin, p.mirror, r))
         }
 
+        /// Turn the placement one quarter further, about the middle of what it covers.
+        ///
+        /// This is what a "rotate" button means. `set_rotation_about_centre` takes the rotation
+        /// to end at, so calling it four times with `Clockwise90` set the same quarter turn once
+        /// and never advanced — four presses left the build at 90 degrees.
+        pub fn turn_about_centre(&mut self, step: Rotation) -> Result<(), String> {
+            let next = self.rotation.then(step);
+            self.set_rotation_about_centre(next)
+        }
+
         /// Mirror about the middle of what the placement covers. See
         /// [`Self::set_rotation_about_centre`] for why the corner is the wrong pivot.
         pub fn set_mirror_about_centre(&mut self, m: Mirror) -> Result<(), String> {
@@ -3594,7 +3604,7 @@ pub mod placement {
             let mut p = Placement::new("odd".into(), s, [5, 70, 5]).unwrap();
             let start = p.bounds();
             for _ in 0..4 {
-                p.set_rotation_about_centre(Rotation::Clockwise90).unwrap();
+                p.turn_about_centre(Rotation::Clockwise90).unwrap();
             }
             assert_eq!(p.rotation, Rotation::None);
             assert_eq!(p.bounds(), start, "an odd footprint did not come home");
@@ -3608,7 +3618,7 @@ pub mod placement {
             let mut p = line();
             let first = p.bounds();
             for _ in 0..4 {
-                p.set_rotation_about_centre(Rotation::Clockwise90).unwrap();
+                p.turn_about_centre(Rotation::Clockwise90).unwrap();
             }
             assert_eq!(p.rotation, Rotation::None);
             assert_eq!(p.bounds(), first, "four quarter turns did not come home");
