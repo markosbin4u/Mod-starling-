@@ -8,8 +8,8 @@ homepage = "https://github.com/markosbin4u/Mod-starling-"
 issues = "https://github.com/markosbin4u/Mod-starling-/issues"
 side = "client"
 
-# Pinned to Starling v0.9.1 (8eb271b). On the phone, Starling's
+# Pinned to Starling v0.9.2 (4dd6385). On the phone, Starling's
 # Compile v2 builds this package against the exact APK build you have installed.
 [native]
 game = "26.3"
-sunrise = "8eb271b31629aa7941618596b70ca93fc576fcb5"
+sunrise = "4dd63858a1eba1ab8d52d0f5d8912eeff2ea14ef"
