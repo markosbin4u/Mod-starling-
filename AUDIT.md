@@ -63,10 +63,35 @@ must be clamped once, in the screen.
 
 `canvas.item(&stack, at, index as i32)` re-rolls the same item's render between pages.
 
-## S3 — `mod.json` claims are stale
+## S3 — `mod.json` counts were stale — FIXED
 
-`summary_en` still promises "Easy Place ON by default" and "390 paired en_us / ar_sa strings";
-the lang files hold 422 keys each. `features_en` promises four HUD items; check the code.
+`summary_en` and `summary_ar` said "390 paired en_us / ar_sa strings"; both lang files hold 422.
+Updated. The "Easy Place ON by default" claim was checked and is **true**: `session.rs:159` sets
+`easy_place_default: true` and `easy_place_allow: true` at `158`, so the audit note that doubted it
+was wrong and is withdrawn here.
+
+## S1 — the dashboard's Materials row never opened the list — FIXED
+
+`ui_core::ROWS` gave the row `command: "schem materials"` and nothing else, and `ui_screen`'s
+`Send` action only ever called `send_chat`. Tapping **Materials** closed the panel and printed a
+chat dump, so the icon list the dashboard was supposed to lead to was unreachable from the
+dashboard: only the `N` key or a chat button got there. `Row` now carries an
+`Option<&'static str>` screen id, the row names `ui_materials_screen::SCREEN_ID`, and the action
+closes the panel and opens the screen. The command stays as the fallback for chat buttons, and a
+test asserts a screen row never loses it.
+
+## S2 — the "Layer +1" pill did not step a layer — FIXED
+
+`bar_core::BUTTONS[2]` was labelled `Layer +1` and sent bare `schem layer`, which sets a layer
+*mode*; it moves nothing. It now sends `schem layer step 1`, the command the tree already
+registers for exactly one step.
+
+## Command-tree check (new, done)
+
+Every command string the dashboard and touch bar can send — 16 of them — was matched against the
+70 usages registered in `commands.rs` plus the seven `/schemlocal` usages in `holo.rs`. All
+resolve. `/schemlocal` is registered in `holo.rs`, not `commands.rs`, so a check that only reads
+the one file reports a false positive.
 
 ## S4 — doc drift
 

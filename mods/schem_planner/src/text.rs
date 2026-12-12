@@ -39,6 +39,12 @@ pub fn ui(key: &str, fallback: &str) -> Text {
     Text::translate_with_fallback(key.to_string(), fallback, Vec::new())
 }
 
+/// A `ui.*` key with `%s` arguments, by the same rule as [`ui`]: the key already carries its
+/// prefix, so it must not go through `tr`.
+pub fn ui_args(key: &str, fallback: &str, args: Vec<Text>) -> Text {
+    Text::translate_with_fallback(key.to_string(), fallback, args)
+}
+
 pub fn tr0(key: &str, fallback: &str) -> Text {
     tr(key, fallback, Vec::new())
 }
