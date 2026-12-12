@@ -687,7 +687,7 @@ mod tests {
             4.0,
             Some(([0, 64, 2], [0, 1, 0], 1.0)),
             None,
-            |pos| false,
+            |_pos| false,
         );
         assert!(without.is_none(), "nothing wanted, so nothing placed");
     }
