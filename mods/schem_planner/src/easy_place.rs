@@ -166,6 +166,15 @@ impl EasyPlaceHub {
                 let d2: f64 = (0..3).map(|a| (point[a] - eye[a]).powi(2)).sum();
                 (pos, face, d2.sqrt())
             });
+            // Bound before the call: a closure written inline inside the argument list is a
+            // temporary that dies at the end of that statement, and the request borrows it.
+            let floating = |pos: [i32; 3]| {
+                crate::easy_core::floating_anchor(pos, |neighbour| {
+                    level
+                        .block_state(read, neighbour)
+                        .is_some_and(|b| !read.block_states().is_air(b).unwrap_or(false))
+                })
+            };
             let req = pick_request(
                 sync.layer(),
                 sync.load_id,
@@ -176,13 +185,7 @@ impl EasyPlaceHub {
                 // Floating placement is off unless the player turned it on, so the ordinary path
                 // is unchanged for everyone else.
                 if sync.easy_floating() {
-                    Some(&|pos: [i32; 3]| {
-                        crate::easy_core::floating_anchor(pos, |neighbour| {
-                            level
-                                .block_state(read, neighbour)
-                                .is_some_and(|b| !read.block_states().is_air(b).unwrap_or(false))
-                        })
-                    })
+                    Some(&floating)
                 } else {
                     None
                 },
