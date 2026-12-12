@@ -3242,7 +3242,8 @@ pub fn restore_on_join(
     if welcome {
         send_welcome(host, player);
     }
-    let mut store = Store::lock(&shared.store);
+    // Re-locked after the message, and read-only from here: the second lookup only reads.
+    let store = Store::lock(&shared.store);
     if !prefs.restore_on_join {
         return false;
     }
