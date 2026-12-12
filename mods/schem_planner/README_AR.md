@@ -235,6 +235,8 @@
 
 ## 7. مفاتيح Controls وأمر `/schemkeys`
 
+`M` تفتح اللوحة و`N` تفتح قائمة المواد مباشرةً، خارج مجموعة المفاتيح القابلة للربط، فيعملان دائماً حتى لو مسحت كل الربطات.
+
 تظهر الإجراءات الـ**14** في **الإعدادات > Controls > Litematica** (وفي صف Key Binds بصفحة إعدادات المود المولّدة)، وتُحفَظ اختياراتك في `sunrise-mods.txt`. أمر `/schemkeys` يعرض ويعدّل ويعيد ضبط نفس الربط تماماً.
 
 | معرّف الإجراء | الافتراضي | ما يعادله من `/schem` / الأزرار |
@@ -243,7 +245,7 @@
 | `toggle_holo` | `H` | `/schem holo toggle` (تتبع الطبقة ← الكل ← متوقف) |
 | `cycle_tint` | غير مربوط | `/schem holo tint` (موديلات ← متوازن ← كامل) |
 | `cycle_frame` | غير مربوط | `/schem holo frame` (متوقف ← حلقة الطبقة ← الصندوق) |
-| `toggle_auto` | `N` | `/schem auto` (تشغيل/إيقاف ضمن السياسة) |
+| `toggle_auto` | `J` | `/schem auto` (تشغيل/إيقاف ضمن السياسة) |
 | `place_once` | `V` | `/schem place once` |
 | `layer_prev` | `Page Down` | `/schem layer prev` |
 | `layer_next` | `Page Up` | `/schem layer next` |

@@ -57,7 +57,8 @@ pub const KEY_SPECS: [KeySpec; 14] = [
     KeySpec { id: "toggle_holo", default_key: "key.keyboard.h", label: "schem_planner.keys.toggle_holo", action: ControlAction::ToggleHolo },
     KeySpec { id: "cycle_tint", default_key: "key.keyboard.unknown", label: "schem_planner.keys.cycle_tint", action: ControlAction::CycleTint },
     KeySpec { id: "cycle_frame", default_key: "key.keyboard.unknown", label: "schem_planner.keys.cycle_frame", action: ControlAction::CycleFrame },
-    KeySpec { id: "toggle_auto", default_key: "key.keyboard.n", label: "schem_planner.keys.toggle_auto", action: ControlAction::ToggleAuto },
+    // `J`, not `N`: `N` opens the materials list, and a key cannot run two actions.
+    KeySpec { id: "toggle_auto", default_key: "key.keyboard.j", label: "schem_planner.keys.toggle_auto", action: ControlAction::ToggleAuto },
     KeySpec { id: "place_once", default_key: "key.keyboard.v", label: "schem_planner.keys.place_once", action: ControlAction::PlaceOnce },
     KeySpec { id: "layer_prev", default_key: "key.keyboard.page.down", label: "schem_planner.keys.layer_prev", action: ControlAction::LayerPrev },
     KeySpec { id: "layer_next", default_key: "key.keyboard.page.up", label: "schem_planner.keys.layer_next", action: ControlAction::LayerNext },

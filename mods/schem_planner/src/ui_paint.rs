@@ -498,8 +498,10 @@ pub enum Hit {
     Tab(usize),
     /// The Done bar: close, run nothing.
     Done,
-    /// An icon on the materials grid, by its index within the page.
+    /// A row of the materials list, by its index within the page.
     Material(usize),
+    /// A paging arrow on the materials list: `true` is next, `false` is previous.
+    Page(bool),
 }
 
 /// Whether `at` is inside `rect`, with `rect` as `[x, y, width, height]`.
@@ -725,7 +727,7 @@ impl ScreenWidget for Dashboard {
                 true
             }
             // The materials grid owns this variant; the dashboard has no cell to press.
-            Some(Hit::Material(_)) | None => false,
+            Some(Hit::Material(_)) | Some(Hit::Page(_)) | None => false,
         }
     }
 }
