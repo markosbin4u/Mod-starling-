@@ -395,6 +395,17 @@ impl Layout {
             }
         }
 
+        // Every icon is pushed before any text at all. An icon pushed inside the label loop sat
+        // on top of the previous row's word, which the paint-order test caught.
+        for card in &self.cards {
+            if !card.row.icon.is_empty() {
+                ops.push(Op::Icon {
+                    rect: [card.rect[0] + 3.0, card.rect[1] + 4.0, 16.0, 16.0],
+                    item: card.row.icon,
+                });
+            }
+        }
+
         // Text last, so nothing is ever painted over a label.
         let title_x = self.header[0] + PAD;
         let title_y = self.header[1] + 5.0;
@@ -411,16 +422,6 @@ impl Layout {
                 colour: INK_DIM,
                 shadow: false,
             });
-        }
-        // Every icon is pushed before any text. An icon drawn between two labels would sit on
-        // top of the earlier one, and the paint order test rightly calls that a fill over text.
-        for card in &self.cards {
-            if !card.row.icon.is_empty() {
-                ops.push(Op::Icon {
-                    rect: [card.rect[0] + 3.0, card.rect[1] + 4.0, 16.0, 16.0],
-                    item: card.row.icon,
-                });
-            }
         }
         for card in &self.cards {
             ops.push(Op::Text {
@@ -883,7 +884,9 @@ mod tests {
                 rect
             );
         }
-        // Text comes after every fill, so a label can never be painted over.
+        // Text comes after every fill and every icon, so a label can never be painted over.
+        // Icons are drawn before the labels on purpose and are not text, so they count as
+        // "below the text" here rather than as something drawn on top of it.
         let last_fill = ops
             .iter()
             .rposition(|op| !matches!(op, Op::Text { .. }))
@@ -892,7 +895,10 @@ mod tests {
             .iter()
             .position(|op| matches!(op, Op::Text { .. }))
             .unwrap_or(usize::MAX);
-        assert!(first_text > last_fill, "a fill is painted over the text");
+        assert!(
+            first_text > last_fill,
+            "a fill or an icon is painted over the text"
+        );
     }
 
     #[test]
