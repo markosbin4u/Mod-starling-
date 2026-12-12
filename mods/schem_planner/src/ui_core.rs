@@ -19,6 +19,13 @@ pub struct Row {
     /// The command this row runs, without the leading slash. Empty for a row that only reports
     /// a value and runs nothing.
     pub command: &'static str,
+    /// The item id whose icon names the row at a glance: a compass for placing, a brick for
+    /// layers, a book for materials. This is the one thing the competing GUI does that is worth
+    /// copying — a phone user picks a row by its picture before reading a word.
+    ///
+    /// Part of `Eq` on purpose: `apply_labels` finds a card's translated text by matching the
+    /// whole row, so this field can never be left out of a lookup.
+    pub icon: &'static str,
 }
 
 /// The row that opens the schematic picker, then loads, then adjusts the ghost, then places.
@@ -28,58 +35,70 @@ pub struct Row {
 pub const ROWS: [Row; 12] = [
     Row {
         label: "schem_planner.ui.load",
+        icon: "minecraft:chest",
         // Lists the files in `config/schematics` as tappable buttons, client-side, so this works
         // on a server that does not run the mod at all.
         command: "schemlocal",
     },
     Row {
         label: "schem_planner.ui.loaded",
+        icon: "minecraft:bookshelf",
         command: "schem list",
     },
     Row {
         label: "schem_planner.ui.layer_up",
+        icon: "minecraft:ladder",
         // `schem layer step` takes a delta and re-anchors, and `All` becomes the single layer
         // the player is standing on: one tap is one layer up, as the arrow promises.
         command: "schem layer step 1",
     },
     Row {
         label: "schem_planner.ui.layer_down",
+        icon: "minecraft:scaffolding",
         command: "schem layer step -1",
     },
     Row {
         label: "schem_planner.ui.rotate",
+        icon: "minecraft:compass",
         command: "schem rotate",
     },
     Row {
         label: "schem_planner.ui.mirror",
+        icon: "minecraft:glass_pane",
         command: "schem mirror",
     },
     Row {
         label: "schem_planner.ui.easy_place",
+        icon: "minecraft:scaffolding",
         command: "schem easy",
     },
     Row {
         label: "schem_planner.ui.auto_place",
+        icon: "minecraft:observer",
         command: "schem auto",
     },
     // The next four are the ones the session already knows how to do but the screen did not
     // offer: move the ghost, see what it needs, and get the files out.
     Row {
         label: "schem_planner.ui.move_here",
+        icon: "minecraft:ender_pearl",
         command: "schem origin here",
     },
     Row {
         label: "schem_planner.ui.drop_to_ground",
+        icon: "minecraft:anvil",
         command: "schem origin ground",
     },
     Row {
         label: "schem_planner.ui.materials",
+        icon: "minecraft:bricks",
         command: "schem materials",
     },
     // The one tap a phone user wants after tuning the ghost: keep the look. It replaced
     // "All layers", which is still one command away and is the least-used card at phone size.
     Row {
         label: "schem_planner.ui.holo_save",
+        icon: "minecraft:writable_book",
         command: "schem holo save",
     },
 ];

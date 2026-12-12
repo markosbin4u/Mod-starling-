@@ -83,7 +83,7 @@ Litematica — an unofficial Starling port inspired by the Litematica schematic 
 | --- | --- |
 | **Status** | ✅ Tested · Starling v0.9.1 — Android ARM64 (in-game, Compile) |
 | **Tags** | `utility`, `building`, `litematica`, `schematics`, `touch`, `bilingual` |
-| **Package** | [`dist/schem_planner.smod`](dist/schem_planner.smod) (348,659 bytes) |
+| **Package** | [`dist/schem_planner.smod`](dist/schem_planner.smod) (350,372 bytes) |
 | **Direct download** | [⬇️ `schem_planner.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
-| **SHA-256** | `c5441cbb1368722077b0fc9cec0d2df5cf4852125a67c13550fd9db0a9e5f834` |
+| **SHA-256** | `5a4e32fb167c16c838298234fc29a8cde7e3e242547e7057e64ce0651cb2c882` |
 | **Guide & source** | [`mods/schem_planner/README.md`](mods/schem_planner/README.md) · [`mods/schem_planner/`](mods/schem_planner/) |
