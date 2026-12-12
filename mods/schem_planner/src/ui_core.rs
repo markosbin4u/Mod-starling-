@@ -19,6 +19,14 @@ pub struct Row {
     /// The command this row runs, without the leading slash. Empty for a row that only reports
     /// a value and runs nothing.
     pub command: &'static str,
+    /// A mod screen this row opens instead of sending `command`, if it has one.
+    ///
+    /// The dashboard is the list of jobs, and a job that has its own screen should open it: a
+    /// builder tapping **Materials** wants the icons, and sending `/schem materials` printed a
+    /// wall of chat over the panel the screen had just closed. A row with a screen keeps its
+    /// `command` as the fallback for anything that cannot open one — the chat buttons still use
+    /// it — so the two paths never disagree about what the row means.
+    pub screen: Option<&'static str>,
     /// The item id whose icon names the row at a glance: a compass for placing, a brick for
     /// layers, a book for materials. This is the one thing the competing GUI does that is worth
     /// copying — a phone user picks a row by its picture before reading a word.
@@ -39,11 +47,13 @@ pub const ROWS: [Row; 12] = [
         // Lists the files in `config/schematics` as tappable buttons, client-side, so this works
         // on a server that does not run the mod at all.
         command: "schemlocal",
+        screen: None,
     },
     Row {
         label: "schem_planner.ui.loaded",
         icon: "minecraft:bookshelf",
         command: "schem list",
+        screen: None,
     },
     Row {
         label: "schem_planner.ui.layer_up",
@@ -51,31 +61,37 @@ pub const ROWS: [Row; 12] = [
         // `schem layer step` takes a delta and re-anchors, and `All` becomes the single layer
         // the player is standing on: one tap is one layer up, as the arrow promises.
         command: "schem layer step 1",
+        screen: None,
     },
     Row {
         label: "schem_planner.ui.layer_down",
         icon: "minecraft:scaffolding",
         command: "schem layer step -1",
+        screen: None,
     },
     Row {
         label: "schem_planner.ui.rotate",
         icon: "minecraft:compass",
         command: "schem rotate",
+        screen: None,
     },
     Row {
         label: "schem_planner.ui.mirror",
         icon: "minecraft:glass_pane",
         command: "schem mirror",
+        screen: None,
     },
     Row {
         label: "schem_planner.ui.easy_place",
         icon: "minecraft:scaffolding",
         command: "schem easy",
+        screen: None,
     },
     Row {
         label: "schem_planner.ui.auto_place",
         icon: "minecraft:observer",
         command: "schem auto",
+        screen: None,
     },
     // The next four are the ones the session already knows how to do but the screen did not
     // offer: move the ghost, see what it needs, and get the files out.
@@ -83,16 +99,20 @@ pub const ROWS: [Row; 12] = [
         label: "schem_planner.ui.move_here",
         icon: "minecraft:ender_pearl",
         command: "schem origin here",
+        screen: None,
     },
     Row {
         label: "schem_planner.ui.drop_to_ground",
         icon: "minecraft:anvil",
         command: "schem origin ground",
+        screen: None,
     },
     Row {
         label: "schem_planner.ui.materials",
         icon: "minecraft:bricks",
         command: "schem materials",
+        // The icon list, not the chat dump: this is the screen the row is named after.
+        screen: Some(crate::ui_materials_screen::SCREEN_ID),
     },
     // The one tap a phone user wants after tuning the ghost: keep the look. It replaced
     // "All layers", which is still one command away and is the least-used card at phone size.
@@ -100,6 +120,7 @@ pub const ROWS: [Row; 12] = [
         label: "schem_planner.ui.holo_save",
         icon: "minecraft:writable_book",
         command: "schem holo save",
+        screen: None,
     },
 ];
 
@@ -189,6 +210,20 @@ mod tests {
     #[test]
     fn every_row_that_has_a_command_sends_a_command_path() {
         for row in ROWS {
+            // A row that opens a screen must still have a command, so the chat button and the
+            // card cannot disagree, and the screen it names must be one of ours.
+            if let Some(screen) = row.screen {
+                assert!(
+                    !row.command.is_empty(),
+                    "{} opens {screen} but has no fallback command",
+                    row.label
+                );
+                assert!(
+                    screen.starts_with("schem_planner"),
+                    "{} opens {screen}, which is not this mod's screen id space",
+                    row.label
+                );
+            }
             match line_for(row) {
                 Some(line) => {
                     assert!(line.starts_with('/'), "{line} would be sent as chat");
@@ -206,6 +241,7 @@ mod tests {
             line_for(Row {
                 label: "x",
                 command: "",
+                screen: None,
                 icon: "",
             }),
             None
