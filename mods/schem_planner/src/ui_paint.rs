@@ -656,7 +656,8 @@ impl ScreenWidget for Dashboard {
                 self.actions.close(host);
                 true
             }
-            None => false,
+            // The materials grid owns this variant; the dashboard has no cell to press.
+            Some(Hit::Material(_)) | None => false,
         }
     }
 }

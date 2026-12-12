@@ -1190,10 +1190,10 @@ impl Hooks for SchemPlanner {
         // `M` is the dashboard; `N` is the materials grid, because a builder checking what is
         // still missing should not have to walk through the job list first. Both are the client's
         // own screens and neither sends anything to the server.
-        let screen = match event.key.as_str() {
-            "key.keyboard.m" => ui_screen::SCREEN_ID,
-            "key.keyboard.n" => ui_materials_screen::SCREEN_ID,
-            _ => return,
+        let screen = if event.key == "key.keyboard.n" {
+            ui_materials_screen::SCREEN_ID
+        } else {
+            ui_screen::SCREEN_ID
         };
         // Never over another screen: a player typing in chat or in a container keeps their screen.
         if host.screen_widgets().is_some() {
