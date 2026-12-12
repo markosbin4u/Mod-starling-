@@ -461,7 +461,9 @@ impl MaterialsScreen {
         }
         // The button said nothing at all: it was a bare coloured bar, so the one control that
         // closes the screen was the only one on it without a word.
-        let done_label = ui("schem_planner.ui.mat_done", "Done");
+        // The game's own `gui.done`, not our own copy of the word: it is already translated on
+        // every device, and a second "Done" is a second thing to keep in step.
+        let done_label = Text::translate("gui.done", Vec::new());
         ops.push(Op::Text {
             text: Box::new(done_label),
             at: [
