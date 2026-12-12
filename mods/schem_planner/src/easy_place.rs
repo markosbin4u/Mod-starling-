@@ -178,7 +178,9 @@ impl EasyPlaceHub {
                 if sync.easy_floating() {
                     Some(&|pos: [i32; 3]| {
                         crate::easy_core::floating_anchor(pos, |neighbour| {
-                            level.block_state(read, neighbour).is_some_and(|b| !read.block_states().is_air(b))
+                            level
+                                .block_state(read, neighbour)
+                                .is_some_and(|b| !read.block_states().is_air(b).unwrap_or(false))
                         })
                     })
                 } else {
