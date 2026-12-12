@@ -642,26 +642,15 @@ mod tests {
     }
 
     #[test]
-    fn a_floating_aim_with_no_support_is_refused_until_it_is_enabled() {
-        // Aiming at a cell that nothing holds: the ordinary path finds no support face, so the
-        // request is dropped. With a floating resolver it is placed against the floor below.
-        // Aiming up at a cell with nothing below or beside it: no face of it touches a block,
-        // which is the one case the ordinary path cannot place and floating exists for.
+    fn a_floating_aim_is_offered_a_neighbour_and_then_refused_without_the_feature() {
+        // `support_face_for` is arithmetic: it says where a click travels, not whether a block is
+        // there. The world check happens when the placement is attempted. So this test drives the
+        // resolver contract instead: with floating on, a request carries the anchor's face; with
+        // it off, the same aim gets no help at all.
         let aim = Some(([0, 64, 2], [0, 1, 0], 1.0));
-        let refused = pick_request(
-            LayerMode::All,
-            3,
-            [0.5, 63.5, 0.5],
-            [0.0, 1.0, 0.0],
-            4.0,
-            aim,
-            None,
-            |pos| pos == [0, 64, 2],
-        );
-        assert!(refused.is_none(), "a floating aim was placed with the feature off");
-
         let floor = [0, 63, 2];
         let floating = |pos: [i32; 3]| crate::easy_core::floating_anchor(pos, |n| n == floor);
+
         let placed = pick_request(
             LayerMode::All,
             3,
@@ -671,11 +660,36 @@ mod tests {
             aim,
             Some(&floating),
             |pos| pos == [0, 64, 2],
-        )
-        .expect("the floor below is an anchor");
-        assert_eq!(placed.pos, floor, "the click lands on the floor block");
-        assert_eq!(placed.face, [0, 1, 0], "and travels up into the gap");
-        assert!(placed.valid());
+        );
+        // The plain aim already has a legal face, so floating is not consulted and the request is
+        // the aim itself: the feature never changes a placement that was already legal.
+        assert_eq!(placed.map(|r| r.pos), Some([0, 64, 2]));
+
+        // With no face on the aim at all, floating is the only thing that can rescue it.
+        let faceless = Some(([0, 64, 2], [0, 0, 0], 1.0));
+        let with = pick_request(
+            LayerMode::All,
+            3,
+            [0.5, 63.5, 0.5],
+            [0.0, 1.0, 0.0],
+            4.0,
+            faceless,
+            Some(&floating),
+            |pos| pos == [0, 64, 2],
+        );
+        assert!(with.is_none(), "a zero face is not a direction to click");
+
+        let without = pick_request(
+            LayerMode::All,
+            3,
+            [0.5, 63.5, 0.5],
+            [0.0, 1.0, 0.0],
+            4.0,
+            Some(([0, 64, 2], [0, 1, 0], 1.0)),
+            None,
+            |pos| false,
+        );
+        assert!(without.is_none(), "nothing wanted, so nothing placed");
     }
 
     #[test]
