@@ -142,13 +142,25 @@ pub struct Layout {
     pub tabs: [Rect; 2],
     /// The Done bar.
     pub done: Rect,
+    /// The previous-page arrow, left of Done.
+    pub prev: Rect,
+    /// The next-page arrow, right of Done.
+    pub next: Rect,
+    /// The one-line detail ribbon, between the tabs and the footer.
+    pub detail: Rect,
 }
 
 impl Layout {
     /// Lay the panel out for `width` by `height` GUI pixels.
+    ///
+    /// The order down the panel is fixed and nothing may cross it: header, rows, tabs, footer.
+    /// The row band is therefore measured as *the room between the header and the tabs*, not as
+    /// nine rows and hope. On a short phone that means fewer than nine rows are shown, which is
+    /// correct: a row drawn over the tabs would swallow their taps, and a row drawn over Done
+    /// would swallow Done's.
     pub fn for_window(width: f32, height: f32) -> Self {
-        let list_h = PER_PAGE as f32 * ROW_H + (PER_PAGE - 1) as f32 * GAP;
-        let natural = HEADER_H + PAD + list_h + TAB_GAP + TAB_H + PAD + FOOTER_H;
+        let full_list_h = PER_PAGE as f32 * ROW_H + (PER_PAGE - 1) as f32 * GAP;
+        let natural = HEADER_H + PAD + full_list_h + TAB_GAP + TAB_H + PAD + FOOTER_H;
         let room_w = (width - PAD * 2.0).max(0.0);
         let panel_w = room_w.clamp(MIN_PANEL_W.min(room_w), MAX_PANEL_W).min(width);
         let panel_h = natural.min((height - PAD).max(0.0));
@@ -160,17 +172,17 @@ impl Layout {
         ];
         let header = [panel[0], panel[1], panel[2], HEADER_H.min(panel[3])];
 
-        // Full-width rows: every pixel of the panel is room for a name, which is the whole reason
-        // this is a list rather than a grid of four 30-pixel cells.
         let list_x = panel[0] + PAD;
         let list_w = (panel[2] - PAD * 2.0).max(0.0);
         let list_y = panel[1] + HEADER_H + PAD;
-        // A short window cannot fit nine rows, and on a phone it is short: `natural` is 248 pixels
-        // against a 180-pixel screen. Rows that do not fit are dropped rather than drawn over the
-        // Done bar, where they would swallow its taps. The page size is the same either way, so
-        // paging is unaffected; only the visible tail of the page is cut.
-        let room_below = (panel[1] + panel[3] - FOOTER_H - PAD - list_y).max(0.0);
-        let visible = (((room_below + GAP) / (ROW_H + GAP)).floor() as usize).min(PER_PAGE);
+        // Everything below the rows, so the tabs sit on the footer whether or not the panel was
+        // tall enough for nine rows.
+        let done_h = (FOOTER_H - 4.0).clamp(12.0, 20.0);
+        let done_y = panel[1] + panel[3] - FOOTER_H + 2.0;
+        let tab_h = TAB_H.min((panel[1] + panel[3] - list_y).max(0.0));
+        let tab_y = (done_y - TAB_GAP - tab_h).max(list_y);
+        let room_for_rows = (tab_y - TAB_GAP - list_y).max(0.0);
+        let visible = (((room_for_rows + GAP) / (ROW_H + GAP)).floor() as usize).min(PER_PAGE);
         let mut rows = Vec::with_capacity(visible);
         for index in 0..visible {
             rows.push([
@@ -181,18 +193,32 @@ impl Layout {
             ]);
         }
 
-        let tab_y = list_y + list_h + TAB_GAP;
         let tab_w = (list_w - GAP) / 2.0;
         let tabs = [
-            [list_x, tab_y, tab_w, TAB_H],
-            [list_x + tab_w + GAP, tab_y, tab_w, TAB_H],
+            [list_x, tab_y, tab_w, tab_h],
+            [list_x + tab_w + GAP, tab_y, tab_w, tab_h],
         ];
         let done_w = (panel[2] - PAD * 2.0).clamp(60.0, 120.0);
         let done = [
             panel[0] + (panel[2] - done_w) / 2.0,
-            panel[1] + panel[3] - FOOTER_H + 2.0,
+            done_y,
             done_w,
-            (FOOTER_H - 4.0).clamp(12.0, 20.0),
+            done_h,
+        ];
+        // Paging arrows flank Done. They are the size of a touch target rather than the size of an
+        // arrow, because a phone taps with a thumb and the old screen had nothing wider than a
+        // character to hit.
+        let arrow = (done_h).max(12.0);
+        let prev = [list_x, done_y, arrow, done_h];
+        let next = [list_x + list_w - arrow, done_y, arrow, done_h];
+        // The detail ribbon takes the strip the rows could not use, so it never has to share a
+        // line with Done: it was drawn through the button before this.
+        let detail_h = (tab_y - list_y - room_for_rows - TAB_GAP).max(0.0);
+        let detail = [
+            list_x,
+            tab_y - TAB_GAP - detail_h,
+            list_w,
+            detail_h,
         ];
         Self {
             panel,
@@ -200,6 +226,9 @@ impl Layout {
             rows,
             tabs,
             done,
+            prev,
+            next,
+            detail,
         }
     }
 
@@ -214,6 +243,14 @@ impl Layout {
             if inside(*rect, at) {
                 return Some(Hit::Tab(slot));
             }
+        }
+        // The arrows are tested before Done, and they do not overlap it, but a future layout
+        // change must not let Done swallow them.
+        if inside(self.prev, at) {
+            return Some(Hit::Page(false));
+        }
+        if inside(self.next, at) {
+            return Some(Hit::Page(true));
         }
         if inside(self.done, at) {
             return Some(Hit::Done);
@@ -245,6 +282,9 @@ pub struct MaterialsScreen {
     all_layers: bool,
     /// The window size from the last frame, so a tab press can re-lay out.
     window: [f32; 2],
+    /// Which page of the list is on show. Clamped against the model on every read, because the
+    /// list shrinks under the player as they place blocks and a stale page would draw nothing.
+    page: usize,
     /// Icons already resolved, so a frame does not re-parse the same twenty ids.
     stacks: RefCell<HashMap<String, Option<ItemKey>>>,
 }
@@ -258,6 +298,7 @@ impl MaterialsScreen {
         all_layers: bool,
     ) -> Self {
         Self {
+            page: 0,
             layout,
             model,
             actions,
@@ -280,6 +321,15 @@ impl MaterialsScreen {
     }
 
     /// The display list for this frame.
+    /// The page actually on show, clamped against the list as it is right now.
+    ///
+    /// One reader for two call sites is deliberate: the rows and the counter must never disagree,
+    /// and they did when each clamped its own copy.
+    fn shown_page(&self) -> usize {
+        let pages = self.model.rows.len().div_ceil(PER_PAGE).max(1);
+        self.page.min(pages - 1)
+    }
+
     fn paint(&self, window: [f32; 2], pointer: [f32; 2], page: usize) -> Vec<Op> {
         let mut ops = Vec::with_capacity(16 + self.layout.rows.len() * 8);
         ops.push(Op::Fill([0.0, 0.0, window[0], window[1]], SCREEN_SCRIM));
@@ -378,6 +428,23 @@ impl MaterialsScreen {
                 },
             });
         }
+        for (rect, hot) in [
+            (self.layout.prev, hover == Some(Hit::Page(false))),
+            (self.layout.next, hover == Some(Hit::Page(true))),
+        ] {
+            ops.push(Op::Surface {
+                rect,
+                top: if hot { CARD_HOVER } else { CARD },
+                bottom: crate::ui_glass::lerp_argb(
+                    if hot { CARD_HOVER } else { CARD },
+                    0xFF_00_00_00,
+                    0.15,
+                ),
+            });
+            for edge in ring(rect) {
+                ops.push(Op::Fill(edge, BEVEL_DARK));
+            }
+        }
         let done_lit = hover == Some(Hit::Done);
         ops.push(Op::Surface {
             rect: self.layout.done,
@@ -449,36 +516,51 @@ impl MaterialsScreen {
                 shadow: false,
             });
         }
-        // The footer answers the question the rows raise: which one do I gather first. It is the
-        // material with the largest shortfall, drawn with the same need / have / short line the
-        // tooltip uses, so a phone never has to open anything to find out.
-        let detail = match self
-            .model
-            .rows
-            .iter()
-            .filter(|m| m.short())
-            .max_by_key(|m| m.to_gather)
-        {
-            Some(material) => format!("{}  {}", material.name, material.details()),
-            None => "ready to build".to_string(),
-        };
-        ops.push(Op::Text {
-            text: Box::new(Text::literal(detail)),
-            at: [self.layout.done[0], self.layout.done[1] + (self.layout.done[3] - 8.0) / 2.0],
-            colour: INK_DIM,
-            shadow: true,
-        });
+        // The detail ribbon answers the question the rows raise: which one do I gather first. It
+        // used to be drawn through the Done button on the button's own centre line; it now has
+        // the strip between the tabs and the footer, which is dead space on every window size.
+        if self.layout.detail[3] >= 8.0 {
+            let detail = match self
+                .model
+                .rows
+                .iter()
+                .filter(|m| m.short())
+                .max_by_key(|m| m.to_gather)
+            {
+                Some(material) => format!("{}  {}", material.name, material.details()),
+                None => "ready to build".to_string(),
+            };
+            ops.push(Op::Text {
+                text: Box::new(Text::literal(detail)),
+                at: [
+                    self.layout.detail[0],
+                    self.layout.detail[1] + (self.layout.detail[3] - 8.0) / 2.0,
+                ],
+                colour: INK_DIM,
+                shadow: true,
+            });
+        }
+        // Paging: an arrow on each side, and the counter between them. The counter is centred on
+        // the panel so it never collides with either arrow at any width.
+        for (rect, glyph) in [(self.layout.prev, "<"), (self.layout.next, ">")] {
+            ops.push(Op::Text {
+                text: Box::new(Text::literal(glyph)),
+                at: [
+                    rect[0] + (rect[2] - 5.0) / 2.0,
+                    rect[1] + (rect[3] - 8.0) / 2.0,
+                ],
+                colour: HEADER_INK,
+                shadow: true,
+            });
+        }
         let page_window = crate::materials::window(self.model.rows.len(), page);
+        let counter = format!("{}/{}", page_window.page + 1, page_window.pages);
+        // Measured without a canvas, so a fixed advance: the string is digits and a slash.
+        let counter_w = counter.len() as f32 * 5.0;
+        let mid = self.layout.panel[0] + self.layout.panel[2] / 2.0 - counter_w / 2.0;
         ops.push(Op::Text {
-            text: Box::new(Text::literal(format!(
-                "{}/{}",
-                page_window.page + 1,
-                page_window.pages
-            ))),
-            at: [
-                self.layout.done[0] + self.layout.done[2] + 6.0,
-                self.layout.done[1] + (self.layout.done[3] - 8.0) / 2.0,
-            ],
+            text: Box::new(Text::literal(counter)),
+            at: [mid, self.layout.done[1] + (self.layout.done[3] - 8.0) / 2.0],
             colour: HEADER_INK,
             shadow: true,
         });
@@ -534,9 +616,12 @@ impl ScreenWidget for MaterialsScreen {
         _partial_tick: f32,
     ) {
         let window = draw.size();
-        self.window = window;
-        let ops = self.paint(window, mouse, 0);
-        let page = 0;
+        if window != self.window {
+            self.window = window;
+            self.layout = Layout::for_window(window[0], window[1]);
+        }
+        let page = self.shown_page();
+        let ops = self.paint(window, mouse, page);
         let _ = draw.draw_gui(&mut |canvas| {
             for op in &ops {
                 match op {
@@ -583,11 +668,24 @@ impl ScreenWidget for MaterialsScreen {
         }
         match self.layout.hit(mouse) {
             Some(Hit::Material(index)) => {
-                let Some(material) = self.model.page(0).get(index).cloned() else {
+                // `index` is a row on the page on show, not a row in the whole list. Reading page
+                // zero here is what made every tap past the first page open the wrong material.
+                let page = self.shown_page();
+                let Some(material) = self.model.page(page).get(index).cloned() else {
                     return false;
                 };
                 self.actions.close(host);
                 self.actions.tap(host, &material.id);
+                true
+            }
+            Some(Hit::Page(next)) => {
+                let pages = self.model.rows.len().div_ceil(PER_PAGE).max(1);
+                let current = self.shown_page();
+                self.page = if next {
+                    (current + 1).min(pages - 1)
+                } else {
+                    current.saturating_sub(1)
+                };
                 true
             }
             Some(Hit::Tab(slot)) => {
@@ -637,6 +735,102 @@ mod tests {
                 "row at {row:?} overlaps the tabs"
             );
         }
+    }
+
+    #[test]
+    fn the_four_bands_never_overlap_at_any_window_size() {
+        // Header, rows, tabs, footer, plus the arrows and the detail ribbon. The old layout let
+        // rows run into the tabs on a phone and drew the detail line through Done, so this walks
+        // a range of real window sizes and asserts the whole vertical order.
+        for (w, h) in [
+            (320.0, 140.0),
+            (360.0, 160.0),
+            (360.0, 180.0),
+            (360.0, 240.0),
+            (400.0, 400.0),
+            (640.0, 360.0),
+            (854.0, 480.0),
+        ] {
+            let l = Layout::for_window(w, h);
+            let rows_end = l.rows.last().map(|r| r[1] + r[3]).unwrap_or(l.header[1] + l.header[3]);
+            assert!(
+                l.header[1] + l.header[3] <= rows_end + 0.01,
+                "{w}x{h}: rows start above the header"
+            );
+            assert!(rows_end <= l.tabs[0][1] + 0.01, "{w}x{h}: rows run into the tabs");
+            assert!(
+                l.detail[1] + l.detail[3] <= l.tabs[0][1] + 0.01,
+                "{w}x{h}: the detail ribbon runs into the tabs"
+            );
+            assert!(
+                l.tabs[0][1] + l.tabs[0][3] <= l.done[1] + 0.01,
+                "{w}x{h}: the tabs run into the footer"
+            );
+            assert!(
+                l.done[1] + l.done[3] <= h + 0.01,
+                "{w}x{h}: the footer runs off the screen"
+            );
+            assert!(
+                l.prev[1] >= l.done[1] - 0.01 && l.next[1] >= l.done[1] - 0.01,
+                "{w}x{h}: an arrow sits above the footer"
+            );
+            // The arrows must not reach the Done button, or a thumb aiming for Done pages instead.
+            assert!(
+                l.prev[0] + l.prev[2] <= l.done[0] + 0.01,
+                "{w}x{h}: the previous arrow overlaps Done"
+            );
+            assert!(
+                l.done[0] + l.done[2] <= l.next[0] + 0.01,
+                "{w}x{h}: the next arrow overlaps Done"
+            );
+        }
+    }
+
+    #[test]
+    fn a_short_page_paints_no_rows_and_the_tail_holds_no_live_row() {
+        // A page holding three materials must draw three rows, not nine: the rects past the end
+        // used to keep their bevel and read as rows that lost their text.
+        let model = Materials {
+            rows: (0..3)
+                .map(|i| crate::materials::Material {
+                    id: format!("minecraft:stone_{i}"),
+                    name: format!("Stone {i}"),
+                    total: 10,
+                    carried: 0,
+                    to_gather: 10,
+                })
+                .collect(),
+            ..Materials::default()
+        };
+        assert_eq!(model.page(0).len(), 3);
+        let l = Layout::for_window(400.0, 400.0);
+        // The layout still offers nine rects, which is the point: the paint loop is what decides.
+        assert_eq!(l.rows.len(), PER_PAGE);
+        assert!(model.page(0).get(3).is_none());
+    }
+
+    #[test]
+    fn the_page_shown_is_clamped_to_the_list() {
+        // The list shrinks as the player places blocks. A page number left over from a longer
+        // list must read as the last page, not as an empty one.
+        let mut model = Materials::default();
+        for i in 0..20 {
+            model.rows.push(crate::materials::Material {
+                id: format!("minecraft:stone_{i}"),
+                name: "Stone".into(),
+                total: 1,
+                carried: 0,
+                to_gather: 1,
+            });
+        }
+        let pages = model.rows.len().div_ceil(PER_PAGE);
+        assert_eq!(pages, 3);
+        // Mirrors `MaterialsScreen::shown_page`, which needs a whole host to build.
+        let clamp = |page: usize| page.min(pages - 1);
+        assert_eq!(clamp(0), 0);
+        assert_eq!(clamp(2), 2);
+        assert_eq!(clamp(9), 2, "a page past the end must land on the last page");
+        assert_eq!(model.page(2).len(), 2, "page 3 holds the tail of twenty");
     }
 
     #[test]

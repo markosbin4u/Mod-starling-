@@ -237,6 +237,8 @@ For each accepted candidate, `commit_one` opens **one `host.transaction`** that 
 
 ## Controls & `/schemkeys`
 
+`M` opens the dashboard and `N` opens the materials list on their own, outside the rebindable set, so those two keys always work even if every binding is cleared.
+
 All 14 quick actions appear in **Options > Controls > Litematica** (and as a Key Binds row on the generated mod Config page). Starling saves your choices in `sunrise-mods.txt`; `/schemkeys` lists, rebinds and resets the exact same mappings.
 
 | Action ID | Default key | Equivalent `/schem` / chat action |
@@ -245,7 +247,7 @@ All 14 quick actions appear in **Options > Controls > Litematica** (and as a Key
 | `toggle_holo` | `H` | `/schem holo toggle` (Follow layer → All → Off) |
 | `cycle_tint` | Unbound | `/schem holo tint` (Models → Balanced → Full) |
 | `cycle_frame` | Unbound | `/schem holo frame` (Off → Layer ring → Box) |
-| `toggle_auto` | `N` | `/schem auto` (opt in / stop; respects policy) |
+| `toggle_auto` | `J` | `/schem auto` (opt in / stop; respects policy) |
 | `place_once` | `V` | `/schem place once` |
 | `layer_prev` | `Page Down` | `/schem layer prev` |
 | `layer_next` | `Page Up` | `/schem layer next` |

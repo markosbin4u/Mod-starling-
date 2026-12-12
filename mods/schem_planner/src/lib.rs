@@ -1203,13 +1203,18 @@ impl Hooks for SchemPlanner {
         if !on {
             return;
         }
-        // `M` is the dashboard; `N` is the materials grid, because a builder checking what is
+        // `M` is the dashboard; `N` is the materials list, because a builder checking what is
         // still missing should not have to walk through the job list first. Both are the client's
         // own screens and neither sends anything to the server.
-        let screen = if event.key == "key.keyboard.n" {
-            ui_materials_screen::SCREEN_ID
-        } else {
-            ui_screen::SCREEN_ID
+        //
+        // Every other key is left alone. This used to be an `else`, so `E`, `T`, `F3`, space and
+        // each movement key all opened the dashboard: one missing arm and the mod ate the
+        // keyboard. `N` is deliberately *not* the auto-placer's default binding, which is `N` in
+        // the Controls list; that list moves to `J` so the two cannot both claim the key.
+        let screen = match event.key {
+            "key.keyboard.m" => ui_screen::SCREEN_ID,
+            "key.keyboard.n" => ui_materials_screen::SCREEN_ID,
+            _ => return,
         };
         // Never over another screen: a player typing in chat or in a container keeps their screen.
         if host.screen_widgets().is_some() {
