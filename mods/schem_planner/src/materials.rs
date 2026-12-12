@@ -54,31 +54,6 @@ impl Material {
     pub fn short(&self) -> bool {
         self.to_gather > 0
     }
-
-    /// The number drawn at the right of the row: what is still to gather, or what it covers.
-    ///
-    /// A list row is wide enough for the exact figure, so there is no shortening. It reads
-    /// `60` when sixty are still missing and `OK 100` when the build already has them all.
-    pub fn badge(&self) -> String {
-        if self.short() {
-            self.to_gather.to_string()
-        } else {
-            format!("OK {}", self.total)
-        }
-    }
-
-    /// The line under the name in a row: what the build wants and what is already carried.
-    ///
-    /// Three numbers, in the order a builder asks them: how many this scope needs, how many are
-    /// already in the bag, and how many are still short.
-    pub fn details(&self) -> String {
-        format!(
-            "need {}  have {}  short {}",
-            self.total,
-            self.carried.min(self.total),
-            self.to_gather
-        )
-    }
 }
 
 /// A whole page of the grid: the slice to draw, and where that slice sits in the list.
@@ -254,10 +229,9 @@ mod tests {
     fn a_material_with_nothing_missing_is_not_short() {
         let done = material("minecraft:stone", 100, 100);
         assert!(!done.short());
-        assert_eq!(done.badge(), "OK 100");
         let short = material("minecraft:stone", 100, 40);
         assert!(short.short());
-        assert_eq!(short.badge(), "60");
+        assert_eq!(short.to_gather, 60, "the row draws this number as-is");
     }
 
     #[test]
@@ -269,22 +243,23 @@ mod tests {
 
     #[test]
     fn a_row_shows_the_exact_count_because_a_row_is_wide_enough() {
-        // The grid shortened numbers to fit a 30-pixel cell. A list row does not have to.
+        // The grid shortened numbers to fit a 30-pixel cell. A list row does not have to, and the
+        // screen draws `to_gather` / `total` in full, so the model must carry the full number.
         let lots = material("minecraft:stone", 12_345, 0);
-        assert_eq!(lots.badge(), "12345", "a big count is written out in full");
-        assert_eq!(lots.details(), "need 12345  have 0  short 12345");
+        assert_eq!(lots.to_gather, 12_345);
+        assert_eq!(lots.total, 12_345);
+        assert!(
+            lots.to_gather.to_string().len() > 4,
+            "a five-digit count must survive as five digits"
+        );
     }
 
     #[test]
-    fn the_details_line_orders_the_numbers_the_way_a_builder_asks() {
-        let row = material("minecraft:stone", 100, 40);
-        assert_eq!(row.details(), "need 100  have 40  short 60");
+    fn carrying_more_than_the_build_needs_is_capped_when_it_is_shown() {
+        // The screen draws `carried.min(total)`, because having 40 for a build of 10 is "have 10".
         let plenty = material("minecraft:stone", 10, 40);
-        assert_eq!(
-            plenty.details(),
-            "need 10  have 10  short 0",
-            "carrying more than the build needs is capped at what it can use"
-        );
+        assert_eq!(plenty.carried.min(plenty.total), 10);
+        assert_eq!(plenty.to_gather, 0);
     }
 
     #[test]

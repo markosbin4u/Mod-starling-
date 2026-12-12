@@ -92,6 +92,15 @@ struct Send;
 
 impl DashboardActions for Send {
     fn run(&mut self, host: &mut dyn ClientHost, row: ui_core::Row) {
+        // A row that names a screen opens it, and the dashboard closes behind it. That is the
+        // whole point of the row: tapping Materials used to send `/schem materials`, which closed
+        // this panel and printed a wall of chat, so the list the dashboard now *is* was never
+        // reached from the dashboard.
+        if let Some(screen) = row.screen {
+            host.close_screen();
+            host.mod_screen_open(screen);
+            return;
+        }
         if let Some(line) = ui_core::line_for(row) {
             let _ = host.send_chat(&line);
         }

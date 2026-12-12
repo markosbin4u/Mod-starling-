@@ -22,6 +22,7 @@ use mod_api::{
 };
 
 use crate::materials::{GAP, ICON, Materials, PER_PAGE, ROW_H};
+use crate::text::{s as lit, ui, ui_args};
 // The same warm slate the dashboard uses, shared so the two screens are one product rather
 // than two designs. Taken from `ui_paint` rather than copied: a colour written twice drifts.
 use crate::ui_paint::{
@@ -55,9 +56,11 @@ const ROW_DONE_ALT: u32 = 0xFF_3C_50_39;
 /// A row under the finger.
 const ROW_HOVER: u32 = CARD_HOVER;
 const SCREEN_SCRIM: u32 = 0xC0_10_10_10;
-const TAB_ON: u32 = 0xFF_C6_C6_C6;
-const TAB_OFF: u32 = 0xFF_74_74_74;
-const DONE_BG: u32 = 0xFF_8B_8B_8B;
+// Tabs and the Done button in the same warm slate as the rest: these were the last vanilla greys
+// on the screen, and against a warm panel they read as a different program's widgets.
+const TAB_ON: u32 = 0xFF_8A_78_60;
+const TAB_OFF: u32 = 0xFF_4C_42_35;
+const DONE_BG: u32 = 0xFF_6E_5F_4C;
 
 /// What a press does on the real host: close, then send.
 struct MaterialsSend;
@@ -422,9 +425,9 @@ impl MaterialsScreen {
                 rect: *rect,
                 top: if active { TAB_ON } else { TAB_OFF },
                 bottom: if active {
-                    0xFF_A8_A8_A8
+                    0xFF_6E_5F_4C
                 } else {
-                    0xFF_60_60_60
+                    0xFF_3C_33_29
                 },
             });
         }
@@ -448,27 +451,50 @@ impl MaterialsScreen {
         let done_lit = hover == Some(Hit::Done);
         ops.push(Op::Surface {
             rect: self.layout.done,
-            top: if done_lit { 0xFF_A8_C8_A8 } else { DONE_BG },
-            bottom: if done_lit { 0xFF_7A_9A_7A } else { 0xFF_6E_6E_6E },
+            top: if done_lit { 0xFF_8A_A8_7A } else { DONE_BG },
+            bottom: if done_lit { 0xFF_62_7A_55 } else { 0xFF_4E_43_35 },
         });
         if done_lit {
             for edge in ring(self.layout.done) {
                 ops.push(Op::Fill(edge, 0xFF_FF_FF_FF));
             }
         }
+        // The button said nothing at all: it was a bare coloured bar, so the one control that
+        // closes the screen was the only one on it without a word.
+        let done_label = ui("schem_planner.ui.mat_done", "Done");
+        ops.push(Op::Text {
+            text: Box::new(done_label),
+            at: [
+                self.layout.done[0] + 6.0,
+                self.layout.done[1] + (self.layout.done[3] - 8.0) / 2.0,
+            ],
+            colour: INK,
+            shadow: true,
+        });
 
         // Header text: the counters, one line, because a phone has 24 pixels of header. With
         // nothing loaded the header says so rather than reading "0 blocks 0 short".
+        // Translated, not composed in English: this screen read as English on an Arabic phone
+        // because every string on it was a literal. `ui_args` carries the `%s` order so a
+        // right-to-left translation can put the numbers where its own grammar wants them.
         let header_line = if self.model.empty() {
-            "No schematic loaded - tap Load on M".to_string()
+            ui(
+                "schem_planner.ui.mat_empty",
+                "No schematic loaded - press M, then Load",
+            )
         } else {
-            format!(
-                "{} blocks  {} short  {} total",
-                self.model.kinds, self.model.short_kinds, self.model.total_units
+            ui_args(
+                "schem_planner.ui.mat_header",
+                "%s kinds  %s short  %s total",
+                vec![
+                    lit(self.model.kinds),
+                    lit(self.model.short_kinds),
+                    lit(self.model.total_units),
+                ],
             )
         };
         ops.push(Op::Text {
-            text: Box::new(Text::literal(header_line)),
+            text: Box::new(header_line),
             at: [self.layout.header[0] + 6.0, self.layout.header[1] + 8.0],
             colour: HEADER_INK,
             shadow: true,
@@ -487,26 +513,33 @@ impl MaterialsScreen {
                 shadow: true,
             });
             // The count sits at the right edge, right-aligned by its own length. Measuring needs
-            // the canvas and this list is built without one, so a fixed advance per glyph is used:
-            // five pixels is the width of a digit in the game's font, which is all this string is
-            // made of plus an `OK ` prefix.
-            let badge = material.badge();
-            let badge_x = (rect[0] + rect[2] - 6.0 - badge.len() as f32 * 5.0).max(name_x);
+            // the canvas and this list is built without one, so a fixed advance per glyph is used.
+            //
+            // A covered row shows its total rather than the word "OK": the row is already green,
+            // and a number is a number in every language, so an Arabic phone does not read an
+            // English word here.
+            let (count, count_colour) = if material.short() {
+                (material.to_gather.to_string(), 0xFF_FF_E0_8A)
+            } else {
+                (material.total.to_string(), 0xFF_C8_E8_C8)
+            };
+            let badge_x =
+                (rect[0] + rect[2] - 6.0 - count.chars().count() as f32 * 5.0).max(name_x);
             ops.push(Op::Text {
-                text: Box::new(Text::literal(badge)),
+                text: Box::new(Text::literal(count)),
                 at: [badge_x, rect[1] + (rect[3] - 8.0) / 2.0],
-                colour: if material.short() {
-                    0xFF_FF_E0_8A
-                } else {
-                    0xFF_C8_E8_C8
-                },
+                colour: count_colour,
                 shadow: true,
             });
         }
         for (slot, rect) in self.layout.tabs.iter().enumerate() {
-            let label = if slot == 0 { "Layer" } else { "All" };
+            let label = if slot == 0 {
+                ui("schem_planner.ui.mat_tab_layer", "Layer")
+            } else {
+                ui("schem_planner.ui.mat_tab_all", "All")
+            };
             ops.push(Op::Text {
-                text: Box::new(Text::literal(label)),
+                text: Box::new(label),
                 at: [rect[0] + 4.0, rect[1] + (rect[3] - 8.0) / 2.0],
                 colour: if (slot == 1) == self.all_layers {
                     0xFF_20_20_20
@@ -527,11 +560,20 @@ impl MaterialsScreen {
                 .filter(|m| m.short())
                 .max_by_key(|m| m.to_gather)
             {
-                Some(material) => format!("{}  {}", material.name, material.details()),
-                None => "ready to build".to_string(),
+                Some(material) => ui_args(
+                    "schem_planner.ui.mat_detail",
+                    "%s  need %s  have %s  short %s",
+                    vec![
+                        lit(&material.name),
+                        lit(material.total),
+                        lit(material.carried.min(material.total)),
+                        lit(material.to_gather),
+                    ],
+                ),
+                None => ui("schem_planner.ui.mat_ready", "ready to build"),
             };
             ops.push(Op::Text {
-                text: Box::new(Text::literal(detail)),
+                text: Box::new(detail),
                 at: [
                     self.layout.detail[0],
                     self.layout.detail[1] + (self.layout.detail[3] - 8.0) / 2.0,
@@ -589,9 +631,11 @@ impl MaterialsScreen {
             let stack = ItemStack::of(key);
             // At the left of the row, centred in its 18-pixel height.
             let at = [rect[0] + 2.0, rect[1] + (rect[3] - ICON) / 2.0];
-            // A per-row seed keeps identical items from being drawn at the same rotation, which
-            // is what makes a row of stone read as distinct slots in the inventory.
-            let _ = canvas.item(&stack, at, index as i32);
+            // Seed from the material, not from the row: a row index means the same block draws
+            // at a different angle on page two than on page one, for no reason a player can see.
+            // A stable per-id seed keeps a block's picture identical wherever it appears.
+            let seed = material.id.bytes().fold(0i32, |acc, b| acc.wrapping_mul(31).wrapping_add(i32::from(b)));
+            let _ = canvas.item(&stack, at, seed.abs());
         }
         Ok(())
     }

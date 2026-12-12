@@ -420,5 +420,18 @@
   "schem_planner.msg.holo_saved_hint": "Turn it off again with /schem holo reset.",
   "schem_planner.msg.holo_save_failed": "Could not save the hologram look: %s",
   "schem_planner.settings.easy_place_floating": "Allow floating blocks",
-  "schem_planner.settings.easy_place_floating.tooltip": "Easy Place may set a block with nothing under it, leaning it on the nearest neighbour that can hold it. Off by default."
+  "schem_planner.settings.easy_place_floating.tooltip": "Easy Place may set a block with nothing under it, leaning it on the nearest neighbour that can hold it. Off by default.",
+  "schem_planner.ui.mat_title": "Materials",
+  "schem_planner.ui.mat_empty": "No schematic loaded - press M, then Load",
+  "schem_planner.ui.mat_tab_layer": "Layer",
+  "schem_planner.ui.mat_tab_all": "All",
+  "schem_planner.ui.mat_ready": "ready to build",
+  "schem_planner.ui.mat_detail": "%s  need %s  have %s  short %s",
+  "schem_planner.ui.mat_short_generic": "%s short",
+  "schem_planner.ui.mat_badge_ok": "OK %s",
+  "schem_planner.ui.mat_header": "%s blocks  %s short  %s total",
+  "schem_planner.ui.mat_done": "Done",
+  "schem_planner.msg.welcome": "Litematica is ready. Put a .litematic in config/schematics, then tap [Open menu] and Load - or type /schemlocal to list the files already on your phone.",
+  "schem_planner.msg.welcome_btn": "[Open menu]",
+  "schem_planner.msg.welcome_folder": "[Where do files go?]"
 }
