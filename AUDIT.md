@@ -105,3 +105,33 @@ the one file reports a false positive.
 - `window()` clamps a page past the end onto the last page.
 - Rotate no-drift is covered by an existing test.
 - No triangles: `ui_paint` emits only Fill/Gradient/Surface/Text/Icon.
+
+## S2 — the materials screen was English on an Arabic phone — FIXED
+
+Every string on `ui_materials_screen` was a literal: the header, both tabs, the detail line, and
+the Done button, which had no label at all and was a bare coloured bar. The mod ships
+`require_bilingual`, 422 paired keys, and a tooling test for `%s` arity, so this screen was the
+one surface outside that guarantee.
+
+Fixed by adding `text::ui_args` (a `ui.*` key with arguments; `tr` would double the prefix) and
+ten keys with matching `%s` counts. The count at the right of a row is a bare number now: it used
+to print `OK 100`, and "OK" is an English word in an Arabic row.
+
+## S3 — the last vanilla greys clashed with the warm palette — FIXED
+
+`TAB_ON`, `TAB_OFF` and `DONE_BG` were still `0xFF_C6C6C6` / `0xFF_747474` / `0xFF_8B8B8B` while
+the panel, rows and dashboard had moved to the warm slate. Retuned to slate and olive.
+
+## Found by CI, not by reading (worth recording)
+
+- `Op::Text` takes `Text`, not `String`; the count needed a wrapper at the call site.
+- Making the screen localised turned `Material::badge` and `Material::details` into dead code,
+  which is an error under `-D warnings`. Both removed; their tests now assert the numbers the
+  screen draws rather than the sentences they used to build.
+
+## Still open after this pass
+
+- The icon rotation seed is still the row index, so the same item changes render between pages.
+- `docs/ROADMAP.md` and `CHANGELOG.md` carry historical counts (380 keys, 79 tests) that were
+  correct when written; they are history, not claims about HEAD, so they are left alone.
+- The `M`/`N` keys are documented in both READMEs but not in `mod.json`'s summary.
