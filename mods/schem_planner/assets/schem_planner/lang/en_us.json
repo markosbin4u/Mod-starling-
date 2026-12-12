@@ -430,7 +430,6 @@
   "schem_planner.ui.mat_short_generic": "%s short",
   "schem_planner.ui.mat_badge_ok": "OK %s",
   "schem_planner.ui.mat_header": "%s blocks  %s short  %s total",
-  "schem_planner.ui.mat_done": "Done",
   "schem_planner.msg.welcome": "Litematica is ready. Put a .litematic in config/schematics, then tap [Open menu] and Load - or type /schemlocal to list the files already on your phone.",
   "schem_planner.msg.welcome_btn": "[Open menu]",
   "schem_planner.msg.welcome_folder": "[Where do files go?]"

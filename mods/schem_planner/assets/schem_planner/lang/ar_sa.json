@@ -430,7 +430,6 @@
   "schem_planner.ui.mat_short_generic": "ناقص %s",
   "schem_planner.ui.mat_badge_ok": "تم %s",
   "schem_planner.ui.mat_header": "%s نوع  %s ناقص  %s إجمالي",
-  "schem_planner.ui.mat_done": "تمّ",
   "schem_planner.msg.welcome": "Litematica جاهز. ضع ملف .litematic في config/schematics ثم اضغط [افتح القائمة] وLoad — أو اكتب /schemlocal لعرض الملفات الموجودة على هاتفك.",
   "schem_planner.msg.welcome_btn": "[افتح القائمة]",
   "schem_planner.msg.welcome_folder": "[أين أضع الملفات؟]"
