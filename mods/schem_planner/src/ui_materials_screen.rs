@@ -165,8 +165,14 @@ impl Layout {
         let list_x = panel[0] + PAD;
         let list_w = (panel[2] - PAD * 2.0).max(0.0);
         let list_y = panel[1] + HEADER_H + PAD;
-        let mut rows = Vec::with_capacity(PER_PAGE);
-        for index in 0..PER_PAGE {
+        // A short window cannot fit nine rows, and on a phone it is short: `natural` is 248 pixels
+        // against a 180-pixel screen. Rows that do not fit are dropped rather than drawn over the
+        // Done bar, where they would swallow its taps. The page size is the same either way, so
+        // paging is unaffected; only the visible tail of the page is cut.
+        let room_below = (panel[1] + panel[3] - FOOTER_H - PAD - list_y).max(0.0);
+        let visible = (((room_below + GAP) / (ROW_H + GAP)).floor() as usize).min(PER_PAGE);
+        let mut rows = Vec::with_capacity(visible);
+        for index in 0..visible {
             rows.push([
                 list_x,
                 list_y + index as f32 * (ROW_H + GAP),
@@ -443,6 +449,25 @@ impl MaterialsScreen {
                 shadow: false,
             });
         }
+        // The footer answers the question the rows raise: which one do I gather first. It is the
+        // material with the largest shortfall, drawn with the same need / have / short line the
+        // tooltip uses, so a phone never has to open anything to find out.
+        let detail = match self
+            .model
+            .rows
+            .iter()
+            .filter(|m| m.short())
+            .max_by_key(|m| m.to_gather)
+        {
+            Some(material) => format!("{}  {}", material.name, material.details()),
+            None => "ready to build".to_string(),
+        };
+        ops.push(Op::Text {
+            text: Box::new(Text::literal(detail)),
+            at: [self.layout.done[0], self.layout.done[1] + (self.layout.done[3] - 8.0) / 2.0],
+            colour: INK_DIM,
+            shadow: true,
+        });
         let page_window = crate::materials::window(self.model.rows.len(), page);
         ops.push(Op::Text {
             text: Box::new(Text::literal(format!(
@@ -599,7 +624,8 @@ mod tests {
 
     #[test]
     fn every_row_sits_inside_the_panel_and_above_the_tabs() {
-        let layout = Layout::for_window(PHONE[0], PHONE[1]);
+        // On a tall window all nine rows fit, which is the case the list is designed for.
+        let layout = Layout::for_window(400.0, 400.0);
         assert_eq!(layout.rows.len(), PER_PAGE);
         for row in &layout.rows {
             assert!(
@@ -655,6 +681,24 @@ mod tests {
             ]),
             Some(Hit::Tab(1))
         );
+    }
+
+    #[test]
+    fn a_short_window_drops_rows_rather_than_covering_the_done_bar() {
+        let layout = Layout::for_window(PHONE[0], PHONE[1]);
+        assert!(
+            layout.rows.len() < PER_PAGE,
+            "a {}-pixel window cannot hold nine rows",
+            PHONE[1]
+        );
+        assert!(!layout.rows.is_empty(), "some rows must still show");
+        for row in &layout.rows {
+            assert!(
+                row[1] + row[3] <= layout.done[1] + 0.01,
+                "row at {row:?} reaches into the done bar at {:?}",
+                layout.done
+            );
+        }
     }
 
     #[test]
