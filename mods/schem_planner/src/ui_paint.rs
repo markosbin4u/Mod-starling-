@@ -75,7 +75,8 @@ pub const HEADER_H: f32 = 28.0;
 pub const FOOTER_H: f32 = 28.0;
 /// The inset the panel keeps from its own edge, and the room a card keeps for its label.
 pub const PAD: f32 = 10.0;
-pub const LABEL_PAD: f32 = 6.0;
+/// Where a card's label starts when the card carries a 16-pixel icon in front of it.
+pub const ICON_LABEL_PAD: f32 = 22.0;
 /// The Done bar never spans the panel: a target that wide is a mis-tap waiting to happen.
 pub const MAX_DONE_W: f32 = 150.0;
 pub const MIN_DONE_W: f32 = 84.0;
@@ -93,6 +94,11 @@ pub const GLOW_MS: u64 = 900;
 /// One thing to paint, in order.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Op {
+    /// A block icon centred on `rect`, resolved from an item id at paint time.
+    ///
+    /// Kept as data rather than drawn here so the display list stays testable: a test can assert
+    /// that row three carries `minecraft:compass` without a game to resolve it with.
+    Icon { rect: Rect, item: &'static str },
     /// Fill a rectangle flat.
     Fill(Rect, Argb),
     /// Fill a rectangle as a vertical gradient, top colour then bottom.
@@ -389,6 +395,17 @@ impl Layout {
             }
         }
 
+        // Every icon is pushed before any text at all. An icon pushed inside the label loop sat
+        // on top of the previous row's word, which the paint-order test caught.
+        for card in &self.cards {
+            if !card.row.icon.is_empty() {
+                ops.push(Op::Icon {
+                    rect: [card.rect[0] + 3.0, card.rect[1] + 4.0, 16.0, 16.0],
+                    item: card.row.icon,
+                });
+            }
+        }
+
         // Text last, so nothing is ever painted over a label.
         let title_x = self.header[0] + PAD;
         let title_y = self.header[1] + 5.0;
@@ -410,7 +427,7 @@ impl Layout {
             ops.push(Op::Text {
                 text: Box::new(card.label.clone()),
                 at: [
-                    card.rect[0] + LABEL_PAD,
+                    card.rect[0] + ICON_LABEL_PAD,
                     card.rect[1] + (card.rect[3] - TEXT_H) / 2.0,
                 ],
                 colour: if card.enabled { INK } else { INK_DIM },
@@ -428,6 +445,20 @@ impl Layout {
                 shadow: false,
             });
         }
+        // Where the player is in the list, bottom left. The competing GUI puts the current tool
+        // mode there, and it is right to: the question "what am I looking at" should not need a
+        // press to answer. The subtitle already names the loaded schematic in the header, so this
+        // line carries the page instead of repeating it.
+        ops.push(Op::Text {
+            text: Box::new(Text::literal(format!(
+                "{}/{}",
+                page.min(ui_core::PAGES - 1) + 1,
+                ui_core::PAGES
+            ))),
+            at: [self.panel[0] + 4.0, self.panel[1] + self.panel[3] - 12.0],
+            colour: INK_DIM,
+            shadow: true,
+        });
         ops.push(Op::Text {
             text: Box::new(Text::translate("gui.done", Vec::new())),
             at: [
@@ -478,7 +509,16 @@ pub fn inside(rect: Rect, at: [f32; 2]) -> bool {
 /// than a flat string: that is what lets a card's label come from the translation table, so the
 /// panel reads in Arabic on an Arabic phone. A refused draw leaves that one call out and keeps
 /// the rest, so a canvas that dislikes a rectangle still shows the others.
-pub fn paint_ops(draw: &mut dyn DrawContext, ops: &[Op]) {
+/// Paint `ops`, and let `icons` draw the block icons along with them.
+///
+/// A `DrawContext` cannot resolve an item id — that needs a host — so the caller that has one
+/// passes a painter. It runs inside the same `draw_gui` group, which means the icons land in the
+/// panel's pose and scissor rather than in a second pass over the window.
+pub fn paint_ops_with(
+    draw: &mut dyn DrawContext,
+    ops: &[Op],
+    icons: &mut dyn FnMut(&mut dyn mod_api::GuiCanvas, Rect, &'static str),
+) {
     let _ = draw.draw_gui(&mut |canvas| {
         for op in ops {
             match op {
@@ -507,6 +547,11 @@ pub fn paint_ops(draw: &mut dyn DrawContext, ops: &[Op]) {
                     shadow,
                 } => {
                     let _ = canvas.text(text.as_ref(), *at, *colour, *shadow);
+                }
+                Op::Icon { rect, item } => {
+                    // The painter resolves the id through the host it closed over and draws with
+                    // `canvas.item`, at the rect's top-left.
+                    icons(canvas, *rect, item);
                 }
             }
         }
@@ -547,6 +592,9 @@ pub struct Dashboard {
     subtitle: Text,
     /// One translated label per `ui_core::ROWS` entry, kept so a tab press can re-label.
     labels: Vec<Text>,
+    /// Every row's icon, resolved once. A missing id is cached as `None` too, so an id this
+    /// version does not have is not looked up every frame.
+    icons: std::collections::HashMap<&'static str, Option<mod_api::ItemKey>>,
     /// The page on show. Changing it rebuilds the layout, which is cheap and keeps one code path.
     page: usize,
     /// The window size from the last frame, so a tab press can re-lay out without a draw call.
@@ -574,6 +622,7 @@ impl Dashboard {
             title,
             subtitle,
             labels,
+            icons: std::collections::HashMap::new(),
             page: 0,
             window: [0.0; 2],
             clock_ms: 0,
@@ -595,7 +644,7 @@ impl ScreenWidget for Dashboard {
 
     fn render(
         &mut self,
-        _host: &dyn ClientHost,
+        host: &dyn ClientHost,
         draw: &mut dyn DrawContext,
         mouse: [f32; 2],
         _hovered: bool,
@@ -616,7 +665,22 @@ impl ScreenWidget for Dashboard {
             self.page,
             self.clock_ms,
         );
-        paint_ops(draw, &ops);
+        // Resolving an id needs the host, so the icons are drawn here rather than inside
+        // `paint_ops`. Each distinct id is looked up once and kept for the screen's lifetime:
+        // twelve rows, not twelve lookups a frame.
+        // The cache lives on the widget, so the second frame onward is a hash lookup per row.
+        let mut icons = std::mem::take(&mut self.icons);
+        paint_ops_with(draw, &ops, &mut |canvas, rect, item| {
+            let key = *icons.entry(item).or_insert_with(|| {
+                mod_api::Identifier::parse(item)
+                    .ok()
+                    .and_then(|id| mod_api::ItemIdLookup::item_key_of(host, &id))
+            });
+            if let Some(key) = key {
+                let _ = canvas.item(&mod_api::ItemStack::of(key), [rect[0], rect[1]], 0);
+            }
+        });
+        self.icons = icons;
     }
 
     fn mouse_clicked(
@@ -811,6 +875,7 @@ mod tests {
         for op in &ops {
             let rect = match op {
                 Op::Fill(rect, _) | Op::Gradient(rect, ..) | Op::Surface { rect, .. } => *rect,
+                Op::Icon { rect, .. } => *rect,
                 Op::Text { .. } => continue,
             };
             assert!(
@@ -819,7 +884,9 @@ mod tests {
                 rect
             );
         }
-        // Text comes after every fill, so a label can never be painted over.
+        // Text comes after every fill and every icon, so a label can never be painted over.
+        // Icons are drawn before the labels on purpose and are not text, so they count as
+        // "below the text" here rather than as something drawn on top of it.
         let last_fill = ops
             .iter()
             .rposition(|op| !matches!(op, Op::Text { .. }))
@@ -828,7 +895,10 @@ mod tests {
             .iter()
             .position(|op| matches!(op, Op::Text { .. }))
             .unwrap_or(usize::MAX);
-        assert!(first_text > last_fill, "a fill is painted over the text");
+        assert!(
+            first_text > last_fill,
+            "a fill or an icon is painted over the text"
+        );
     }
 
     #[test]
@@ -866,6 +936,60 @@ mod tests {
             ops.iter()
                 .any(|op| matches!(op, Op::Surface { top, .. } if *top == CARD_OFF)),
             "a disabled card painted as enabled"
+        );
+    }
+
+    #[test]
+    fn every_card_carries_an_icon_the_way_the_other_gui_does() {
+        let layout = Layout::page(0, PHONE[0], PHONE[1]);
+        for card in &layout.cards {
+            assert!(
+                card.row.icon.starts_with("minecraft:"),
+                "row {:?} has no icon",
+                card.row.label
+            );
+        }
+        let ops = layout.paint(
+            PHONE,
+            [0.0, 0.0],
+            &Text::literal("t"),
+            &Text::literal("s"),
+            0,
+            0,
+        );
+        let icons = ops
+            .iter()
+            .filter(|op| matches!(op, Op::Icon { .. }))
+            .count();
+        assert_eq!(
+            icons,
+            crate::ui_paint::ROWS_PER_PAGE,
+            "a page does not draw one icon per card"
+        );
+    }
+
+    #[test]
+    fn an_icon_sits_left_of_its_label_and_never_over_it() {
+        let layout = Layout::page(0, PHONE[0], PHONE[1]);
+        let ops = layout.paint(
+            PHONE,
+            [0.0, 0.0],
+            &Text::literal("t"),
+            &Text::literal("s"),
+            0,
+            0,
+        );
+        let card = &layout.cards[0];
+        let icon_right = ops
+            .iter()
+            .find_map(|op| match op {
+                Op::Icon { rect, .. } => Some(rect[0] + rect[2]),
+                _ => None,
+            })
+            .expect("an icon");
+        assert!(
+            icon_right <= card.rect[0] + ICON_LABEL_PAD,
+            "the icon overlaps the label"
         );
     }
 

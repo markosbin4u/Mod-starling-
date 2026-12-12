@@ -519,6 +519,9 @@ impl ScreenWidget for MaterialsScreen {
                     } => {
                         let _ = canvas.text(text.as_ref(), *at, *colour, *shadow);
                     }
+                    // This grid draws its own icons from the model below, so a display-list
+                    // icon would be a second copy of the same picture.
+                    Op::Icon { .. } => {}
                 }
             }
             self.paint_icons(canvas, host, page)
