@@ -258,6 +258,9 @@ fn client_missing(
 
 /// Pure aim → request selection (`easyPlaceFirst = true` via `trace_ray`), plus vanilla support-face
 /// / replaceable-click fallbacks for exact edge grazes where a diagonal DDA step skips `hit + face`.
+/// Finds a neighbour a floating block can lean on, and the direction the click travels.
+pub(crate) type FloatingAnchor<'a> = &'a dyn Fn([i32; 3]) -> Option<([i32; 3], [i32; 3])>;
+
 #[allow(clippy::too_many_arguments)] // aim, range, two world lookups and two callbacks
 pub(crate) fn pick_request(
     layer: LayerMode,
@@ -267,7 +270,7 @@ pub(crate) fn pick_request(
     max_dist: f64,
     crosshair: Option<([i32; 3], [i32; 3], f64)>,
     // Optional: when the target has nothing to lean on, this finds a neighbour that does.
-    floating: Option<&dyn Fn([i32; 3]) -> Option<([i32; 3], [i32; 3])>>,
+    floating: Option<FloatingAnchor<'_>>,
     mut missing: impl FnMut([i32; 3]) -> bool,
 ) -> Option<EasyPlaceRequest> {
     if load_id == 0 || !max_dist.is_finite() || max_dist <= 0.0 {
@@ -642,13 +645,14 @@ mod tests {
     fn a_floating_aim_with_no_support_is_refused_until_it_is_enabled() {
         // Aiming at a cell that nothing holds: the ordinary path finds no support face, so the
         // request is dropped. With a floating resolver it is placed against the floor below.
-        let floor = [0, 63, 2];
-        let aim = Some(([0, 64, 2], [0, -1, 0], 1.0));
+        // Aiming up at a cell with nothing below or beside it: no face of it touches a block,
+        // which is the one case the ordinary path cannot place and floating exists for.
+        let aim = Some(([0, 64, 2], [0, 1, 0], 1.0));
         let refused = pick_request(
             LayerMode::All,
             3,
-            [0.5, 65.5, 0.5],
-            [0.0, -1.0, 0.0],
+            [0.5, 63.5, 0.5],
+            [0.0, 1.0, 0.0],
             4.0,
             aim,
             None,
@@ -656,12 +660,13 @@ mod tests {
         );
         assert!(refused.is_none(), "a floating aim was placed with the feature off");
 
+        let floor = [0, 63, 2];
         let floating = |pos: [i32; 3]| crate::easy_core::floating_anchor(pos, |n| n == floor);
         let placed = pick_request(
             LayerMode::All,
             3,
-            [0.5, 65.5, 0.5],
-            [0.0, -1.0, 0.0],
+            [0.5, 63.5, 0.5],
+            [0.0, 1.0, 0.0],
             4.0,
             aim,
             Some(&floating),
