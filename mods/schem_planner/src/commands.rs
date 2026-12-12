@@ -625,6 +625,30 @@ fn help(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation
     Ok(1)
 }
 
+/// The one unprompted message: how to start, with a button that opens the menu and one that
+/// answers the only other question a new player has (where the files go).
+fn send_welcome(host: &mut dyn ServerHost, player: PlayerRef) {
+    let lines = vec![
+        tr0(
+            "msg.welcome",
+            "Litematica is ready. Put a .litematic in config/schematics, then tap [Open menu] and Load - or type /schemlocal to list the files already on your phone.",
+        ),
+        row(vec![
+            run_button(
+                tr0("msg.welcome_btn", "[Open menu]"),
+                "/schem".into(),
+                GOLD,
+            ),
+            run_button(
+                tr0("msg.welcome_folder", "[Where do files go?]"),
+                "/schem folder".into(),
+                AQUA,
+            ),
+        ]),
+    ];
+    send(host, Some(player), lines);
+}
+
 fn folder(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
     guard(shared, host)?;
     let player = cmd.player();
@@ -3174,18 +3198,54 @@ fn restore_failed(file: &str, reason: &str) -> Text {
 }
 
 /// Restores a saved row on login if its file still exists in `config/schematics`.
+/// Whether a player who has just joined should be told how to start.
+///
+/// A new player is dropped into a world with a mod they have never used and no schematic loaded,
+/// and the mod says nothing: the sidebar stays empty, the ghost is not there, and the only hint
+/// lives inside a panel they have to know to open. This is the one message in the mod that is
+/// sent *unprompted*, so it is deliberately narrow: only when nothing is saved for this player,
+/// only once per join, and only a hint that is a single tap away from working.
+///
+/// Kept as a plain predicate so `cargo test` covers it without a host.
+pub fn should_welcome(
+    has_session: bool,
+    has_saved: bool,
+    restore_on_join: bool,
+    already_said_hello: bool,
+) -> bool {
+    // A player with a saved schematic is greeted by the restore itself, and a player with a live
+    // session in this process is mid-build, not new.
+    restore_on_join && !has_session && !has_saved && !already_said_hello
+}
+
 pub fn restore_on_join(
     shared: &Arc<Shared>,
     host: &mut dyn ServerHost,
     player: PlayerRef,
     prefs: Prefs,
 ) -> bool {
-    if !prefs.restore_on_join {
-        return false;
-    }
     let uuid = player.uuid();
     let mut store = Store::lock(&shared.store);
     store.ensure_saved_loaded(host);
+    // The welcome is decided here, where both facts live, but sent after the lock is dropped:
+    // chatting while the store is held is what every deadlock in this mod would look like.
+    let welcome = should_welcome(
+        store.sessions.contains_key(&uuid),
+        store.saved.contains_key(&uuid),
+        prefs.restore_on_join,
+        store.welcomed.contains(&uuid),
+    );
+    if welcome {
+        store.welcomed.insert(uuid);
+    }
+    drop(store);
+    if welcome {
+        send_welcome(host, player);
+    }
+    let mut store = Store::lock(&shared.store);
+    if !prefs.restore_on_join {
+        return false;
+    }
     if store.sessions.contains_key(&uuid) {
         return false;
     }
@@ -3338,6 +3398,20 @@ mod tests {
         assert_eq!(export_extension(None), Ok("json"));
         assert_eq!(export_extension(Some("markdown")), Ok("md"));
         assert!(export_extension(Some("exe")).is_err());
+    }
+
+    #[test]
+    fn a_new_player_is_told_how_to_start_exactly_once() {
+        // Nothing saved, nothing live, never said hello: that is the one case.
+        assert!(should_welcome(false, false, true, false));
+        // Said already this run: a respawn or a dimension change is not a new player.
+        assert!(!should_welcome(false, false, true, true));
+        // A saved schematic greets them by restoring itself.
+        assert!(!should_welcome(false, true, true, false));
+        // A live session is a builder mid-build.
+        assert!(!should_welcome(true, false, true, false));
+        // The player turned restore-on-join off, so they get no unprompted chat either.
+        assert!(!should_welcome(false, false, false, false));
     }
 
     #[test]

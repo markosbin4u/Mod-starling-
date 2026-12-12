@@ -1059,6 +1059,12 @@ pub struct Store {
     pub tick: u64,
     pub warned_unsupported_version: bool,
     pub next_load_id: u32,
+    /// Players already sent the one unprompted welcome this run.
+    ///
+    /// Not persisted on purpose: it stops the message repeating within a session (a respawn, a
+    /// dimension change, a rejoin), but a player who joins tomorrow and still has nothing loaded
+    /// should see the hint again rather than never again.
+    pub welcomed: std::collections::BTreeSet<u128>,
 }
 
 impl Store {

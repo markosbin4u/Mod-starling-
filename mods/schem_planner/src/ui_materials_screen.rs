@@ -631,9 +631,11 @@ impl MaterialsScreen {
             let stack = ItemStack::of(key);
             // At the left of the row, centred in its 18-pixel height.
             let at = [rect[0] + 2.0, rect[1] + (rect[3] - ICON) / 2.0];
-            // A per-row seed keeps identical items from being drawn at the same rotation, which
-            // is what makes a row of stone read as distinct slots in the inventory.
-            let _ = canvas.item(&stack, at, index as i32);
+            // Seed from the material, not from the row: a row index means the same block draws
+            // at a different angle on page two than on page one, for no reason a player can see.
+            // A stable per-id seed keeps a block's picture identical wherever it appears.
+            let seed = material.id.bytes().fold(0i32, |acc, b| acc.wrapping_mul(31).wrapping_add(i32::from(b)));
+            let _ = canvas.item(&stack, at, seed.abs());
         }
         Ok(())
     }
