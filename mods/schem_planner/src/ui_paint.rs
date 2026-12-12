@@ -463,6 +463,8 @@ pub enum Hit {
     Tab(usize),
     /// The Done bar: close, run nothing.
     Done,
+    /// An icon on the materials grid, by its index within the page.
+    Material(usize),
 }
 
 /// Whether `at` is inside `rect`, with `rect` as `[x, y, width, height]`.

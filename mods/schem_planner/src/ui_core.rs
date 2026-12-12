@@ -84,7 +84,7 @@ pub const ROWS: [Row; 12] = [
     },
 ];
 
-/// How many pages the rows span.
+/// How many pages the rows span: six rows a page.
 pub const PAGES: usize = 2;
 
 /// The tab label for each page: what kind of job lives there.
