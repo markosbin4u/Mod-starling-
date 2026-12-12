@@ -893,6 +893,7 @@ impl HoloSync {
             easy_on: false,
             easy_floating: false,
             easy_hold: true,
+            easy_floating: false,
             easy_reach: 0,
             focus_y: 0,
             alpha_override: 0,

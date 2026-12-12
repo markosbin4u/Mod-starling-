@@ -385,6 +385,7 @@ impl LocalWant {
             // No channel means no request can ever be answered: keep the hand vanilla.
             easy_on: false,
             easy_hold: false,
+            easy_floating: false,
             easy_reach: prefs.auto_reach_tenths as u8,
             focus_y: self.layer_a,
             alpha_override: 0,
@@ -2037,6 +2038,7 @@ mod tests {
             frame_mode: FrameMode::Box as u8,
             easy_on: true,
             easy_hold: true,
+            easy_floating: false,
             easy_reach: 45,
             focus_y: 70,
             alpha_override: 0,

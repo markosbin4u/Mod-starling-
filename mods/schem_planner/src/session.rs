@@ -850,6 +850,7 @@ impl Session {
             frame_mode: self.effective_holo_frame(prefs) as u8,
             easy_on: self.effective_easy_place(prefs),
             easy_hold: self.effective_easy_hold(prefs),
+            easy_floating: prefs.easy_place_floating,
             easy_reach: prefs.auto_reach_tenths as u8,
             focus_y: self.focus_y(),
             alpha_override: self

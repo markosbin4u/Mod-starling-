@@ -671,11 +671,11 @@ mod tests {
     fn pick_request_rejects_zero_generation_misses_and_bad_ranges() {
         let yes = |_: [i32; 3]| true;
         assert_eq!(
-            pick_request(LayerMode::All, 0, [0.5; 3], [0.0, 0.0, 1.0], 5.0, None, yes),
+            pick_request(LayerMode::All, 0, [0.5; 3], [0.0, 0.0, 1.0], 5.0, None, None, yes),
             None
         );
         assert_eq!(
-            pick_request(LayerMode::All, 1, [0.5; 3], [0.0, 0.0, 1.0], f64::NAN, None, yes),
+            pick_request(LayerMode::All, 1, [0.5; 3], [0.0, 0.0, 1.0], f64::NAN, None, None, yes),
             None
         );
         assert_eq!(
