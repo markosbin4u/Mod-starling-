@@ -205,7 +205,8 @@ mod tests {
         assert_eq!(
             line_for(Row {
                 label: "x",
-                command: ""
+                command: "",
+                icon: "",
             }),
             None
         );

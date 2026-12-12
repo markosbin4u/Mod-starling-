@@ -646,7 +646,7 @@ impl ScreenWidget for Dashboard {
 
     fn render(
         &mut self,
-        _host: &dyn ClientHost,
+        host: &dyn ClientHost,
         draw: &mut dyn DrawContext,
         mouse: [f32; 2],
         _hovered: bool,
