@@ -173,6 +173,17 @@ impl EasyPlaceHub {
                 dir,
                 max_dist,
                 ch,
+                // Floating placement is off unless the player turned it on, so the ordinary path
+                // is unchanged for everyone else.
+                if sync.easy_floating() {
+                    Some(&|pos: [i32; 3]| {
+                        crate::easy_core::floating_anchor(pos, |neighbour| {
+                            !level.block_state(read, neighbour).is_air()
+                        })
+                    })
+                } else {
+                    None
+                },
                 |pos| client_missing(read, level, index, &st.slots, pos),
             )?;
             Some((req, sync.easy_hold))
@@ -249,6 +260,8 @@ pub(crate) fn pick_request(
     dir: [f64; 3],
     max_dist: f64,
     crosshair: Option<([i32; 3], [i32; 3], f64)>,
+    // Optional: when the target has nothing to lean on, this finds a neighbour that does.
+    floating: Option<&dyn Fn([i32; 3]) -> Option<([i32; 3], [i32; 3])>>,
     mut missing: impl FnMut([i32; 3]) -> bool,
 ) -> Option<EasyPlaceRequest> {
     if load_id == 0 || !max_dist.is_finite() || max_dist <= 0.0 {
@@ -288,8 +301,20 @@ pub(crate) fn pick_request(
         face,
         load_id,
     };
-    support_face_for(req.pos, req.face)?;
-    req.valid().then_some(req)
+    // The ordinary path: the clicked face has a solid neighbour behind it.
+    if support_face_for(req.pos, req.face).is_some() {
+        return req.valid().then_some(req);
+    }
+    // Nothing under the aim. With floating placement on, lean the block on any neighbour that can
+    // take it, which is how a lamp on a chain or an overhang gets built at all.
+    let (anchor_pos, anchor_face) = (floating?)(req.pos)?;
+    let floating_req = EasyPlaceRequest {
+        pos: anchor_pos,
+        face: anchor_face,
+        load_id,
+    };
+    support_face_for(floating_req.pos, floating_req.face)?;
+    floating_req.valid().then_some(floating_req)
 }
 
 struct ServerGate {
@@ -545,6 +570,8 @@ mod tests {
             [0.0, 0.0, 1.0],
             5.0,
             Some(([0, 64, 5], [0, 0, -1], 4.2)),
+            None,
+            None,
             |pos| wanted.contains(&pos),
         )
         .unwrap();
@@ -569,6 +596,8 @@ mod tests {
             [0.0, 0.0, 1.0],
             5.0,
             Some(([0, 65, 3], [0, 0, -1], 2.2)),
+            None,
+            None,
             |pos| pos == [0, 65, 2],
         );
         assert_eq!(none, None);
@@ -582,6 +611,8 @@ mod tests {
             [0.0, -1.0, 0.0],
             0.15,
             Some(([0, 63, 0], [0, 1, 0], 0.1)),
+            None,
+            None,
             |pos| pos == [0, 64, 0],
         )
         .unwrap();
@@ -597,6 +628,8 @@ mod tests {
             [0.01, -1.0, 0.0],
             4.5,
             Some(([0, 65, 0], [0, 1, 0], 0.9)),
+            None,
+            None,
             |pos| pos == [0, 65, 0],
         )
         .unwrap();

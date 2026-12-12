@@ -855,6 +855,8 @@ pub struct HoloSync {
     pub easy_on: bool,
     /// Server `easy_place_hold` setting (default ON): hold Use keeps placing every vanilla repeat.
     pub easy_hold: bool,
+    /// Easy Place may lean a block on any neighbour when nothing is under it.
+    pub easy_floating: bool,
     /// Configured reach in tenths (`20..=50`; `0` in a cleared snapshot means the 4.5 default).
     pub easy_reach: u8,
     /// Current build/tracked layer `Y`, used for the single ring when `layer_kind` is `All`.
@@ -889,6 +891,7 @@ impl HoloSync {
             tint_mode: TintMode::Balanced as u8,
             frame_mode: FrameMode::Off as u8,
             easy_on: false,
+            easy_floating: false,
             easy_hold: true,
             easy_reach: 0,
             focus_y: 0,
@@ -947,6 +950,11 @@ impl HoloSync {
 
     pub fn layer(&self) -> LayerMode {
         decode_layer(self.layer_kind, self.layer_a, self.layer_b)
+    }
+
+    /// Whether Easy Place may set a block that has nothing under it.
+    pub fn easy_floating(&self) -> bool {
+        self.easy_floating
     }
 
     pub fn easy_reach_tenths(&self) -> u32 {

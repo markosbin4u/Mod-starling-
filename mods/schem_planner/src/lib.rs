@@ -131,6 +131,9 @@ pub struct Settings {
     easy_place_allow: OnceLock<SettingKey>,
     easy_place_default: OnceLock<SettingKey>,
     easy_place_hold: OnceLock<SettingKey>,
+    /// Allow Easy Place to set a block that floats, fixing it to the nearest neighbour that can
+    /// support it. Off by default: it changes what a click does, so a player opts in.
+    easy_place_floating: OnceLock<SettingKey>,
 }
 
 pub struct Shared {
@@ -280,6 +283,7 @@ impl Shared {
             easy_place_allow: flag(host, &st.easy_place_allow, d.easy_place_allow),
             easy_place_default: flag(host, &st.easy_place_default, d.easy_place_default),
             easy_place_hold: flag(host, &st.easy_place_hold, d.easy_place_hold),
+            easy_place_floating: flag(host, &st.easy_place_floating, d.easy_place_floating),
         }
     }
 }
@@ -769,6 +773,18 @@ impl Hooks for SchemPlanner {
             ),
         );
         let _ = r.categorize_setting("easy_place_hold", CAT_AUTO);
+        remember(
+            &s.easy_place_floating,
+            r.register_setting(
+                SettingSpec::toggle(
+                    "easy_place_floating",
+                    "schem_planner.settings.easy_place_floating",
+                    d.easy_place_floating,
+                )
+                .tooltip("schem_planner.settings.easy_place_floating.tooltip"),
+            ),
+        );
+        let _ = r.categorize_setting("easy_place_floating", CAT_AUTO);
 
         self.shared.holo.register_payload(r);
         self.shared.controls.register(r, &self.shared);

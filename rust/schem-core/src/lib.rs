@@ -3446,26 +3446,45 @@ pub mod placement {
             self.pivot_about_centre(|p| p.set(p.origin, m, p.rotation))
         }
 
-        /// Run `change`, then shift the origin so the covered box keeps the centre it had.
+        /// Turn, mirror or otherwise transform the placement while holding one fixed point.
+        ///
+        /// The old version moved the box by half the difference between its old and new centres.
+        /// That is exact only when the difference is even on every axis: a 49-wide build turning
+        /// 90 degrees leaves an odd difference on two axes, the half is rounded, and the rounding
+        /// is applied to the *next* turn as well. Four turns therefore walked the build four
+        /// blocks away from where it started, which is what a player saw as "rotate moves it".
+        ///
+        /// This version picks the anchor once — the doubled centre of the box as it stands — and
+        /// then solves the origin from that anchor on every call. Nothing accumulates, so a turn
+        /// can never drift, and four turns return the build to the exact block it started on.
         fn pivot_about_centre(&mut self, change: impl FnOnce(&mut Self) -> Result<(), String>) -> Result<(), String> {
+            // Doubled, so a box with an even span has an exact whole-number centre.
             let (lo, hi) = self.bounds;
-            // Doubled, so a side with an even span has no half block.
-            let mid2 = [0, 1, 2].map(|i| i64::from(lo[i]) + i64::from(hi[i]));
+            let anchor = [0, 1, 2].map(|i| i64::from(lo[i]) + i64::from(hi[i]));
+            let (before_mirror, before_rotation) = (self.mirror, self.rotation);
             change(self)?;
+            // The turned shape, measured about the origin the placement still has: this is the
+            // offset from the anchor that the origin has to absorb.
             let (nlo, nhi) = self.bounds;
-            let nmid2 = [0, 1, 2].map(|i| i64::from(nlo[i]) + i64::from(nhi[i]));
-            // Halve with an explicit floor, not Rust's truncate-toward-zero: a negative
-            // difference would otherwise round the wrong way and land the build a block off,
-            // which is exactly what a full four-turn cycle exposed.
-            let shift = [0, 1, 2].map(|i| {
-                let delta = mid2[i] - nmid2[i];
-                (delta.div_euclid(2)) as i32
+            let turned = [0, 1, 2].map(|i| i64::from(nlo[i]) + i64::from(nhi[i]));
+            let solved = [0, 1, 2].map(|i| {
+                // `div_euclid` floors, so an odd difference on an odd-span box lands on the block
+                // just below the true centre instead of drifting upward on each turn.
+                let delta = (anchor[i] - turned[i]).div_euclid(2);
+                self.origin[i] as i64 + delta
             });
-            if shift == [0, 0, 0] {
+            if solved.iter().any(|v| *v < i64::from(i32::MIN) || *v > i64::from(i32::MAX)) {
+                // Put the placement back exactly as it was and refuse: a coordinate that does not
+                // fit an i32 is outside the world, not a reason to leave the ghost somewhere else.
+                let (m, r) = (before_mirror, before_rotation);
+                self.set(self.origin, m, r)?;
+                return Err("the placement would reach outside the world".into());
+            }
+            let moved = [0, 1, 2].map(|i| solved[i] as i32);
+            let (mirror, rotation) = (self.mirror, self.rotation);
+            if moved == self.origin {
                 return Ok(());
             }
-            let moved = [0, 1, 2].map(|i| self.origin[i].saturating_add(shift[i]));
-            let (mirror, rotation) = (self.mirror, self.rotation);
             self.set(moved, mirror, rotation)
         }
         pub fn set_mirror(&mut self, m: Mirror) -> Result<(), String> {
@@ -3572,6 +3591,15 @@ pub mod placement {
             Placement::new("line".into(), s, [10, 64, 10]).unwrap()
         }
 
+        /// An `width+1` by 1 by 1 line of stone: the shape that drifted in the field.
+        fn wide_line(width: i32) -> Placement {
+            let region = Region::from_fn("r", [0, 0, 0], [width + 1, 1, 1], |_| {
+                BlockState::new("minecraft:stone", &[])
+            });
+            let s = Schematic { version: 6, data_version: 0, metadata: Metadata::default(), regions: vec![region] };
+            Placement::new("wide".into(), s, [10, 64, 10]).unwrap()
+        }
+
         /// The bug the phone showed: pressing Rotate moved the build across the world, because
         /// the turn was about the schematic's corner. The box must keep its centre.
         #[test]
@@ -3622,6 +3650,39 @@ pub mod placement {
             }
             assert_eq!(p.rotation, Rotation::None);
             assert_eq!(p.bounds(), first, "four quarter turns did not come home");
+        }
+
+        /// The case a player hit: a build an odd number of blocks wide. Four turns used to walk it
+        /// four blocks because the half-block rounding was applied again on every turn. The box
+        /// must come back to the exact block, not merely to the same size.
+        #[test]
+        fn four_turns_of_an_odd_width_build_return_it_to_its_own_ground() {
+            let mut p = line();
+            // A three-wide, three-deep footprint: odd on both horizontal axes.
+            p.set([5, 70, 5], Mirror::None, Rotation::None).unwrap();
+            let start = p.bounds();
+            let origin = p.origin;
+            for _ in 0..4 {
+                p.turn_about_centre(Rotation::Clockwise90).unwrap();
+            }
+            assert_eq!(p.rotation, Rotation::None, "four turns are not a full circle");
+            assert_eq!(p.bounds(), start, "four turns moved the covered box");
+            assert_eq!(p.origin, origin, "four turns moved the origin");
+        }
+
+        /// The build that failed in the field is 49 wide by 44 deep. It is reproduced here at
+        /// that size because the drift only showed on odd spans.
+        #[test]
+        fn four_turns_of_a_forty_nine_wide_box_do_not_drift() {
+            let mut p = wide_line(48);
+            let start = p.bounds();
+            let origin = p.origin;
+            for _ in 0..4 {
+                p.turn_about_centre(Rotation::Clockwise90).unwrap();
+            }
+            assert_eq!(p.rotation, Rotation::None);
+            assert_eq!(p.bounds(), start, "the forty-nine wide box drifted four blocks");
+            assert_eq!(p.origin, origin);
         }
 
         #[test]

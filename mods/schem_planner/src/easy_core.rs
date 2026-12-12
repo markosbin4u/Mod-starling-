@@ -140,6 +140,46 @@ pub fn support_face_for(target: [i32; 3], face: [i32; 3]) -> Option<([i32; 3], m
     Some((support, bf))
 }
 
+/// When `target` has nothing to lean on, put the click on a neighbour that does.
+///
+/// Vanilla refuses a placement whose support face is adjacent to nothing, and so did this mod —
+/// there was no way at all to set a block in mid-air, which a build with an overhang or a lamp on
+/// a chain needs. This finds a face of `target` whose opposite neighbour is a solid block and
+/// returns that neighbour and the face of it to click, so the game places the block into `target`
+/// through a legal face.
+///
+/// The order matters: down first, because a floor is what a builder means when they aim at air
+/// under a wall; then the four sides; up last. `solid` is asked about a block and answers whether
+/// it gives a placement face — a caller passes its own world lookup.
+pub fn floating_anchor(
+    target: [i32; 3],
+    solid: impl Fn([i32; 3]) -> bool,
+) -> Option<([i32; 3], [i32; 3])> {
+    if !valid_block_pos(target) {
+        return None;
+    }
+    // Down first: a floor is what a builder means when they aim at air under a wall. Then the
+    // four sides, and a ceiling last, which is the least useful way to prop a block up.
+    const ORDER: [[i32; 3]; 6] = [
+        [0, -1, 0],
+        [1, 0, 0],
+        [-1, 0, 0],
+        [0, 0, 1],
+        [0, 0, -1],
+        [0, 1, 0],
+    ];
+    for step in ORDER {
+        let neighbour = step_pos(target, step)?;
+        if !solid(neighbour) {
+            continue;
+        }
+        // The offset back towards the target is the direction the click travels, which is the
+        // shape `EasyPlaceRequest::face` holds.
+        return Some((neighbour, step.map(|v| -v)));
+    }
+    None
+}
+
 /// Vanilla `Entity.calculateViewVector`: `yaw = 0` looks `+Z`, `yaw = 90` looks `-X`, negative
 /// `pitch` looks up (`pitch = -90` → `+Y`).
 pub fn look_direction(yaw_deg: f32, pitch_deg: f32) -> Option<[f64; 3]> {
@@ -523,5 +563,43 @@ mod tests {
         st.record_placed(2);
         assert_eq!(st.placed_total, 2);
         assert!(st.notice.is_none());
+
+    #[test]
+    fn a_floating_block_leans_on_the_floor_below_it() {
+        let floor = [5, 63, 5];
+        let found = floating_anchor([5, 64, 5], |p| p == floor).expect("a floor below");
+        assert_eq!(found.0, floor, "the floor block is the anchor");
+        assert_eq!(found.1, [0, 1, 0], "the click travels up into the gap");
+    }
+
+    #[test]
+    fn a_wall_beside_the_gap_is_the_next_choice() {
+        // Nothing below, a wall to the east: the anchor is that wall.
+        let wall = [6, 64, 5];
+        let found = floating_anchor([5, 64, 5], |p| p == wall).expect("a wall beside");
+        assert_eq!(found.0, wall);
+        assert_eq!(found.1, [-1, 0, 0], "the click travels west into the gap");
+    }
+
+    #[test]
+    fn a_ceiling_is_a_last_resort() {
+        let ceiling = [5, 65, 5];
+        let found = floating_anchor([5, 64, 5], |p| p == ceiling).expect("a ceiling above");
+        assert_eq!(found.1, [0, -1, 0], "the click travels down into the gap");
+    }
+
+    #[test]
+    fn a_block_with_no_neighbour_at_all_has_no_anchor() {
+        assert!(floating_anchor([5, 64, 5], |_| false).is_none());
+    }
+
+    #[test]
+    fn the_floor_wins_over_a_wall_when_both_are_there() {
+        let floor = [5, 63, 5];
+        let wall = [6, 64, 5];
+        let found = floating_anchor([5, 64, 5], |p| p == floor || p == wall).unwrap();
+        assert_eq!(found.0, floor, "a floor is what a builder means by support");
+    }
+
     }
 }
