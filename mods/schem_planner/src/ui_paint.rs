@@ -75,7 +75,6 @@ pub const HEADER_H: f32 = 28.0;
 pub const FOOTER_H: f32 = 28.0;
 /// The inset the panel keeps from its own edge, and the room a card keeps for its label.
 pub const PAD: f32 = 10.0;
-pub const LABEL_PAD: f32 = 6.0;
 /// Where a card's label starts when the card carries a 16-pixel icon in front of it.
 pub const ICON_LABEL_PAD: f32 = 22.0;
 /// The Done bar never spans the panel: a target that wide is a mis-tap waiting to happen.
@@ -413,15 +412,17 @@ impl Layout {
                 shadow: false,
             });
         }
+        // Every icon is pushed before any text. An icon drawn between two labels would sit on
+        // top of the earlier one, and the paint order test rightly calls that a fill over text.
         for card in &self.cards {
-            // The icon leads the row, the way the competing GUI does it: a phone user picks a row
-            // by its picture before reading a word. It is 16 pixels, so the label starts at 22.
             if !card.row.icon.is_empty() {
                 ops.push(Op::Icon {
                     rect: [card.rect[0] + 3.0, card.rect[1] + 4.0, 16.0, 16.0],
                     item: card.row.icon,
                 });
             }
+        }
+        for card in &self.cards {
             ops.push(Op::Text {
                 text: Box::new(card.label.clone()),
                 at: [
@@ -507,10 +508,6 @@ pub fn inside(rect: Rect, at: [f32; 2]) -> bool {
 /// than a flat string: that is what lets a card's label come from the translation table, so the
 /// panel reads in Arabic on an Arabic phone. A refused draw leaves that one call out and keeps
 /// the rest, so a canvas that dislikes a rectangle still shows the others.
-pub fn paint_ops(draw: &mut dyn DrawContext, ops: &[Op]) {
-    paint_ops_with(draw, ops, &mut |_, _, _| {});
-}
-
 /// Paint `ops`, and let `icons` draw the block icons along with them.
 ///
 /// A `DrawContext` cannot resolve an item id — that needs a host — so the caller that has one
