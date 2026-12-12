@@ -877,6 +877,7 @@ mod tests {
         for op in &ops {
             let rect = match op {
                 Op::Fill(rect, _) | Op::Gradient(rect, ..) | Op::Surface { rect, .. } => *rect,
+                Op::Icon { rect, .. } => *rect,
                 Op::Text { .. } => continue,
             };
             assert!(
