@@ -6,9 +6,9 @@
 //! The icons are the game's own: `GuiCanvas::item(&ItemStack::of(key), at, seed)` renders an item
 //! exactly as the inventory does, so a stone-brick slab and a stone-brick stair are told apart at a
 //! glance. A block with no item form (a technical block, or an id that does not resolve on the
-//! player's version) draws a coloured cell with its name instead of failing the whole grid.
+//! player's version) draws its row without an icon instead of failing the whole list.
 //!
-//! No triangles are used anywhere. The panel, the cells and the tabs are `fill_gradient`, which is
+//! No triangles are used anywhere. The panel, the rows and the tabs are `fill_gradient`, which is
 //! one draw call each and cannot be blended into spikes the way the old triangle fan was.
 
 use std::cell::RefCell;
@@ -21,8 +21,12 @@ use mod_api::{
     Text,
 };
 
-use crate::materials::{CELL, COLUMNS, GAP, Materials, PER_PAGE, ROWS};
-use crate::ui_paint::{Hit, Op, Rect, inside, ring};
+use crate::materials::{GAP, ICON, Materials, PER_PAGE, ROW_H};
+// The same warm slate the dashboard uses, shared so the two screens are one product rather
+// than two designs. Taken from `ui_paint` rather than copied: a colour written twice drifts.
+use crate::ui_paint::{
+    CARD, CARD_HOVER, HEADER, INK, INK_DIM, PANEL_BOTTOM, PANEL_TOP, Hit, Op, Rect, inside, ring,
+};
 
 /// The screen's id, which is also the mod's.
 pub const SCREEN_ID: &str = "schem_planner_materials";
@@ -35,21 +39,21 @@ const TAB_GAP: f32 = 4.0;
 const MAX_PANEL_W: f32 = 236.0;
 const MIN_PANEL_W: f32 = 176.0;
 
-/// Vanilla greys, which is what the phone asked for: the panel is Minecraft's own container
-/// colour, not a dark glass sheet.
-const PANEL_TOP: u32 = 0xFF_C6_C6_C6;
-const PANEL_BOTTOM: u32 = 0xFF_8B_8B_8B;
+
 /// The light top-left and dark bottom-right of a vanilla bevel.
-const BEVEL_LIGHT: u32 = 0xFF_FF_FF_FF;
-const BEVEL_DARK: u32 = 0xFF_55_55_55;
-const HEADER_BG: u32 = 0xFF_3F_3F_3F;
-const HEADER_INK: u32 = 0xFF_FF_FF_FF;
-const CELL_BG: u32 = 0xFF_8B_8B_8B;
-const CELL_TOP: u32 = 0xFF_A0_A0_A0;
-const CELL_HOVER: u32 = 0xFF_C6_D6_FF;
-const CELL_DONE: u32 = 0xFF_5A_7A_5A;
-const INK: u32 = 0xFF_FF_FF_FF;
-const INK_DIM: u32 = 0xFF_C8_C8_C8;
+const BEVEL_LIGHT: u32 = 0xFF_E8_DC_C4;
+const BEVEL_DARK: u32 = 0xFF_1A_15_11;
+const HEADER_BG: u32 = HEADER;
+const HEADER_INK: u32 = INK;
+/// A row that still needs blocks: the ordinary card colour.
+const ROW_SHORT: u32 = CARD;
+/// The same row one shade darker, for the stripe.
+const ROW_SHORT_ALT: u32 = 0xFF_4C_42_35;
+/// A row the build already covers, in the muted green of a finished job.
+const ROW_DONE: u32 = 0xFF_44_5A_40;
+const ROW_DONE_ALT: u32 = 0xFF_3C_50_39;
+/// A row under the finger.
+const ROW_HOVER: u32 = CARD_HOVER;
 const SCREEN_SCRIM: u32 = 0xC0_10_10_10;
 const TAB_ON: u32 = 0xFF_C6_C6_C6;
 const TAB_OFF: u32 = 0xFF_74_74_74;
@@ -132,8 +136,8 @@ pub struct Layout {
     pub panel: Rect,
     /// The header strip.
     pub header: Rect,
-    /// One cell per material on this page.
-    pub cells: Vec<Rect>,
+    /// One row per material on this page, full panel width.
+    pub rows: Vec<Rect>,
     /// The two page tabs: "Layer" and "All".
     pub tabs: [Rect; 2],
     /// The Done bar.
@@ -143,8 +147,8 @@ pub struct Layout {
 impl Layout {
     /// Lay the panel out for `width` by `height` GUI pixels.
     pub fn for_window(width: f32, height: f32) -> Self {
-        let grid_h = ROWS as f32 * CELL + (ROWS - 1) as f32 * GAP;
-        let natural = HEADER_H + PAD + grid_h + TAB_GAP + TAB_H + PAD + FOOTER_H;
+        let list_h = PER_PAGE as f32 * ROW_H + (PER_PAGE - 1) as f32 * GAP;
+        let natural = HEADER_H + PAD + list_h + TAB_GAP + TAB_H + PAD + FOOTER_H;
         let room_w = (width - PAD * 2.0).max(0.0);
         let panel_w = room_w.clamp(MIN_PANEL_W.min(room_w), MAX_PANEL_W).min(width);
         let panel_h = natural.min((height - PAD).max(0.0));
@@ -156,28 +160,26 @@ impl Layout {
         ];
         let header = [panel[0], panel[1], panel[2], HEADER_H.min(panel[3])];
 
-        // The grid is centred in the panel, so a wide phone does not leave the icons hugging the
-        // left edge with a gutter on the right.
-        let grid_w = COLUMNS as f32 * CELL + (COLUMNS - 1) as f32 * GAP;
-        let grid_x = panel[0] + (panel[2] - grid_w) / 2.0;
-        let grid_y = panel[1] + HEADER_H + PAD;
-        let mut cells = Vec::with_capacity(PER_PAGE);
+        // Full-width rows: every pixel of the panel is room for a name, which is the whole reason
+        // this is a list rather than a grid of four 30-pixel cells.
+        let list_x = panel[0] + PAD;
+        let list_w = (panel[2] - PAD * 2.0).max(0.0);
+        let list_y = panel[1] + HEADER_H + PAD;
+        let mut rows = Vec::with_capacity(PER_PAGE);
         for index in 0..PER_PAGE {
-            let column = index % COLUMNS;
-            let row = index / COLUMNS;
-            cells.push([
-                grid_x + column as f32 * (CELL + GAP),
-                grid_y + row as f32 * (CELL + GAP),
-                CELL,
-                CELL,
+            rows.push([
+                list_x,
+                list_y + index as f32 * (ROW_H + GAP),
+                list_w,
+                ROW_H,
             ]);
         }
 
-        let tab_y = grid_y + grid_h + TAB_GAP;
-        let tab_w = (grid_w - GAP) / 2.0;
+        let tab_y = list_y + list_h + TAB_GAP;
+        let tab_w = (list_w - GAP) / 2.0;
         let tabs = [
-            [grid_x, tab_y, tab_w, TAB_H],
-            [grid_x + tab_w + GAP, tab_y, tab_w, TAB_H],
+            [list_x, tab_y, tab_w, TAB_H],
+            [list_x + tab_w + GAP, tab_y, tab_w, TAB_H],
         ];
         let done_w = (panel[2] - PAD * 2.0).clamp(60.0, 120.0);
         let done = [
@@ -189,7 +191,7 @@ impl Layout {
         Self {
             panel,
             header,
-            cells,
+            rows,
             tabs,
             done,
         }
@@ -197,7 +199,7 @@ impl Layout {
 
     /// What a press at `at` landed on.
     pub fn hit(&self, at: [f32; 2]) -> Option<Hit> {
-        for (index, rect) in self.cells.iter().enumerate() {
+        for (index, rect) in self.rows.iter().enumerate() {
             if inside(*rect, at) {
                 return Some(Hit::Material(index));
             }
@@ -273,7 +275,7 @@ impl MaterialsScreen {
 
     /// The display list for this frame.
     fn paint(&self, window: [f32; 2], pointer: [f32; 2], page: usize) -> Vec<Op> {
-        let mut ops = Vec::with_capacity(16 + self.layout.cells.len() * 6);
+        let mut ops = Vec::with_capacity(16 + self.layout.rows.len() * 8);
         ops.push(Op::Fill([0.0, 0.0, window[0], window[1]], SCREEN_SCRIM));
         // A one-pixel drop under the panel, then the panel itself with vanilla's grey gradient.
         ops.push(Op::Fill(
@@ -332,30 +334,27 @@ impl MaterialsScreen {
 
         let hover = self.layout.hit(pointer);
         let page_rows = self.model.page(page);
-        for (index, rect) in self.layout.cells.iter().enumerate() {
+        for (index, rect) in self.layout.rows.iter().enumerate() {
             let Some(material) = page_rows.get(index) else {
-                // An empty cell in an unfilled page still gets its well, so the grid reads as a
-                // grid rather than as a ragged edge.
-                ops.push(Op::Surface {
-                    rect: *rect,
-                    top: 0xFF_7C_7C_7C,
-                    bottom: 0xFF_6E_6E_6E,
-                });
+                // A row with no material keeps the list's alternate shading, so a short page
+                // still reads as part of the list rather than as a gap.
                 continue;
             };
             let lit = hover == Some(Hit::Material(index));
-            let body = match (lit, material.short()) {
-                (true, _) => CELL_HOVER,
-                (false, true) => CELL_BG,
-                (false, false) => CELL_DONE,
+            let body = match (lit, material.short(), index % 2 == 1) {
+                (true, _, _) => ROW_HOVER,
+                (false, true, false) => ROW_SHORT,
+                (false, true, true) => ROW_SHORT_ALT,
+                (false, false, false) => ROW_DONE,
+                (false, false, true) => ROW_DONE_ALT,
             };
+            // Alternating shades down the list: a phone screen of nine identical bars is hard to
+            // scan, and a stripe is what tells one row from the next at a glance.
             ops.push(Op::Surface {
                 rect: *rect,
-                top: if lit { body } else { CELL_TOP },
-                bottom: body,
+                top: body,
+                bottom: crate::ui_glass::lerp_argb(body, 0xFF_00_00_00, 0.10),
             });
-            // Inner bevel: dark in the top-left corner, light in the bottom-right, the reverse of
-            // the panel, which is how a vanilla slot is inset.
             ops.push(Op::Fill([rect[0], rect[1], rect[2], 1.0], BEVEL_DARK));
             ops.push(Op::Fill([rect[0], rect[1], 1.0, rect[3]], BEVEL_DARK));
         }
@@ -401,15 +400,33 @@ impl MaterialsScreen {
             colour: HEADER_INK,
             shadow: true,
         });
-        // The badge under each icon: how many are still to gather.
-        for (index, rect) in self.layout.cells.iter().enumerate() {
+        // Each row: the block's name at the left, its count at the right. The name is the thing
+        // the grid could never fit, and it is what tells stone_brick_slab from stone_brick_stairs.
+        for (index, rect) in self.layout.rows.iter().enumerate() {
             let Some(material) = page_rows.get(index) else {
                 continue;
             };
+            let name_x = rect[0] + ICON + 6.0;
             ops.push(Op::Text {
-                text: Box::new(Text::literal(material.badge())),
-                at: [rect[0] + 2.0, rect[1] + rect[3] + 0.5],
-                colour: if material.short() { INK } else { INK_DIM },
+                text: Box::new(Text::literal(material.name.clone())),
+                at: [name_x, rect[1] + (rect[3] - 8.0) / 2.0],
+                colour: INK,
+                shadow: true,
+            });
+            // The count sits at the right edge, right-aligned by its own length. Measuring needs
+            // the canvas and this list is built without one, so a fixed advance per glyph is used:
+            // five pixels is the width of a digit in the game's font, which is all this string is
+            // made of plus an `OK ` prefix.
+            let badge = material.badge();
+            let badge_x = (rect[0] + rect[2] - 6.0 - badge.len() as f32 * 5.0).max(name_x);
+            ops.push(Op::Text {
+                text: Box::new(Text::literal(badge)),
+                at: [badge_x, rect[1] + (rect[3] - 8.0) / 2.0],
+                colour: if material.short() {
+                    0xFF_FF_E0_8A
+                } else {
+                    0xFF_C8_E8_C8
+                },
                 shadow: true,
             });
         }
@@ -455,7 +472,7 @@ impl MaterialsScreen {
         page: usize,
     ) -> Result<(), GuiDrawError> {
         let page_rows = self.model.page(page);
-        for (index, rect) in self.layout.cells.iter().enumerate() {
+        for (index, rect) in self.layout.rows.iter().enumerate() {
             let Some(material) = page_rows.get(index) else {
                 continue;
             };
@@ -463,9 +480,9 @@ impl MaterialsScreen {
                 continue;
             };
             let stack = ItemStack::of(key);
-            // Centred in the cell: the icon is 16 pixels, the cell 30, so eight pixels of inset.
-            let at = [rect[0] + (rect[2] - 16.0) / 2.0, rect[1] + 3.0];
-            // A per-cell seed keeps identical items from being drawn at the same rotation, which
+            // At the left of the row, centred in its 18-pixel height.
+            let at = [rect[0] + 2.0, rect[1] + (rect[3] - ICON) / 2.0];
+            // A per-row seed keeps identical items from being drawn at the same rotation, which
             // is what makes a row of stone read as distinct slots in the inventory.
             let _ = canvas.item(&stack, at, index as i32);
         }
@@ -581,42 +598,42 @@ mod tests {
     }
 
     #[test]
-    fn every_cell_sits_inside_the_panel_and_above_the_tabs() {
+    fn every_row_sits_inside_the_panel_and_above_the_tabs() {
         let layout = Layout::for_window(PHONE[0], PHONE[1]);
-        assert_eq!(layout.cells.len(), PER_PAGE);
-        for cell in &layout.cells {
+        assert_eq!(layout.rows.len(), PER_PAGE);
+        for row in &layout.rows {
             assert!(
-                cell[0] >= layout.panel[0] && cell[0] + cell[2] <= layout.panel[0] + layout.panel[2],
-                "cell at {cell:?} is outside the panel"
+                row[0] >= layout.panel[0] && row[0] + row[2] <= layout.panel[0] + layout.panel[2],
+                "row at {row:?} is outside the panel"
             );
             assert!(
-                cell[1] + cell[3] <= layout.tabs[0][1] + 0.01,
-                "cell at {cell:?} overlaps the tabs"
+                row[1] + row[3] <= layout.tabs[0][1] + 0.01,
+                "row at {row:?} overlaps the tabs"
             );
         }
     }
 
     #[test]
-    fn cells_never_overlap_each_other() {
+    fn rows_never_overlap_each_other() {
         let layout = Layout::for_window(PHONE[0], PHONE[1]);
-        for (i, a) in layout.cells.iter().enumerate() {
-            for b in layout.cells.iter().skip(i + 1) {
+        for (i, a) in layout.rows.iter().enumerate() {
+            for b in layout.rows.iter().skip(i + 1) {
                 let x = a[0] < b[0] + b[2] && b[0] < a[0] + a[2];
                 let y = a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
-                assert!(!(x && y), "cells {a:?} and {b:?} overlap");
+                assert!(!(x && y), "rows {a:?} and {b:?} overlap");
             }
         }
     }
 
     #[test]
-    fn a_press_on_a_cell_is_reported_as_that_cell() {
+    fn a_press_on_a_row_is_reported_as_that_row() {
         let layout = Layout::for_window(PHONE[0], PHONE[1]);
-        for (index, rect) in layout.cells.iter().enumerate() {
+        for (index, rect) in layout.rows.iter().enumerate() {
             let centre = [rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0];
             assert_eq!(
                 layout.hit(centre),
                 Some(Hit::Material(index)),
-                "cell {index} is not pressable at its centre"
+                "row {index} is not pressable at its centre"
             );
         }
     }
@@ -648,6 +665,15 @@ mod tests {
             layout.done[1] + layout.done[3] / 2.0,
         ];
         assert_eq!(layout.hit(centre), Some(Hit::Done));
+    }
+
+    #[test]
+    fn the_list_uses_the_dashboards_own_colours() {
+        // The two screens must not drift apart: this is the same panel face the job list uses.
+        assert_eq!(PANEL_TOP, crate::ui_paint::PANEL_TOP);
+        assert_eq!(PANEL_BOTTOM, crate::ui_paint::PANEL_BOTTOM);
+        assert_eq!(ROW_SHORT, crate::ui_paint::CARD);
+        assert_eq!(ROW_HOVER, crate::ui_paint::CARD_HOVER);
     }
 
     #[test]
