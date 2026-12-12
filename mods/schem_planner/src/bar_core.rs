@@ -31,8 +31,11 @@ pub const BUTTONS: [Button; 4] = [
         command: "schem list",
     },
     Button {
+        // The label has always said "+1" and the command has always been bare `schem layer`,
+        // which sets a mode and moves nothing: the pill promised a step and did not take one.
+        // `schem layer step 1` is the command in the tree that walks exactly one layer.
         label: "Layer +1",
-        command: "schem layer",
+        command: "schem layer step 1",
     },
     Button {
         label: "Easy Place",
