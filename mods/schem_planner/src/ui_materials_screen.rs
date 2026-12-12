@@ -125,13 +125,6 @@ pub fn model_for(
     })
 }
 
-/// One icon cell on the grid: where it sits and which material it shows.
-#[derive(Clone, Debug)]
-struct Cell {
-    rect: Rect,
-    index: usize,
-}
-
 /// The geometry of the whole screen for one window and one page.
 #[derive(Clone, Debug)]
 pub struct Layout {
@@ -392,12 +385,18 @@ impl MaterialsScreen {
             }
         }
 
-        // Header text: the counters, one line, because a phone has 24 pixels of header.
-        ops.push(Op::Text {
-            text: Box::new(Text::literal(format!(
+        // Header text: the counters, one line, because a phone has 24 pixels of header. With
+        // nothing loaded the header says so rather than reading "0 blocks 0 short".
+        let header_line = if self.model.empty() {
+            "No schematic loaded - tap Load on M".to_string()
+        } else {
+            format!(
                 "{} blocks  {} short  {} total",
                 self.model.kinds, self.model.short_kinds, self.model.total_units
-            ))),
+            )
+        };
+        ops.push(Op::Text {
+            text: Box::new(Text::literal(header_line)),
             at: [self.layout.header[0] + 6.0, self.layout.header[1] + 8.0],
             colour: HEADER_INK,
             shadow: true,

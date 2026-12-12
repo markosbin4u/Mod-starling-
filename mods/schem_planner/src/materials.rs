@@ -218,10 +218,11 @@ mod tests {
 
     #[test]
     fn a_count_past_the_end_lands_on_the_last_page() {
-        let window = window(10, 99);
-        assert_eq!(window.page, 1, "ten rows are two pages at four by three");
-        assert_eq!(window.start, 8);
-        assert_eq!(window.end, 10);
+        // Twelve cells a page, so twenty rows are two pages and page 99 lands on the second.
+        let window = window(20, 99);
+        assert_eq!(window.page, 1, "twenty rows are two pages at four by three");
+        assert_eq!(window.start, PER_PAGE);
+        assert_eq!(window.end, 20);
     }
 
     #[test]
