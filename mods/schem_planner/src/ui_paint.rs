@@ -444,7 +444,7 @@ impl Layout {
 }
 
 /// The four one-pixel edges of `rect`, as thin fills. The canvas has no stroke.
-fn ring(rect: Rect) -> [Rect; 4] {
+pub(crate) fn ring(rect: Rect) -> [Rect; 4] {
     let [x, y, w, h] = rect;
     [
         [x, y, w, 1.0],
@@ -463,6 +463,8 @@ pub enum Hit {
     Tab(usize),
     /// The Done bar: close, run nothing.
     Done,
+    /// An icon on the materials grid, by its index within the page.
+    Material(usize),
 }
 
 /// Whether `at` is inside `rect`, with `rect` as `[x, y, width, height]`.
@@ -654,7 +656,8 @@ impl ScreenWidget for Dashboard {
                 self.actions.close(host);
                 true
             }
-            None => false,
+            // The materials grid owns this variant; the dashboard has no cell to press.
+            Some(Hit::Material(_)) | None => false,
         }
     }
 }

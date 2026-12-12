@@ -50,6 +50,8 @@ mod easy_core;
 mod easy_place;
 mod holo;
 mod holo_core;
+mod ui_materials_screen;
+mod materials;
 mod holo_save;
 mod session;
 mod text;
@@ -1182,16 +1184,24 @@ impl Hooks for SchemPlanner {
             .enabled
             .get()
             .is_none_or(|&key| host.setting_bool(key).unwrap_or(true));
-        if event.key != "key.keyboard.m" || !on {
+        if !on {
             return;
         }
+        // `M` is the dashboard; `N` is the materials grid, because a builder checking what is
+        // still missing should not have to walk through the job list first. Both are the client's
+        // own screens and neither sends anything to the server.
+        let screen = if event.key == "key.keyboard.n" {
+            ui_materials_screen::SCREEN_ID
+        } else {
+            ui_screen::SCREEN_ID
+        };
         // Never over another screen: a player typing in chat or in a container keeps their screen.
         if host.screen_widgets().is_some() {
             return;
         }
         // No cancellation field on this event: opening the screen is the whole job, and the game
         // still sees the key, which is what a normal `M` binding does anyway.
-        host.mod_screen_open(ui_screen::SCREEN_ID);
+        host.mod_screen_open(screen);
     }
 
     /// The dashboard: one custom widget that paints the whole panel and takes its own presses.
@@ -1199,7 +1209,15 @@ impl Hooks for SchemPlanner {
     /// Nothing is drawn here. The widget owns every pixel, which is what lets the screen look
     /// like this mod rather than like the launcher's default button art.
     fn screen_init_post(&self, host: &dyn ClientHost, event: &mut ScreenInitPostEvent<'_>) {
-        ui_screen::mount(host, event.screen, event.widgets);
+        match event.screen.mod_screen {
+            Some(ui_screen::SCREEN_ID) => ui_screen::mount(host, event.screen, event.widgets),
+            // The materials grid is its own screen because it needs the store to read counts and
+            // the player's inventory for carried amounts; the dashboard does not.
+            Some(ui_materials_screen::SCREEN_ID) => {
+                ui_materials_screen::mount(&self.shared, host, event.screen, event.widgets)
+            }
+            _ => {}
+        }
     }
 
     /// The touch bar: registered once at client startup, above the hotbar so it never sits under
