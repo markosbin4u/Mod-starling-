@@ -418,5 +418,7 @@
   "schem_planner.msg.holo_saved": "تم حفظ شكل الهولوغرام على جهازك.",
   "schem_planner.msg.holo_saved_where": "سيعود بعد فتح هذا المخطط مرة أخرى. الملف: %s",
   "schem_planner.msg.holo_saved_hint": "لإلغائه استخدم /schem holo reset.",
-  "schem_planner.msg.holo_save_failed": "تعذر حفظ شكل الهولوغرام: %s"
+  "schem_planner.msg.holo_save_failed": "تعذر حفظ شكل الهولوغرام: %s",
+  "schem_planner.settings.easy_place_floating": "السماح بالبلوكات الطائرة",
+  "schem_planner.settings.easy_place_floating.tooltip": "يسمح لـ Easy Place بوضع بلوك فوق الفراغ، مستندًا على أقرب جار يمكنه حمله. معطّل افتراضيًا."
 }

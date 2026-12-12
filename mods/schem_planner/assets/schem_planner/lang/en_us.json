@@ -418,5 +418,7 @@
   "schem_planner.msg.holo_saved": "Hologram look saved on this device.",
   "schem_planner.msg.holo_saved_where": "It returns after you reopen this schematic. File: %s",
   "schem_planner.msg.holo_saved_hint": "Turn it off again with /schem holo reset.",
-  "schem_planner.msg.holo_save_failed": "Could not save the hologram look: %s"
+  "schem_planner.msg.holo_save_failed": "Could not save the hologram look: %s",
+  "schem_planner.settings.easy_place_floating": "Allow floating blocks",
+  "schem_planner.settings.easy_place_floating.tooltip": "Easy Place may set a block with nothing under it, leaning it on the nearest neighbour that can hold it. Off by default."
 }

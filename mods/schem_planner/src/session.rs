@@ -119,6 +119,8 @@ pub struct Prefs {
     /// Litematica `easyPlaceHoldEnabled` (**ON**): holding Use keeps placing at vanilla's repeat delay;
     /// `/schem easy hold` overrides it per session.
     pub easy_place_hold: bool,
+    /// Easy Place may set a block with nothing under it, fixing it to the nearest neighbour.
+    pub easy_place_floating: bool,
 }
 
 impl Default for Prefs {
@@ -156,6 +158,7 @@ impl Default for Prefs {
             easy_place_allow: true,
             easy_place_default: true,
             easy_place_hold: true,
+            easy_place_floating: false,
         }
     }
 }
@@ -847,6 +850,7 @@ impl Session {
             frame_mode: self.effective_holo_frame(prefs) as u8,
             easy_on: self.effective_easy_place(prefs),
             easy_hold: self.effective_easy_hold(prefs),
+            easy_floating: prefs.easy_place_floating,
             easy_reach: prefs.auto_reach_tenths as u8,
             focus_y: self.focus_y(),
             alpha_override: self

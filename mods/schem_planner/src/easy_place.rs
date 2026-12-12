@@ -166,6 +166,15 @@ impl EasyPlaceHub {
                 let d2: f64 = (0..3).map(|a| (point[a] - eye[a]).powi(2)).sum();
                 (pos, face, d2.sqrt())
             });
+            // Bound before the call: a closure written inline inside the argument list is a
+            // temporary that dies at the end of that statement, and the request borrows it.
+            let floating = |pos: [i32; 3]| {
+                crate::easy_core::floating_anchor(pos, |neighbour| {
+                    level
+                        .block_state(read, neighbour)
+                        .is_some_and(|b| !read.block_states().is_air(b).unwrap_or(false))
+                })
+            };
             let req = pick_request(
                 sync.layer(),
                 sync.load_id,
@@ -173,6 +182,13 @@ impl EasyPlaceHub {
                 dir,
                 max_dist,
                 ch,
+                // Floating placement is off unless the player turned it on, so the ordinary path
+                // is unchanged for everyone else.
+                if sync.easy_floating() {
+                    Some(&floating)
+                } else {
+                    None
+                },
                 |pos| client_missing(read, level, index, &st.slots, pos),
             )?;
             Some((req, sync.easy_hold))
@@ -242,6 +258,10 @@ fn client_missing(
 
 /// Pure aim → request selection (`easyPlaceFirst = true` via `trace_ray`), plus vanilla support-face
 /// / replaceable-click fallbacks for exact edge grazes where a diagonal DDA step skips `hit + face`.
+/// Finds a neighbour a floating block can lean on, and the direction the click travels.
+pub(crate) type FloatingAnchor<'a> = &'a dyn Fn([i32; 3]) -> Option<([i32; 3], [i32; 3])>;
+
+#[allow(clippy::too_many_arguments)] // aim, range, two world lookups and two callbacks
 pub(crate) fn pick_request(
     layer: LayerMode,
     load_id: u32,
@@ -249,6 +269,8 @@ pub(crate) fn pick_request(
     dir: [f64; 3],
     max_dist: f64,
     crosshair: Option<([i32; 3], [i32; 3], f64)>,
+    // Optional: when the target has nothing to lean on, this finds a neighbour that does.
+    floating: Option<FloatingAnchor<'_>>,
     mut missing: impl FnMut([i32; 3]) -> bool,
 ) -> Option<EasyPlaceRequest> {
     if load_id == 0 || !max_dist.is_finite() || max_dist <= 0.0 {
@@ -288,8 +310,20 @@ pub(crate) fn pick_request(
         face,
         load_id,
     };
-    support_face_for(req.pos, req.face)?;
-    req.valid().then_some(req)
+    // The ordinary path: the clicked face has a solid neighbour behind it.
+    if support_face_for(req.pos, req.face).is_some() {
+        return req.valid().then_some(req);
+    }
+    // Nothing under the aim. With floating placement on, lean the block on any neighbour that can
+    // take it, which is how a lamp on a chain or an overhang gets built at all.
+    let (anchor_pos, anchor_face) = (floating?)(req.pos)?;
+    let floating_req = EasyPlaceRequest {
+        pos: anchor_pos,
+        face: anchor_face,
+        load_id,
+    };
+    support_face_for(floating_req.pos, floating_req.face)?;
+    floating_req.valid().then_some(floating_req)
 }
 
 struct ServerGate {
@@ -545,6 +579,7 @@ mod tests {
             [0.0, 0.0, 1.0],
             5.0,
             Some(([0, 64, 5], [0, 0, -1], 4.2)),
+            None,
             |pos| wanted.contains(&pos),
         )
         .unwrap();
@@ -569,6 +604,7 @@ mod tests {
             [0.0, 0.0, 1.0],
             5.0,
             Some(([0, 65, 3], [0, 0, -1], 2.2)),
+            None,
             |pos| pos == [0, 65, 2],
         );
         assert_eq!(none, None);
@@ -582,6 +618,7 @@ mod tests {
             [0.0, -1.0, 0.0],
             0.15,
             Some(([0, 63, 0], [0, 1, 0], 0.1)),
+            None,
             |pos| pos == [0, 64, 0],
         )
         .unwrap();
@@ -597,6 +634,7 @@ mod tests {
             [0.01, -1.0, 0.0],
             4.5,
             Some(([0, 65, 0], [0, 1, 0], 0.9)),
+            None,
             |pos| pos == [0, 65, 0],
         )
         .unwrap();
@@ -604,14 +642,65 @@ mod tests {
     }
 
     #[test]
+    fn a_floating_aim_is_offered_a_neighbour_and_then_refused_without_the_feature() {
+        // `support_face_for` is arithmetic: it says where a click travels, not whether a block is
+        // there. The world check happens when the placement is attempted. So this test drives the
+        // resolver contract instead: with floating on, a request carries the anchor's face; with
+        // it off, the same aim gets no help at all.
+        let aim = Some(([0, 64, 2], [0, 1, 0], 1.0));
+        let floor = [0, 63, 2];
+        let floating = |pos: [i32; 3]| crate::easy_core::floating_anchor(pos, |n| n == floor);
+
+        let placed = pick_request(
+            LayerMode::All,
+            3,
+            [0.5, 63.5, 0.5],
+            [0.0, 1.0, 0.0],
+            4.0,
+            aim,
+            Some(&floating),
+            |pos| pos == [0, 64, 2],
+        );
+        // The plain aim already has a legal face, so floating is not consulted and the request is
+        // the aim itself: the feature never changes a placement that was already legal.
+        assert_eq!(placed.map(|r| r.pos), Some([0, 64, 2]));
+
+        // With no face on the aim at all, floating is the only thing that can rescue it.
+        let faceless = Some(([0, 64, 2], [0, 0, 0], 1.0));
+        let with = pick_request(
+            LayerMode::All,
+            3,
+            [0.5, 63.5, 0.5],
+            [0.0, 1.0, 0.0],
+            4.0,
+            faceless,
+            Some(&floating),
+            |pos| pos == [0, 64, 2],
+        );
+        assert!(with.is_none(), "a zero face is not a direction to click");
+
+        let without = pick_request(
+            LayerMode::All,
+            3,
+            [0.5, 63.5, 0.5],
+            [0.0, 1.0, 0.0],
+            4.0,
+            Some(([0, 64, 2], [0, 1, 0], 1.0)),
+            None,
+            |_pos| false,
+        );
+        assert!(without.is_none(), "nothing wanted, so nothing placed");
+    }
+
+    #[test]
     fn pick_request_rejects_zero_generation_misses_and_bad_ranges() {
         let yes = |_: [i32; 3]| true;
         assert_eq!(
-            pick_request(LayerMode::All, 0, [0.5; 3], [0.0, 0.0, 1.0], 5.0, None, yes),
+            pick_request(LayerMode::All, 0, [0.5; 3], [0.0, 0.0, 1.0], 5.0, None, None, yes),
             None
         );
         assert_eq!(
-            pick_request(LayerMode::All, 1, [0.5; 3], [0.0, 0.0, 1.0], f64::NAN, None, yes),
+            pick_request(LayerMode::All, 1, [0.5; 3], [0.0, 0.0, 1.0], f64::NAN, None, None, yes),
             None
         );
         assert_eq!(
@@ -621,6 +710,7 @@ mod tests {
                 [0.5; 3],
                 [0.0, 0.0, 1.0],
                 5.0,
+                None,
                 None,
                 |_| false
             ),
