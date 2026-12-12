@@ -526,7 +526,7 @@ impl MaterialsScreen {
             let badge_x =
                 (rect[0] + rect[2] - 6.0 - count.chars().count() as f32 * 5.0).max(name_x);
             ops.push(Op::Text {
-                text: Box::new(count),
+                text: Box::new(Text::literal(count)),
                 at: [badge_x, rect[1] + (rect[3] - 8.0) / 2.0],
                 colour: count_colour,
                 shadow: true,
