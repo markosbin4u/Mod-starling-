@@ -17,21 +17,22 @@ use schem_core::plan::{GatherSummary, gather};
 
 use crate::session::Session;
 
-/// How many icons fit across a phone panel, and how many rows of them.
+/// How many materials one page shows.
 ///
-/// A 360-pixel-wide phone at GUI scale 2 leaves 176 pixels of panel, which fits four 30-pixel
-/// cells with room to breathe. Three rows keeps the grid, the counters and the tabs above the
-/// fold on a 180-pixel-tall screen.
-pub const COLUMNS: usize = 4;
-/// Rows of icons per page.
-pub const ROWS: usize = 3;
-/// One page's worth of icons.
-pub const PER_PAGE: usize = COLUMNS * ROWS;
-
-/// The side of one icon cell, in GUI pixels.
-pub const CELL: f32 = 30.0;
-/// The gap between cells, horizontally and vertically.
-pub const GAP: f32 = 3.0;
+/// A list, not a grid, and that is the point: a row has room for the icon, the block's *name* and
+/// its count, which a 30-pixel cell never did. A builder reading a phone wants to know which block
+/// is short, and the name is what tells two stone-brick shapes apart — an icon alone does not
+/// unless it is already familiar.
+///
+/// Nine rows at 18 pixels leaves the header, the tabs and Done above the fold on a 180-pixel
+/// screen, which is the height the phone screenshots were taken at.
+pub const PER_PAGE: usize = 9;
+/// The height of one list row, in GUI pixels.
+pub const ROW_H: f32 = 18.0;
+/// The gap between rows.
+pub const GAP: f32 = 1.0;
+/// The side of the icon at the left of a row.
+pub const ICON: f32 = 16.0;
 
 /// One material, as the screen shows it: a block id, its count, and which of it is short.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,28 +55,29 @@ impl Material {
         self.to_gather > 0
     }
 
-    /// The line drawn under the icon: the count still needed, or a tick when there is none.
+    /// The number drawn at the right of the row: what is still to gather, or what it covers.
     ///
-    /// A short count is what a builder wants at a glance, so it leads. When nothing is missing the
-    /// cell shows the total it already covers, which is still useful to confirm a chest is enough.
+    /// A list row is wide enough for the exact figure, so there is no shortening. It reads
+    /// `60` when sixty are still missing and `OK 100` when the build already has them all.
     pub fn badge(&self) -> String {
         if self.short() {
-            compact_count(self.to_gather)
+            self.to_gather.to_string()
         } else {
-            format!("OK {}", compact_count(self.total))
+            format!("OK {}", self.total)
         }
     }
-}
 
-/// Thousands as `k`, so a 12,345-block wall fits in a 30-pixel cell.
-///
-/// Deliberately coarse: the exact figure is in the chat list and in the tap target's name, and a
-/// cell is 30 pixels wide, so `12k` is the only form that stays legible.
-pub fn compact_count(n: u64) -> String {
-    match n {
-        0..=999 => n.to_string(),
-        1_000..=9_999 => format!("{:.1}k", n as f64 / 1_000.0),
-        _ => format!("{}k", n / 1_000),
+    /// The line under the name in a row: what the build wants and what is already carried.
+    ///
+    /// Three numbers, in the order a builder asks them: how many this scope needs, how many are
+    /// already in the bag, and how many are still short.
+    pub fn details(&self) -> String {
+        format!(
+            "need {}  have {}  short {}",
+            self.total,
+            self.carried.min(self.total),
+            self.to_gather
+        )
     }
 }
 
@@ -218,10 +220,11 @@ mod tests {
 
     #[test]
     fn a_count_past_the_end_lands_on_the_last_page() {
-        // Twelve cells a page, so twenty rows are two pages and page 99 lands on the second.
+        // Nine rows a page, so twenty rows are three pages and page 99 lands on the last.
         let window = window(20, 99);
-        assert_eq!(window.page, 1, "twenty rows are two pages at four by three");
-        assert_eq!(window.start, PER_PAGE);
+        assert_eq!(window.pages, 3);
+        assert_eq!(window.page, 2, "twenty rows are three pages of nine");
+        assert_eq!(window.start, PER_PAGE * 2);
         assert_eq!(window.end, 20);
     }
 
@@ -234,8 +237,8 @@ mod tests {
     }
 
     #[test]
-    fn every_page_holds_the_same_number_of_cells() {
-        assert_eq!(PER_PAGE, COLUMNS * ROWS);
+    fn every_page_holds_the_same_number_of_rows() {
+        assert_eq!(PER_PAGE, 9, "nine rows fit a phone panel above the tabs");
         let full = materials(PER_PAGE * 2);
         assert_eq!(full.page(0).len(), PER_PAGE);
         assert_eq!(full.page(1).len(), PER_PAGE);
@@ -265,11 +268,23 @@ mod tests {
     }
 
     #[test]
-    fn a_big_count_stays_legible_in_a_thirty_pixel_cell() {
-        assert_eq!(compact_count(999), "999");
-        assert_eq!(compact_count(1_000), "1.0k");
-        assert_eq!(compact_count(12_345), "12k");
-        assert_eq!(compact_count(0), "0");
+    fn a_row_shows_the_exact_count_because_a_row_is_wide_enough() {
+        // The grid shortened numbers to fit a 30-pixel cell. A list row does not have to.
+        let lots = material("minecraft:stone", 12_345, 0);
+        assert_eq!(lots.badge(), "12345", "a big count is written out in full");
+        assert_eq!(lots.details(), "need 12345  have 0  short 12345");
+    }
+
+    #[test]
+    fn the_details_line_orders_the_numbers_the_way_a_builder_asks() {
+        let row = material("minecraft:stone", 100, 40);
+        assert_eq!(row.details(), "need 100  have 40  short 60");
+        let plenty = material("minecraft:stone", 10, 40);
+        assert_eq!(
+            plenty.details(),
+            "need 10  have 10  short 0",
+            "carrying more than the build needs is capped at what it can use"
+        );
     }
 
     #[test]

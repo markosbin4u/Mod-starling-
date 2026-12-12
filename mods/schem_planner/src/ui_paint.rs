@@ -25,33 +25,37 @@ pub type Argb = u32;
 /// A rectangle in GUI pixels, `[x, y, width, height]`.
 pub type Rect = [f32; 4];
 
-/// The panel's face: a dark slate with a blue cast, so it reads as ours against vanilla's dirt
-/// brown and the launcher's flat grey.
-pub const PANEL_TOP: Argb = 0xFF_22_26_38;
-pub const PANEL_BOTTOM: Argb = 0xFF_0E_10_1A;
+/// The panel's face: a warm dark slate with a brown cast, which is what vanilla's own container
+/// grey does and why it reads as part of the game rather than as an overlay on it.
+///
+/// The first palette was blue-black, and on a phone that reads as a system dialog. This one is a
+/// shade darker than a Minecraft inventory and a step warmer, so the amber accent has something
+/// to sit against and the panel still reads as a surface rather than a hole.
+pub const PANEL_TOP: Argb = 0xFF_3A_32_2A;
+pub const PANEL_BOTTOM: Argb = 0xFF_22_1D_18;
 /// The header strip, lifted from the panel so the title has its own band.
-pub const HEADER: Argb = 0xFF_2E_34_4C;
+pub const HEADER: Argb = 0xFF_4A_40_35;
 /// The accent: an amber that matches the gold of the schematic's own text and carries on dark.
 pub const ACCENT: Argb = 0xFF_F5_A6_23;
 /// A card at rest and under the finger. The hover pair is the only feedback a screen this size
 /// can give, so it is a clear step rather than a tint.
-pub const CARD: Argb = 0xFF_39_40_5C;
-pub const CARD_HOVER: Argb = 0xFF_55_5F_8A;
+pub const CARD: Argb = 0xFF_55_4A_3C;
+pub const CARD_HOVER: Argb = 0xFF_7A_6B_55;
 /// A card whose job cannot run: dimmer, and its label says why.
-pub const CARD_OFF: Argb = 0xFF_1E_22_30;
+pub const CARD_OFF: Argb = 0xFF_2E_28_22;
 /// The Done bar, quieter than a card so it does not compete with the jobs.
-pub const DONE: Argb = 0xFF_39_40_5C;
-pub const DONE_HOVER: Argb = 0xFF_55_5F_8A;
+pub const DONE: Argb = 0xFF_55_4A_3C;
+pub const DONE_HOVER: Argb = 0xFF_7A_6B_55;
 /// Label ink, and the dimmed ink of a job that cannot run.
-pub const INK: Argb = 0xFF_F4_F6_FC;
-pub const INK_DIM: Argb = 0xFF_9A_A2_BD;
+pub const INK: Argb = 0xFF_F6_F1_E6;
+pub const INK_DIM: Argb = 0xFF_B0_A5_92;
 /// The pointer-driven highlight ring, and the shadow under the panel.
 pub const RING: Argb = 0xFF_F5_A6_23;
 pub const SHADOW: Argb = 0x66_00_00_00;
 /// The scrim over the world behind the panel, so the build stays readable but recedes.
 pub const SCRIM: Argb = 0x99_00_00_00;
 /// The glass rim: lit along the top and left, in shade along the bottom and right.
-pub const RIM_LIT: Argb = 0xFF_B8_C4_DC;
+pub const RIM_LIT: Argb = 0xFF_D8_C9_B0;
 pub const RIM_SHADE: Argb = 0x66_00_00_00;
 /// The highlight across the top of the glass, white and semi-transparent.
 pub const GLOSS: Argb = 0xFF_FF_FF_FF;
