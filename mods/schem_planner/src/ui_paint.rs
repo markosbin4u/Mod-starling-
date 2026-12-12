@@ -444,7 +444,7 @@ impl Layout {
 }
 
 /// The four one-pixel edges of `rect`, as thin fills. The canvas has no stroke.
-fn ring(rect: Rect) -> [Rect; 4] {
+pub(crate) fn ring(rect: Rect) -> [Rect; 4] {
     let [x, y, w, h] = rect;
     [
         [x, y, w, 1.0],

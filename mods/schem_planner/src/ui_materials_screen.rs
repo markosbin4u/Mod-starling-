@@ -18,11 +18,11 @@ use mod_api::client::widgets::{ScreenWidget, ScreenWidgets};
 use mod_api::ScreenView;
 use mod_api::{
     ClientHost, DrawContext, GuiCanvas, GuiDrawError, Identifier, ItemIdLookup, ItemKey, ItemStack,
-    Rect, Text,
+    Text,
 };
 
-use crate::materials::{CELL, COLUMNS, GAP, Materials, PER_PAGE, ROWS, window};
-use crate::ui_paint::{Hit, Op, inside, ring};
+use crate::materials::{CELL, COLUMNS, GAP, Materials, PER_PAGE, ROWS};
+use crate::ui_paint::{Hit, Op, Rect, inside, ring};
 
 /// The screen's id, which is also the mod's.
 pub const SCREEN_ID: &str = "schem_planner_materials";
@@ -56,9 +56,9 @@ const TAB_OFF: u32 = 0xFF_74_74_74;
 const DONE_BG: u32 = 0xFF_8B_8B_8B;
 
 /// What a press does on the real host: close, then send.
-struct Send;
+struct MaterialsSend;
 
-impl MaterialActions for Send {
+impl MaterialActions for MaterialsSend {
     fn tap(&mut self, host: &mut dyn ClientHost, _id: &str) {
         // A tap on an icon asks the chat list, which is where the exact figure, the shard split and
         // the "where" live. The grid is the index; the list is the page. The id is kept in the
@@ -98,7 +98,7 @@ pub fn mount(
     widgets.add_widget(Box::new(MaterialsScreen::new(
         layout,
         model,
-        Box::new(Send),
+        Box::new(MaterialsSend),
         false,
     )));
 }
@@ -427,7 +427,7 @@ impl MaterialsScreen {
                 shadow: false,
             });
         }
-        let page_window = window(self.model.rows.len(), page);
+        let page_window = crate::materials::window(self.model.rows.len(), page);
         ops.push(Op::Text {
             text: Box::new(Text::literal(format!(
                 "{}/{}",
