@@ -571,7 +571,6 @@ mod tests {
             5.0,
             Some(([0, 64, 5], [0, 0, -1], 4.2)),
             None,
-            None,
             |pos| wanted.contains(&pos),
         )
         .unwrap();
@@ -597,7 +596,6 @@ mod tests {
             5.0,
             Some(([0, 65, 3], [0, 0, -1], 2.2)),
             None,
-            None,
             |pos| pos == [0, 65, 2],
         );
         assert_eq!(none, None);
@@ -611,7 +609,6 @@ mod tests {
             [0.0, -1.0, 0.0],
             0.15,
             Some(([0, 63, 0], [0, 1, 0], 0.1)),
-            None,
             None,
             |pos| pos == [0, 64, 0],
         )
@@ -629,11 +626,45 @@ mod tests {
             4.5,
             Some(([0, 65, 0], [0, 1, 0], 0.9)),
             None,
-            None,
             |pos| pos == [0, 65, 0],
         )
         .unwrap();
         assert_eq!(repl.pos, [0, 65, 0]);
+    }
+
+    #[test]
+    fn a_floating_aim_with_no_support_is_refused_until_it_is_enabled() {
+        // Aiming at a cell that nothing holds: the ordinary path finds no support face, so the
+        // request is dropped. With a floating resolver it is placed against the floor below.
+        let floor = [0, 63, 2];
+        let aim = Some(([0, 64, 2], [0, -1, 0], 1.0));
+        let refused = pick_request(
+            LayerMode::All,
+            3,
+            [0.5, 65.5, 0.5],
+            [0.0, -1.0, 0.0],
+            4.0,
+            aim,
+            None,
+            |pos| pos == [0, 64, 2],
+        );
+        assert!(refused.is_none(), "a floating aim was placed with the feature off");
+
+        let floating = |pos: [i32; 3]| crate::easy_core::floating_anchor(pos, |n| n == floor);
+        let placed = pick_request(
+            LayerMode::All,
+            3,
+            [0.5, 65.5, 0.5],
+            [0.0, -1.0, 0.0],
+            4.0,
+            aim,
+            Some(&floating),
+            |pos| pos == [0, 64, 2],
+        )
+        .expect("the floor below is an anchor");
+        assert_eq!(placed.pos, floor, "the click lands on the floor block");
+        assert_eq!(placed.face, [0, 1, 0], "and travels up into the gap");
+        assert!(placed.valid());
     }
 
     #[test]
@@ -654,6 +685,7 @@ mod tests {
                 [0.5; 3],
                 [0.0, 0.0, 1.0],
                 5.0,
+                None,
                 None,
                 |_| false
             ),
