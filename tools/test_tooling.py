@@ -558,6 +558,38 @@ class SchemPlannerGateTests(unittest.TestCase):
         orphan = sorted(set(en) - used)
         self.assertEqual(orphan, [], f"unreferenced translation keys: {orphan}")
 
+        # The `ui.` keys are referenced from the screens rather than from `trN`, so the blanket
+        # exemption above used to hide a whole surface: the materials list shipped with English
+        # literals for a year because nothing checked it. This walks the screens the way the
+        # `trN` walk above does, and checks the same three things - the key exists in both
+        # languages, and the argument count in the call matches the placeholders in both.
+        ui_call_re = re.compile(
+            r'\bui(?:_args)?\(\s*"(schem_planner\.ui\.[a-z0-9_.-]+)"\s*,\s*"((?:[^"\\]|\\.)*)"',
+            re.S,
+        )
+        ui_checked = 0
+        for filename, text in self.prod_sources().items():
+            for m in ui_call_re.finditer(text):
+                key = m.group(1)
+                fallback = json.loads(f'"{m.group(2)}"')
+                with self.subTest(file=filename, key=key):
+                    self.assertIn(key, en, f"missing EN key {key}")
+                    self.assertIn(key, ar, f"missing AR key {key}")
+                    self.assertEqual(
+                        self.placeholders(fallback),
+                        self.placeholders(en[key]),
+                        f"fallback and en_us disagree on arity for {key}",
+                    )
+                    self.assertEqual(
+                        self.placeholders(en[key]),
+                        self.placeholders(ar[key]),
+                        f"en_us and ar_sa disagree on arity for {key}",
+                    )
+                ui_checked += 1
+        # Seven direct sites today; most `ui.*` text reaches the screen through `ui_core`'s
+        # tables, which this cannot see. The floor only guards against the walk finding nothing.
+        self.assertGreater(ui_checked, 4, "expected the screens to read their text from ui.* keys")
+
     def test_preview_variant_matches_the_shipped_source(self) -> None:
         """A Preview package that lags the shipped one is a silent second-class download.
 
