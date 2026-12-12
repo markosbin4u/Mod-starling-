@@ -563,6 +563,7 @@ mod tests {
         st.record_placed(2);
         assert_eq!(st.placed_total, 2);
         assert!(st.notice.is_none());
+    }
 
     #[test]
     fn a_floating_block_leans_on_the_floor_below_it() {
@@ -599,7 +600,5 @@ mod tests {
         let wall = [6, 64, 5];
         let found = floating_anchor([5, 64, 5], |p| p == floor || p == wall).unwrap();
         assert_eq!(found.0, floor, "a floor is what a builder means by support");
-    }
-
     }
 }

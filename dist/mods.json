@@ -112,8 +112,8 @@
       "source": "mods/schem_planner",
       "readme": "mods/schem_planner/README.md",
       "package": "dist/schem_planner.smod",
-      "size": 353593,
-      "sha256": "6982b8048c32ad20367c4606628e0c4426a8f692fda32eb549b08b32f5e8b977",
+      "size": 353638,
+      "sha256": "7112c5ebfab4f323ad3eb10dfea07391b4dbbebe2b5b7e81d7ffb805e919e66f",
       "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod"
     }
   ]

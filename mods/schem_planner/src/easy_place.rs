@@ -258,6 +258,7 @@ fn client_missing(
 
 /// Pure aim → request selection (`easyPlaceFirst = true` via `trace_ray`), plus vanilla support-face
 /// / replaceable-click fallbacks for exact edge grazes where a diagonal DDA step skips `hit + face`.
+#[allow(clippy::too_many_arguments)] // aim, range, two world lookups and two callbacks
 pub(crate) fn pick_request(
     layer: LayerMode,
     load_id: u32,
