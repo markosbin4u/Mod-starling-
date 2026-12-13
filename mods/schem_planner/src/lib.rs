@@ -39,6 +39,8 @@
 
 mod auto_core;
 mod bar_core;
+mod build;
+mod build_core;
 mod ui_core;
 mod ui_glass;
 mod ui_paint;
@@ -51,6 +53,7 @@ mod easy_place;
 mod holo;
 mod holo_core;
 mod ui_materials_screen;
+mod ui_files_screen;
 mod materials;
 mod holo_save;
 mod session;
@@ -142,6 +145,8 @@ pub struct Shared {
     pub holo: HoloHub,
     pub controls: ControlsHub,
     pub easy: EasyPlaceHub,
+    /// The create-schematic flow: the wand, the corners and the staged scan.
+    pub builds: build::Builds,
     hud_dirty: AtomicBool,
     sidebars_active: AtomicBool,
     auto_active: AtomicBool,
@@ -155,6 +160,7 @@ impl Default for Shared {
             holo: HoloHub::default(),
             controls: ControlsHub::default(),
             easy: EasyPlaceHub::default(),
+            builds: build::Builds::new(),
             hud_dirty: AtomicBool::new(true),
             sidebars_active: AtomicBool::new(false),
             auto_active: AtomicBool::new(false),
@@ -826,6 +832,9 @@ impl Hooks for SchemPlanner {
     }
 
     fn client_tick_pre(&self, host: &mut dyn ClientHost, _: &mut ClientTickPreEvent) {
+        // The selection scan reads blocks the client already holds, a few hundred a tick, so it
+        // runs before the hologram's own tick and never inside a store lock.
+        self.shared.builds.tick(&mut *host);
         self.shared.easy.client_tick();
         self.shared.holo.tick(&self.shared, host);
         self.shared.controls.tick(host);
@@ -836,11 +845,22 @@ impl Hooks for SchemPlanner {
         host: &mut dyn ClientHost,
         ev: &mut InteractionKeyMappingTriggeredEvent,
     ) -> Flow {
+        // The wand runs first: a player mid-selection tapping a corner must not have the tap
+        // eaten by Easy Place's "place the missing block here" path. A press the wand takes is
+        // cancelled here and never reaches Easy Place, which keeps its own behaviour unchanged for
+        // every player not holding a stick.
+        if self.shared.builds.use_press(host, ev) {
+            // Cancelling the main hand ends the click before the use packet is sent, and the
+            // false swing keeps a one-block tap from swinging at a corner block all the way across
+            // a build. This is the same cancellation Easy Place performs on a successful send.
+            ev.swing_hand = false;
+            return Flow::Cancel;
+        }
         self.shared.easy.interaction_use(&self.shared, host, ev)
     }
 
     fn register_client_commands(&self, _: &mut dyn ClientHost, ev: &mut RegisterClientCommandsEvent<'_>) {
-        self.shared.holo.register_client_commands(ev);
+        self.shared.holo.register_client_commands(&self.shared, ev);
         self.shared.controls.register_client_commands(ev);
     }
 
@@ -1236,6 +1256,11 @@ impl Hooks for SchemPlanner {
             // the player's inventory for carried amounts; the dashboard does not.
             Some(ui_materials_screen::SCREEN_ID) => {
                 ui_materials_screen::mount(&self.shared, host, event.screen, event.widgets)
+            }
+            // The picker is the panel's answer to `/schem load`: the same files, tapped instead of
+            // typed. It reads the folder directly, so it works on a server without this mod.
+            Some(ui_files_screen::SCREEN_ID) => {
+                ui_files_screen::mount(host, event.screen, event.widgets)
             }
             _ => {}
         }

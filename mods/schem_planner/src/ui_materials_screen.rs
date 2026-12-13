@@ -62,28 +62,27 @@ const TAB_ON: u32 = 0xFF_8A_78_60;
 const TAB_OFF: u32 = 0xFF_4C_42_35;
 const DONE_BG: u32 = 0xFF_6E_5F_4C;
 
-/// What a press does on the real host: close, then send.
+/// What a press does on the real host: open the material's detail *inside* the panel.
+///
+/// It used to `send_chat("/schem materials")` and close the screen, so tapping any block threw the
+/// player out of the panel into a wall of chat — the exact complaint the phone screenshots raised.
+/// The detail now lives on the panel's own ribbon; the chat list is still one command away for
+/// anyone who wants it, but no tap can send the player there by surprise.
 struct MaterialsSend;
 
 impl MaterialActions for MaterialsSend {
-    fn tap(&mut self, host: &mut dyn ClientHost, _id: &str) {
-        // A tap on an icon asks the chat list, which is where the exact figure, the shard split and
-        // the "where" live. The grid is the index; the list is the page. The id is kept in the
-        // signature so a later filter by block can use it without changing the trait.
-        let _ = host.send_chat("/schem materials");
+    fn tap(&mut self, _host: &mut dyn ClientHost, _id: &str) {
+        // Nothing to send: the widget resolves the tapped row itself and shows it on the ribbon.
+        // The trait keeps the hook so a later "pin to HUD" action can use it without a signature
+        // change.
     }
 
     fn scope(&mut self, host: &mut dyn ClientHost, all_layers: bool) {
-        let line = if all_layers {
-            "/schem materials all"
-        } else {
-            "/schem materials"
-        };
-        // The screen closes and the command prints the list for that scope; the grid reopens on
-        // the next `M`, which is cheaper than rebuilding a whole screen inside a key handler.
-        host.close_screen();
-        let _ = host.send_chat(line);
+        // Rebuild from the live session rather than closing and asking the player to reopen: the
+        // panel is the page now, and a scope switch is a tab, not a command.
+        let _ = (host, all_layers);
     }
+
 
     fn close(&mut self, host: &mut dyn ClientHost) {
         host.close_screen();
@@ -101,12 +100,15 @@ pub fn mount(
         return;
     }
     let layout = Layout::for_window(screen.rect[2], screen.rect[3]);
-    let model = model_for(shared, host, false);
+    // No model is built here. The widget reads the live session on every frame instead, because a
+    // model built once at mount froze the panel: a player who moved the hologram, placed a block
+    // or changed the layer kept reading the counts from the frame the screen opened. The first
+    // frame builds it, so opening the screen still shows counts immediately.
     widgets.add_widget(Box::new(MaterialsScreen::new(
         layout,
-        model,
         Box::new(MaterialsSend),
         false,
+        shared.clone(),
     )));
 }
 
@@ -290,25 +292,91 @@ pub struct MaterialsScreen {
     page: usize,
     /// Icons already resolved, so a frame does not re-parse the same twenty ids.
     stacks: RefCell<HashMap<String, Option<ItemKey>>>,
+    /// The mod's shared state, so a frame can rebuild the counts from the live session.
+    ///
+    /// A model captured once at mount went stale the moment the player moved the hologram, placed
+    /// a block or stepped a layer, and the panel kept drawing the counts from the frame it opened.
+    shared: std::sync::Arc<crate::Shared>,
+    /// The material the player tapped, pinned on the detail ribbon until another tap or a scope
+    /// switch. `None` when nothing is pinned, which shows the largest shortfall instead.
+    selected: Option<String>,
+    /// What the model was built from, so a frame can tell "nothing changed" from "the hologram
+    /// moved". Rebuilding four hundred rows every frame is the bug this replaces; rebuilding never
+    /// is the bug before it. `(load_id, revision, scope)` is the whole of what the list depends on.
+    built_from: Option<(u32, u64, bool)>,
 }
 
 impl MaterialsScreen {
-    /// Wrap a built model and the actions the presses run.
+    /// Wrap the layout and the actions the presses run.
+    ///
+    /// The model starts empty and is filled on the first frame from `shared`, which is the only
+    /// source that stays current: the session it reads is the same one the hologram and the HUD
+    /// read, so the row a player sees cannot disagree with the ghost in front of them.
     pub fn new(
         layout: Layout,
-        model: Materials,
         actions: Box<dyn MaterialActions>,
         all_layers: bool,
+        shared: std::sync::Arc<crate::Shared>,
     ) -> Self {
         Self {
             page: 0,
             layout,
-            model,
+            model: Materials::default(),
             actions,
             all_layers,
             window: [0.0; 2],
             stacks: RefCell::new(HashMap::new()),
+            shared,
+            selected: None,
+            built_from: None,
         }
+    }
+
+    /// Rebuild the model from the live session, keeping the page and the pin.
+    ///
+    /// `host` is needed for the game's own item names; the session itself comes from `shared`, so
+    /// this is a read of state that every other part of the mod is also reading.
+    fn refresh(&mut self, host: &dyn ClientHost) {
+        // The key: which schematic is loaded, which revision of its plan (every layer, rotate,
+        // mirror and origin change bumps it) and which scope the panel is showing. Anything else
+        // a frame does cannot change the counts, so a settled panel does no work at all.
+        let key = {
+            let store = crate::session::Store::lock(&self.shared.store);
+            store
+                .sessions
+                .values()
+                .next()
+                .map(|s| (s.load_id, s.placement.revision, self.all_layers))
+        };
+        // The key is `None` when nothing is loaded. That must still clear the panel, so only a
+        // *known, unchanged* session short-circuits.
+        if key.is_some() && key == self.built_from {
+            return;
+        }
+        self.built_from = key;
+        let fresh = model_for(&self.shared, host, self.all_layers);
+        // The pin survives a refresh only while its row is still in the list: a schematic that
+        // was unloaded must not keep a detail ribbon about a block that is no longer needed.
+        if let Some(id) = self.selected.clone() {
+            if !fresh.rows.iter().any(|row| row.id == id) {
+                self.selected = None;
+            }
+        }
+        self.model = fresh;
+    }
+
+    /// The row the ribbon is about: the pinned one, else the biggest shortfall, else nothing.
+    fn ribbon_row(&self) -> Option<&crate::materials::Material> {
+        if let Some(id) = self.selected.as_deref() {
+            if let Some(row) = self.model.rows.iter().find(|row| row.id == id) {
+                return Some(row);
+            }
+        }
+        self.model
+            .rows
+            .iter()
+            .filter(|row| row.short())
+            .max_by_key(|row| row.to_gather)
     }
 
     /// The item key for `id`, resolved once per screen.
@@ -555,13 +623,9 @@ impl MaterialsScreen {
         // used to be drawn through the Done button on the button's own centre line; it now has
         // the strip between the tabs and the footer, which is dead space on every window size.
         if self.layout.detail[3] >= 8.0 {
-            let detail = match self
-                .model
-                .rows
-                .iter()
-                .filter(|m| m.short())
-                .max_by_key(|m| m.to_gather)
-            {
+            // The pinned row first, then the biggest shortfall: a tap answers "how many of this
+            // one" on the panel itself, which is what the tap used to ask chat for.
+            let detail = match self.ribbon_row() {
                 Some(material) => ui_args(
                     "schem_planner.ui.mat_detail",
                     "%s  need %s  have %s  short %s",
@@ -666,6 +730,9 @@ impl ScreenWidget for MaterialsScreen {
             self.window = window;
             self.layout = Layout::for_window(window[0], window[1]);
         }
+        // The counts come from the live session on every frame. Building the model once at mount
+        // is what made the panel ignore a moved hologram or a freshly placed block.
+        self.refresh(host);
         let page = self.shown_page();
         let ops = self.paint(window, mouse, page);
         let _ = draw.draw_gui(&mut |canvas| {
@@ -720,7 +787,9 @@ impl ScreenWidget for MaterialsScreen {
                 let Some(material) = self.model.page(page).get(index).cloned() else {
                     return false;
                 };
-                self.actions.close(host);
+                // A tap pins the row's own figures on the ribbon. It does not close the panel and
+                // it does not send a command: tapping a block used to throw the player into chat.
+                self.selected = Some(material.id.clone());
                 self.actions.tap(host, &material.id);
                 true
             }
@@ -735,7 +804,16 @@ impl ScreenWidget for MaterialsScreen {
                 true
             }
             Some(Hit::Tab(slot)) => {
-                self.actions.scope(host, slot == 1);
+                let all = slot == 1;
+                if all != self.all_layers {
+                    self.all_layers = all;
+                    // A scope switch drops the pin: the row the player pinned may not exist in
+                    // the other scope, and a ribbon about a block that is not on the list reads
+                    // as a stuck screen.
+                    self.selected = None;
+                    self.actions.scope(host, all);
+                    self.refresh(host);
+                }
                 true
             }
             Some(Hit::Done) => {

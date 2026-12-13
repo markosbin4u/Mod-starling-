@@ -40,14 +40,17 @@ pub struct Row {
 ///
 /// These are the jobs a builder opens this screen for, in the order they reach for them. Every
 /// command is a line from `commands.rs`; nothing here is invented.
-pub const ROWS: [Row; 12] = [
+pub const ROWS: [Row; 14] = [
     Row {
         label: "schem_planner.ui.load",
         icon: "minecraft:chest",
         // Lists the files in `config/schematics` as tappable buttons, client-side, so this works
         // on a server that does not run the mod at all.
         command: "schemlocal",
-        screen: None,
+        // The picker screen, not the chat list: tapping Load used to print a wall of file buttons
+        // over the panel it had just closed. The command stays as the fallback for anything that
+        // cannot open a screen, and that is also what a row tap sends on a server with no mod.
+        screen: Some(crate::ui_files_screen::SCREEN_ID),
     },
     Row {
         label: "schem_planner.ui.loaded",
@@ -122,6 +125,23 @@ pub const ROWS: [Row; 12] = [
         command: "schem holo save",
         screen: None,
     },
+    // The other direction of Load: what you built by hand becomes a schematic, with two taps of
+    // a stick and no typing. `schem create` is a real command (see `commands.rs`), so the chat
+    // button and the card run the same thing, and the command is what a player on a server with an
+    // older package can still type.
+    Row {
+        label: "schem_planner.ui.create",
+        icon: "minecraft:stick",
+        command: "schem create",
+        screen: None,
+    },
+    // The escape hatch for a selection the player does not want after all.
+    Row {
+        label: "schem_planner.ui.create_cancel",
+        icon: "minecraft:barrier",
+        command: "schem create cancel",
+        screen: None,
+    },
 ];
 
 /// How many pages the rows span: six rows a page.
@@ -162,6 +182,8 @@ pub fn fallback(key: &str) -> &'static str {
         "schem_planner.ui.materials" => "Materials",
         "schem_planner.ui.layer_all" => "All layers",
         "schem_planner.ui.holo_save" => "Save hologram look",
+        "schem_planner.ui.create" => "Create schematic",
+        "schem_planner.ui.create_cancel" => "Cancel selection",
         "schem_planner.ui.holo_saved" => "Hologram saved",
         "schem_planner.ui.no_schematic" => "No schematic loaded - tap Load",
         "schem_planner.ui.page_place" => "Place",
@@ -189,10 +211,10 @@ mod tests {
 
     #[test]
     fn the_grid_splits_into_two_even_pages() {
-        assert_eq!(ROWS.len(), 12);
+        assert_eq!(ROWS.len(), 14);
         assert_eq!(ui_core_pages(), 2);
-        assert_eq!(page(0).len(), 6);
-        assert_eq!(page(1).len(), 6);
+        assert_eq!(page(0).len(), 7);
+        assert_eq!(page(1).len(), 7);
         // No row appears on both pages and none is lost.
         let mut seen: Vec<&str> = page(0).iter().chain(page(1)).map(|r| r.label).collect();
         let total = seen.len();

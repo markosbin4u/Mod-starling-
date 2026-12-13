@@ -4,6 +4,45 @@ Notable releases and workshop changes are recorded here, loosely following [Keep
 
 ## [Unreleased]
 
+## [schem_planner 0.6.0] - 2026-12-06
+
+### Added
+- **Build a schematic from the world.** `/schem create` (or the panel's **Create schematic** row) hands you a
+  vanilla `minecraft:stick`: two taps with it set the box, in whichever order the corners are clicked, and the
+  selection is scanned into `config/schematics/<name>.litematic`, where the mod's own Load list finds it. No custom
+  item, no registry entry and no resource pack — the wand is a stick, and the code only asks whether the player is
+  holding one and just used it. `/schem create cancel` escapes a selection.
+  - The box is checked before a single block is read: both corners inside the world, no axis over `1024`, and no
+    more than 16,777,216 cells (`build_core::MAX_SIDE`/`MAX_VOLUME`). A mis-tapped corner at the edge of the world
+    is refused in the same tick it was tapped, with the axis named.
+  - The scan is staged at 800 cells a tick, so a `40×40×20` build reads across forty ticks instead of freezing the
+    phone in one. Cells the client has not loaded are skipped **and counted**, and the count is reported, so a file
+    never carries a silent hole.
+  - Blocks are serialized through the game's own `block_state_string`/`block_state_id` pair, so stairs keep their
+    facing and half. The finished file round-trips through `formats::load_pure` and `Placement::new` in the unit
+    tests: what this writes is what this reads.
+- **The panel's Load row opens a picker.** The dashboard **Load a schematic** row mounted `schem_planner_files`, a
+  screen listing `config/schematics` with each file's size, seven a page, and a tap that loads it. It replaces the
+  hand-off to `/schemlocal`'s chat list, which printed a wall of buttons over the panel it had just closed. The
+  command remains the fallback, and `/schem files` opens the same screen from chat.
+- **A tapped material answers on the panel.** The detail ribbon now pins the block the player tapped, showing its
+  own need/have/shard figures, and the pin survives the rebuild until another tap or a scope switch.
+
+### Fixed
+- **Materials now follow the hologram.** The screen used to build its model once, when it mounted, so moving the
+  ghost, stepping a layer, rotating, mirroring or re-origining left the counts frozen at the moment the screen
+  opened — the complaint that the counts did not follow the hologram. The model is rebuilt from the live
+  session whenever `(load_id, plan revision, scope)` changes, and a settled panel does no work.
+- **Tapping a material no longer sends you to chat.** `MaterialsSend::tap` closed the screen and sent
+  `/schem materials`; every tap on a block threw the player out of the panel. The tap now stays in the panel. The
+  Layer/All tabs switch scope in place instead of closing and re-running the command.
+
+### Changed
+- The dashboard's two pages are seven rows each (fourteen jobs), with **Create schematic** and **Cancel selection**
+  joining the Tools page.
+- 434 → 450 paired EN/AR keys; no key is English-only.
+
+
 ## [schem_planner 0.4.0] - 2026-12-10
 
 ### Added

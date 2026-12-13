@@ -432,5 +432,21 @@
   "schem_planner.ui.mat_header": "%s نوع  %s ناقص  %s إجمالي",
   "schem_planner.msg.welcome": "Litematica جاهز. ضع ملف .litematic في config/schematics ثم اضغط [افتح القائمة] وLoad — أو اكتب /schemlocal لعرض الملفات الموجودة على هاتفك.",
   "schem_planner.msg.welcome_btn": "[افتح القائمة]",
-  "schem_planner.msg.welcome_folder": "[أين أضع الملفات؟]"
+  "schem_planner.msg.welcome_folder": "[أين أضع الملفات؟]",
+  "schem_planner.ui.create": "إنشاء سكيماتيك",
+  "schem_planner.ui.create_cancel": "إلغاء التحديد",
+  "schem_planner.ui.files_header": "%s ملف، صفحة %s من %s",
+  "schem_planner.ui.files_empty": "لا توجد ملفات في config/schematics بعد",
+  "schem_planner.msg.build_begin": "امسك عصا واضغط الزاوية الأولى",
+  "schem_planner.msg.build_corner_a": "تم تحديد الزاوية الأولى. اضغط الزاوية المقابلة",
+  "schem_planner.msg.build_cancelled": "تم إلغاء التحديد",
+  "schem_planner.msg.build_scan_start": "جارٍ فحص %s×%s×%s بلوك",
+  "schem_planner.msg.build_saved": "تم الحفظ: %s (%s بلوك)",
+  "schem_planner.msg.build_saved_holes": "تم استبعاد %s خلية غير محمّلة",
+  "schem_planner.msg.build_save_failed": "تعذّر الحفظ: %s",
+  "schem_planner.msg.build_err_world": "هذه الزاوية خارج العالم",
+  "schem_planner.msg.build_err_wide": "عريض جدًا: المحور %s بطول %s بلوك، والحد %s",
+  "schem_planner.msg.build_err_big": "هذا الصندوق يحتوي %s خلية؛ والحد %s",
+  "schem_planner.msg.build_err_empty": "لا يوجد شيء لحفظه",
+  "schem_planner.msg.build_err_extent": "هذا الصندوق لا يمكن حفظه"
 }
