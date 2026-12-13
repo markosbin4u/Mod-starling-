@@ -448,5 +448,13 @@
   "schem_planner.msg.build_err_wide": "Too wide: the %s axis is %s blocks, the cap is %s",
   "schem_planner.msg.build_err_big": "That box holds %s cells; the cap is %s",
   "schem_planner.msg.build_err_empty": "Nothing to save",
-  "schem_planner.msg.build_err_extent": "That box cannot be saved"
+  "schem_planner.msg.build_err_extent": "That box cannot be saved",
+  "schem_planner.ui.verify": "Verify build",
+  "schem_planner.ui.place_once": "Place once",
+  "schem_planner.ui.step_size": "Step size",
+  "schem_planner.ui.sort": "Sort materials",
+  "schem_planner.ui.hud": "HUD settings",
+  "schem_planner.ui.folder": "Schematic folder",
+  "schem_planner.ui.export": "Export plan",
+  "schem_planner.ui.page_files": "Files"
 }

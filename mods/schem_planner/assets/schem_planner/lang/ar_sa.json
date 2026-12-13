@@ -448,5 +448,13 @@
   "schem_planner.msg.build_err_wide": "عريض جدًا: المحور %s بطول %s بلوك، والحد %s",
   "schem_planner.msg.build_err_big": "هذا الصندوق يحتوي %s خلية؛ والحد %s",
   "schem_planner.msg.build_err_empty": "لا يوجد شيء لحفظه",
-  "schem_planner.msg.build_err_extent": "هذا الصندوق لا يمكن حفظه"
+  "schem_planner.msg.build_err_extent": "هذا الصندوق لا يمكن حفظه",
+  "schem_planner.ui.verify": "تحقّق من البناء",
+  "schem_planner.ui.place_once": "ضع مرة واحدة",
+  "schem_planner.ui.step_size": "مقاس الخطوة",
+  "schem_planner.ui.sort": "ترتيب المواد",
+  "schem_planner.ui.hud": "إعدادات الشاشة",
+  "schem_planner.ui.folder": "مجلد السكيماتيك",
+  "schem_planner.ui.export": "تصدير الخطة",
+  "schem_planner.ui.page_files": "ملفات"
 }

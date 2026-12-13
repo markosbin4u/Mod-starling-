@@ -65,7 +65,7 @@ pub const COLUMNS: usize = 2;
 /// Three lines of two per page: a 360x180 phone at GUI scale 2 has 180 pixels of height, and
 /// header, padding, three 24-pixel lines, a tab row and the Done bar add up to 177. Four lines
 /// would be 206 and fall off the bottom, which is what the 12-row first cut did.
-pub const ROWS_PER_PAGE: usize = 6;
+pub const ROWS_PER_PAGE: usize = 7;
 /// Tall enough that a card reads as a card rather than a line: 24 GUI pixels is 48 device pixels
 /// at scale 2, above the 44 a thumb needs.
 pub const ROW_H: f32 = 24.0;
