@@ -305,14 +305,16 @@ mod tests {
     /// takes the host's measurement on both paths. This pins the failure so it cannot come back.
     #[test]
     fn a_truncated_measurement_would_shut_out_the_painted_edge() {
-        // 20.5 per character: truncation to 20 moves a pill's right edge half a pixel in.
-        let painted = |label: &str| label.chars().count() as f32 * 20.5;
+        // 10.5 per character on "Panel" (5 characters) is 52.5, which stays between `MIN_W`
+        // and `MAX_W` once padded, so the clamp cannot hide the half pixel the test is about.
+        let painted = |label: &str| label.chars().count() as f32 * 10.5;
         let truncated = |label: &str| painted(label).trunc();
         let style = BarStyle::default();
-        // The label's advance plus padding must clear `MIN_W`, or the clamp would hide the
-        // difference and the test would pass for the wrong reason.
-        let raw = painted(&BUTTONS[0].label) + PAD * 2.0 * style.factor();
-        assert!(raw > MIN_W * style.factor(), "the clamp would mask the half pixel");
+        let raw = painted(BUTTONS[0].label) + PAD * 2.0 * style.factor();
+        assert!(
+            raw > MIN_W * style.factor() && raw < MAX_W * style.factor(),
+            "the clamp would mask the half pixel: {raw} is not inside the width range"
+        );
 
         let shared = layout_styled(style, 320.0, 240.0, painted);
         let split = layout_styled(style, 320.0, 240.0, truncated);

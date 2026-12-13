@@ -114,6 +114,12 @@ CI then found four more that no local check could see. They are fixed and the ga
 | `lib.rs` | `E0782`: `&mut mod_api::DrawContext` — a trait, not a type | `&mut dyn mod_api::DrawContext`, matching `GuiLayerDraw` |
 | `ui_screen.rs` | `-D warnings`: unused `host` parameter in `mount` | `mount` reads the subtitle from `shared`, so the parameter is gone |
 | `ui_screen.rs` | `-D warnings`: unused `ui_paint::self` import | dropped; the tests already used the full path |
+| `bar_core.rs` | test failure: `!inside(split[0].rect, ...)` — the test's own arithmetic was wrong. `20.5 × 5 = 102.5` on "Panel" cleared `MAX_W` (96), so *both* layouts clamped to the same width and the "old" pill was never narrower | measure `10.5` per character instead: `52.5` padded to `58.5` sits inside the range, and the truncated `58.0` still stops half a pixel short |
+| `bar_core.rs` | `clippy::needless_borrow`: `painted(&BUTTONS[0].label)` | `painted(BUTTONS[0].label)` — `BUTTONS[0].label` is already `&'static str` |
+
+The second row is worth keeping in mind: a geometry test that silently lands on a clamp passes or
+fails for the wrong reason. The test now asserts the padded width is inside `MIN_W..MAX_W` before
+it compares the two layouts, so an out-of-range fixture fails loudly instead of quietly.
 
 ## Input routing on a phone (audited, not guessed)
 
@@ -152,8 +158,8 @@ Both packages were built twice from the same tree and produced identical bytes:
 
 | Package | Bytes | SHA-256 |
 | --- | --- | --- |
-| `dist/schem_planner.smod` | 397,775 | `aa9ed69149b5755dcce4cb64d800081e4fe82a1ce0a7ea15c592856518bc1cb0` |
-| `dist/preview/schem_planner-preview8.smod` | 397,781 | `b1d1411162fbe852fa63d6d160f3c9a9441012a72871d0661d5a024e34e39ee7` |
+| `dist/schem_planner.smod` | 397,780 | `7282df2ce353134119ebf76d175b51ac54f88865006341743b3d928da493ece6` |
+| `dist/preview/schem_planner-preview8.smod` | 397,786 | `a81ba90abb514a103bdb1a5893d32c4e756ff69821dd843cc990357fb03ae736` |
 
 The two differ only in the `sunrise =` pin line, which
 `test_preview_variant_matches_the_shipped_source` verifies by hashing every entry except

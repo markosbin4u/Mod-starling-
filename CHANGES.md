@@ -188,7 +188,9 @@ path allocation-free: measuring in `draw_bar` per frame would have built four `T
 
 `a_truncated_measurement_would_shut_out_the_painted_edge` demonstrates both halves — the shared
 measurement admits the painted edge, the truncated one does not — and
-`a_label_only_answers_for_its_own_width` pins the lookup.
+`a_label_only_answers_for_its_own_width` pins the lookup. The geometry test's first draft sat on
+`MAX_W`, where both layouts clamped to the same width and the test proved nothing; it now asserts
+its fixture is inside `MIN_W..MAX_W`, which CI caught (`clippy::needless_borrow` too).
 
 ### Fixed — a comment that claimed the wrong reason for the `ceil`
 
