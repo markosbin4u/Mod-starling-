@@ -148,8 +148,9 @@ true of Litematica Printer's code but misleading about this mod's own auto-place
 
 ## Verification
 
-This project has no Rust toolchain on the build machine; the device's own **Compile** is the only
-compiler, as the readme has always said. What was checked here, and what was not, is in
+The build machine has no Rust toolchain, so the Rust gate ran in CI against the pinned Starling
+source: `cargo check`, `cargo test` and `cargo clippy --all-targets -- -D warnings` all pass
+(`native-sdk-check`, run `49166122859`, success). Details and the full ledger are in
 [`TESTS.md`](TESTS.md).
 
 - `python3 tools/test_tooling.py` — **40 / 40 pass.**
@@ -161,6 +162,6 @@ compiler, as the readme has always said. What was checked here, and what was not
 - Mod unit tests: **196 → 209** (+13): bar 5, build core 4, panel 3, session 1.
 - Language keys: **462 → 473**, paired in `en_us` and `ar_sa`, `%s` arity checked.
 
-Not verified here: `cargo check`, `cargo test` and `cargo clippy -D warnings`. Those run in the
-`native-sdk-check` CI job against the pinned Starling source, and are the gate that must pass
-before these packages are treated as good.
+CI found four things no local check could see, all now fixed: a closure that held `&Session` while
+assigning to it, `&mut DrawContext` where a trait object was needed, and two unused-item warnings
+under `-D warnings`. The green run above is after those fixes.

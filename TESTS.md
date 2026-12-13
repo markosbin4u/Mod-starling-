@@ -10,7 +10,7 @@ What was run, what passed, and — just as important — what could not be run o
 | Vendored core freshness | `python3 tools/sync_schem_core.py --check` | **9 files byte-identical** |
 | Package validation | `python3 tools/smod.py check --all` | **3 packages valid, deterministic** |
 | Localization sweep | `tools/check_lang.py` | **441 calls, 473 keys, 0 problems** |
-| Mod unit tests | `cargo test` | **not run here** — see *What could not run* |
+| Mod unit tests | `cargo test` | **209 pass** (CI `native-sdk-check`, run 49166122859) |
 
 Mod unit tests grew **196 → 209** (+13). Tooling tests are unchanged at **40**; one of them,
 `test_setting_visibility_controllers_registered_first`, was updated to learn the new
@@ -93,11 +93,22 @@ A numeric-conversion sweep over `src/` also caught one real compile error before
 `MAX_TOP` are `f32`, and `f64::from` is not implemented for `f32`, so the two range settings now
 convert with `as f64`.
 
-## What could not run
+CI then found four more that no local check could see. They are fixed and the gate is green:
 
-- **`cargo check`, `cargo test`, `cargo clippy -D warnings`.** No Rust toolchain here. These run in
-  the `native-sdk-check` CI job against the pinned Starling source and must pass before the
-  packages are treated as good.
+| Where | Finding | Fix |
+| --- | --- | --- |
+| `commands.rs` | `E0594`: `apply_layer`'s closure held `&Session` and assigned `holo_mode_override` | the closure returns `(LayerMode, Option<HoloMode>)`; `apply_layer` applies the override while the session is still `&mut` |
+| `lib.rs` | `E0782`: `&mut mod_api::DrawContext` — a trait, not a type | `&mut dyn mod_api::DrawContext`, matching `GuiLayerDraw` |
+| `ui_screen.rs` | `-D warnings`: unused `host` parameter in `mount` | `mount` reads the subtitle from `shared`, so the parameter is gone |
+| `ui_screen.rs` | `-D warnings`: unused `ui_paint::self` import | dropped; the tests already used the full path |
+
+## What could not run here
+
+- **`cargo check`, `cargo test`, `cargo clippy -D warnings`.** No Rust toolchain on this machine, so
+  none of these could be run locally. They *have* now run in CI
+  (`native-sdk-check`, run `49166122859`, **success**): `cargo check --all-targets`,
+  `cargo test --all-targets` (209 + 5 + 10 tests, 0 failed) and
+  `cargo clippy --all-targets -- -D warnings` all pass against the pinned Starling source.
 - **In-game verification.** No Android device and no Starling runtime here. The bar's look at
   26 GUI pixels, the panel subtitle and the Arabic name flow are specified and unit-tested, but not
   seen on a phone. The previous release's readme already says the device's Compile is the only
