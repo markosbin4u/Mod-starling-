@@ -491,7 +491,11 @@ mod tests {
             back,
             selection.origin(),
         );
-        assert!(placed.is_ok(), "the saved file cannot be placed back: {placed:?}");
+        assert!(
+            placed.is_ok(),
+            "the saved file cannot be placed back: {:?}",
+            placed.err()
+        );
         assert_eq!(selection.origin(), [100, 64, -200]);
     }
 

@@ -92,7 +92,7 @@ impl MaterialActions for MaterialsSend {
 /// Mounts the materials grid. Called from `screen_init_post`, for this mod's screen only.
 pub fn mount(
     shared: &std::sync::Arc<crate::Shared>,
-    host: &dyn ClientHost,
+    _host: &dyn ClientHost,
     screen: &ScreenView<'_>,
     widgets: &mut dyn ScreenWidgets,
 ) {

@@ -27,7 +27,7 @@ use std::sync::Mutex;
 
 use mod_api::{
     ClientHost, CrosshairTarget, Hand, Host, InteractionAttempt, InteractionKey,
-    InteractionKeyMappingTriggeredEvent, ItemIdLookup, PlayerRef, Text,
+    InteractionKeyMappingTriggeredEvent, PlayerRef, Text,
 };
 use schem_core::schematic::BlockState as SchemState;
 
@@ -41,7 +41,10 @@ use crate::text::{GREEN, RED, YELLOW, colored, s, tr0, tr1, tr2, tr3};
 /// watches the bar, small enough that a tick stays inside its budget on a phone.
 pub const CELLS_PER_TICK: u64 = 800;
 
-/// The item that turns a use press into a corner pick. Vanilla, so nothing has to be registered.
+/// The item the message suggests, because it is the tool a builder already has in hand.
+///
+/// It is not checked: a client mod cannot read its own inventory through this API, so the flow is
+/// explicit instead of gesture-detected. The constant stays so the hint and the docs agree.
 pub const WAND_ITEM: &str = "minecraft:stick";
 
 /// Where one player is in the create flow.
@@ -166,8 +169,11 @@ impl Builds {
         let Some(player) = host.local_player() else {
             return false;
         };
-        let open = lock(&self.pending).contains_key(&player.uuid());
-        if !open && !holding_wand(host, player) {
+        // Only a flow the player started takes taps. Checking the held item would be the nicer
+        // gesture, but a client mod cannot read its own inventory through this API (the inventory
+        // read is server-side), and swallowing every use with a stick would be far worse than
+        // requiring one explicit `/schem create` first.
+        if !lock(&self.pending).contains_key(&player.uuid()) {
             return false;
         }
         let Some(CrosshairTarget::Block { pos, .. }) = host.crosshair_target() else {
@@ -409,32 +415,30 @@ fn explain(err: &BuildError) -> Text {
 /// (`minecraft:oak_stairs[facing=east,half=bottom]`) and `block_state_id` parses exactly that back,
 /// so the round trip is the game's own rather than a half-copy kept here. A state the serializer
 /// refuses keeps its block and loses its properties: a slab without its half is still a slab.
-fn to_schem_state(host: &dyn ClientHost, state: mod_api::BlockState) -> SchemState {
-    if let Some(text) = host.block_state_string(state) {
-        if let Some(parsed) = SchemState::parse(&text) {
-            return parsed;
-        }
+fn to_schem_state(host: &dyn Host, state: mod_api::BlockState) -> SchemState {
+    let Some(text) = host.block_state_string(state) else {
+        // A state the engine cannot name is a state no file can carry: leave the cell as air
+        // rather than inventing a name for it.
+        return SchemState::air();
+    };
+    if let Some(parsed) = SchemState::parse(&text) {
+        return parsed;
     }
-    match host.block_key_id(state.block()) {
-        Some(id) => SchemState::new(id, &[]),
-        None => SchemState::air(),
+    // The game named it but wrote properties this parser does not read: keep the block, drop the
+    // properties. A slab without its half is still a slab.
+    let name = text.split('[').next().unwrap_or(&text).trim();
+    if name.is_empty() {
+        SchemState::air()
+    } else {
+        SchemState::new(name, &[])
     }
 }
 
-/// Whether the player's main hand holds the wand.
-fn holding_wand(host: &dyn ClientHost, player: PlayerRef) -> bool {
-    player
-        .with_inventory(host, |inv| {
-            let slot = host.player_selected_slot(player)? as u32;
-            let id = ItemIdLookup::item_id_of(host, inv.get(slot)?.item())?.to_string();
-            Some(id)
-        })
-        .flatten()
-        .is_some_and(|id| id == WAND_ITEM)
-}
-
-fn tell(host: &mut dyn ClientHost, player: PlayerRef, line: Text) {
-    let _ = player.tell(host, line);
+/// Say one line to the client's own chat. `PlayerRef::tell` is the server-side path and does not
+/// take a `ClientHost`; the client's equivalent is `chat_line`, which is also what the chat
+/// buttons the mod already prints use.
+fn tell(host: &mut dyn ClientHost, _player: PlayerRef, line: Text) {
+    let _ = host.chat_line(line);
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
