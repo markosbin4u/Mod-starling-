@@ -562,6 +562,25 @@ impl ClientHolo {
         }
     }
 
+    /// A one-line answer for the panel's subtitle (A4): what is loaded, how big it is, in which
+    /// dimension, and which layer is showing. `None` when the client holds no active hologram,
+    /// which is the only case where the panel shows its "no schematic" hint.
+    ///
+    /// Read from the same `HoloSync` the ghost draws from, so the panel can never name a file the
+    /// ghost is not actually showing.
+    pub fn loaded_summary(&self) -> Option<(String, [i32; 3], String, LayerMode, HoloMode)> {
+        let sync = self.sync.as_ref().filter(|s| s.active)?;
+        let (lo, hi) = self.placement.as_ref()?.bounds();
+        let size = [0, 1, 2].map(|i| hi[i].saturating_sub(lo[i]).saturating_add(1));
+        Some((
+            sync.file_name.clone(),
+            size,
+            sync.dimension.clone(),
+            sync.layer(),
+            sync.mode(),
+        ))
+    }
+
     pub fn mark_dirty_key(&mut self, key: [i32; 3]) {
         if !self.sections.contains_key(&key) || self.dirty.contains(&key) {
             return;
@@ -1826,8 +1845,23 @@ fn client_local(
             local_apply(client, host, |w| w.rotation = (w.rotation + 1) % 4, msg)
         }
         "mirror" => {
-            let msg = tr0("msg.local_mirrored", "Client build mirrored.");
-            local_apply(client, host, |w| w.mirror = (w.mirror + 1) % 4, msg)
+            // Three states, not four: `Mirror` has None / LeftRight / FrontBack, and `% 4` sent
+            // the fourth tap to index 3, which `transform()` folds back to None — so every
+            // fourth `/schemlocal mirror` silently did nothing and the cycle looked broken.
+            // The next state is named, so the axis is never a guess.
+            let next = match lock(client).local_want.as_ref().map(|w| w.mirror) {
+                Some(0) => Mirror::LeftRight,
+                Some(1) => Mirror::FrontBack,
+                _ => Mirror::None,
+            };
+            // Say which axis, not just "mirrored": the old line was the same sentence for
+            // all three states, so the player could not tell None from a real flip.
+            let msg = tr1(
+                "msg.mirrored",
+                "Mirror: %s.",
+                crate::text::mirror_label(next),
+            );
+            local_apply(client, host, |w| w.mirror = (w.mirror + 1) % 3, msg)
         }
         _ => {
             let line = tr0("msg.local_usage",

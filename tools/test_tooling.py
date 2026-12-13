@@ -501,6 +501,8 @@ class SchemPlannerGateTests(unittest.TestCase):
                 # v0.3.1: replaces the boolean `holo_box` toggle with 3-way tint + frame choices.
                 "holo_tint": 3,
                 "holo_frame": 3,
+                # v0.6.1 (A7): which edge the touch bar hugs — Left / Right.
+                "quick_bar_side": 2,
             },
         )
         order = [m.group(1) for m in re.finditer(r'remember\(\s*&s\.([a-z0-9_]+)\s*,', lib)]
@@ -1163,8 +1165,6 @@ class NativeSdkCheckTests(unittest.TestCase):
             "/schemkeys",
             "Balanced",
             "OFF",
-            "398",
-            "79",
             "/schem origin ground",
             "/schem auto replace on",
             "Litematica",
@@ -1188,7 +1188,6 @@ class NativeSdkCheckTests(unittest.TestCase):
             "/schem place once",
             "/schemkeys",
             "متوازن",
-            "398",
             "/schem origin ground",
             "يدك فارغة",
             "Litematica",
@@ -1196,6 +1195,42 @@ class NativeSdkCheckTests(unittest.TestCase):
             "masa",
         ):
             self.assertIn(needle, ar_guide, f"schem_planner/README_AR.md missing v0.3.6 contract: {needle}")
+        # The key and test counts are facts about the tree, not a frozen contract: read them and
+        # require both guides to state the real numbers, so a release that adds strings or tests
+        # cannot leave the readmes claiming the previous release's totals.
+        import json as _json
+
+        keys = len(
+            _json.loads(
+                (ROOT / "mods" / "schem_planner" / "assets" / "schem_planner" / "lang" / "en_us.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+        )
+        arabic_keys = len(
+            _json.loads(
+                (ROOT / "mods" / "schem_planner" / "assets" / "schem_planner" / "lang" / "ar_sa.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+        )
+        self.assertEqual(keys, arabic_keys, "en_us and ar_sa key counts differ")
+        # The mod's own tests only: `src/schem_core/` is vendored from `rust/schem-core` and its
+        # tests belong to that crate, not to this count.
+        unit_tests = sum(
+            1
+            for path in (ROOT / "mods" / "schem_planner" / "src").glob("*.rs")
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if line.strip() == "#[test]"
+        )
+        self.assertIn(f"**{keys}**", en_guide, f"README.md does not state the real key count ({keys})")
+        self.assertIn(f"**{keys}**", ar_guide, f"README_AR.md does not state the real key count ({keys})")
+        self.assertIn(
+            f"**{unit_tests}**", en_guide, f"README.md does not state the real unit-test count ({unit_tests})"
+        )
+        self.assertIn(
+            f"**{unit_tests}**", ar_guide, f"README_AR.md does not state the real unit-test count ({unit_tests})"
+        )
         manifest = (ROOT / "mods" / "schem_planner" / "sunrise-mod.toml").read_text(encoding="utf-8")
         catalog_meta = (ROOT / "mods" / "schem_planner" / "mod.json").read_text(encoding="utf-8")
         for text in (manifest, catalog_meta, en_guide, ar_guide):

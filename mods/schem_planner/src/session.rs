@@ -113,6 +113,8 @@ pub struct Prefs {
     pub auto_replace_wrong: bool,
     /// Policy gate for one-click Easy Place (Litematica `easyPlaceMode`).
     pub easy_place_allow: bool,
+    /// How the quick touch bar looks: on/off, side, vertical offset and scale (A7, 0.6.1).
+    pub bar: crate::bar_core::BarStyle,
     /// Default per-player Easy Place state when `enabled_override` is `None` (**ON** since v0.3.6;
     /// `/schem easy off` opts out for the session). Still requires `enabled && easy_place_allow`.
     pub easy_place_default: bool,
@@ -156,6 +158,7 @@ impl Default for Prefs {
             auto_sound: true,
             auto_replace_wrong: true,
             easy_place_allow: true,
+            bar: crate::bar_core::BarStyle::default(),
             easy_place_default: true,
             easy_place_hold: true,
             easy_place_floating: false,
@@ -258,13 +261,31 @@ fn item_exists(host: &dyn Host, id: &str) -> bool {
         .is_some()
 }
 
+/// Whether one cell of a fluid state actually asks the player for an item (A8).
+///
+/// Only a **source** block does: a bucket places its own source and the game flows the rest, so
+/// counting a bucket per flowing cell asked for 1,578 water buckets on a one-bucket pond. A
+/// `level` other than `0` is flowing water/lava, and a bubble column is made by soul sand or
+/// magma, not by a bucket at all.
+pub fn fluid_carries_item(state: &SchemState) -> bool {
+    match state.name.as_str() {
+        "minecraft:water" | "minecraft:lava" => state.prop("level").is_none_or(|l| l == "0"),
+        "minecraft:bubble_column" => false,
+        _ => true,
+    }
+}
+
 /// Live block -> item resolution. Called at most once per distinct palette entry per plan build.
 /// Prefers the game's own `Block.asItem` (including modded blocks and standing/wall variants),
 /// while keeping crop/stem `planted_by` and fluid buckets aligned with Stage 1 material rules.
 pub fn live_item_id(host: &dyn Host, state: &SchemState) -> Option<String> {
     match state.name.as_str() {
-        "minecraft:water" | "minecraft:bubble_column" => return Some("minecraft:water_bucket".into()),
+        // A8: only a source cell needs a bucket; `fluid_carries_item` already turns a flowing
+        // cell into `Skip`, so reaching here means this is the source.
+        "minecraft:water" => return Some("minecraft:water_bucket".into()),
         "minecraft:lava" => return Some("minecraft:lava_bucket".into()),
+        // A bubble column is made by a soul sand / magma block, not by a bucket.
+        "minecraft:bubble_column" => return None,
         _ => {}
     }
     if let Some(seed) = planted_by(&state.name)
@@ -306,7 +327,7 @@ pub struct LiveMapping<'a> {
 impl ItemMapping for LiveMapping<'_> {
     fn map(&self, state: &SchemState) -> MappedState {
         let per = u64::from(items_for_state(state));
-        if per == 0 || state.is_air() || state.is_void() {
+        if per == 0 || state.is_air() || state.is_void() || !fluid_carries_item(state) {
             return MappedState::Skip;
         }
         let fluid = plan::is_fluid_state(state);
@@ -1017,7 +1038,11 @@ fn resolve_place_costs(
             pal.iter()
                 .map(|state| {
                     let per = u64::from(items_for_state(state));
-                    if per == 0 || state.is_air() || state.is_void() {
+                    if per == 0
+                        || state.is_air()
+                        || state.is_void()
+                        || !fluid_carries_item(state)
+                    {
                         return PlaceCost::from_mapped(&MappedState::Skip, None);
                     }
                     let fluid = plan::is_fluid_state(state);
@@ -1796,6 +1821,25 @@ mod tests {
         };
         Placement::placed("demo.litematic".into(), schem, [10, 64, -4], Rotation::Clockwise90, Mirror::LeftRight)
             .expect("fits world")
+    }
+
+    #[test]
+    fn only_a_water_source_asks_for_a_bucket() {
+        // A8: the phone reported "Water Bucket 0/1578". A pond is one source and hundreds of
+        // flowing cells; only the source carries an item.
+        let source = BlockState::new("minecraft:water", &[("level", "0")]);
+        let flowing = BlockState::new("minecraft:water", &[("level", "7")]);
+        let still_lava = BlockState::new("minecraft:lava", &[("level", "0")]);
+        let flowing_lava = BlockState::new("minecraft:lava", &[("level", "3")]);
+        let column = BlockState::new("minecraft:bubble_column", &[("drag", "false")]);
+        let stone = BlockState::new("minecraft:stone", &[]);
+        assert!(fluid_carries_item(&source));
+        assert!(!fluid_carries_item(&flowing));
+        assert!(fluid_carries_item(&still_lava));
+        assert!(!fluid_carries_item(&flowing_lava));
+        assert!(!fluid_carries_item(&column));
+        // Anything that is not a fluid is untouched by the rule.
+        assert!(fluid_carries_item(&stone));
     }
 
     #[test]

@@ -1828,6 +1828,13 @@ fn layer_step(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvo
         };
         let anchor = current_anchor_y(session, py);
         let y = session.plan.step_layer(anchor, delta, prefs.skip_empty_layers);
+        // A step must be visible. If the saved display preference pinned the ghost to "all
+        // layers", changing the build layer still drew every storey, so Prev/Next looked like
+        // nothing happened (the phone report: "every layer shows"). Stepping is an explicit
+        // request to look at one layer, so it also leaves `All`; `/schem holo all` restores it.
+        if session.effective_holo_mode(prefs) == HoloMode::All {
+            session.holo_mode_override = Some(HoloMode::Layer);
+        }
         Ok(reanchor(base, y))
     })
 }

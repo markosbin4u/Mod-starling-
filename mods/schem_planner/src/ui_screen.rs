@@ -15,9 +15,12 @@
 
 use mod_api::{ClientHost, ScreenView, ScreenWidgets, Text};
 
-use crate::text::ui;
+use crate::holo_core::HoloMode;
+use schem_core::placement::LayerMode;
+use crate::session::short_dim;
+use crate::text::{s, ui, ui_args};
 use crate::ui_core;
-use crate::ui_paint::{Dashboard, DashboardActions, Layout};
+use crate::ui_paint::{self, Dashboard, DashboardActions, Layout};
 
 /// The id the screen opens under, which is also the mod's id.
 pub const SCREEN_ID: &str = "schem_planner";
@@ -41,6 +44,9 @@ pub struct Panel {
     pub subtitle: Text,
     /// One label per row, in `ui_core::ROWS` order.
     pub labels: Vec<Text>,
+    /// Whether a schematic is loaded on this client (A4). Rows whose job needs one are dimmed
+    /// when this is false, so a phone never taps "Next layer" on nothing and reads an error.
+    pub loaded: bool,
 }
 
 impl Panel {
@@ -56,7 +62,45 @@ impl Panel {
                 .iter()
                 .map(|row| ui(row.label, ui_core::fallback(row.label)))
                 .collect(),
+            loaded: false,
         }
+    }
+
+    /// The panel for the state the client hologram is actually in (A4).
+    ///
+    /// With something loaded, the subtitle names the file, its size, its dimension and the layer
+    /// on show: the four questions a phone user asks a ghost before trusting it. With nothing
+    /// loaded it keeps the old hint, and every row that would fail is dimmed by [`Self::layout_for`].
+    pub fn from_loaded(
+        loaded: Option<(String, [i32; 3], String, LayerMode, HoloMode)>,
+    ) -> Self {
+        let mut panel = Self::new();
+        let Some((file, size, dimension, layer, mode)) = loaded else {
+            return panel;
+        };
+        panel.loaded = true;
+        // `All layers` is the honest label when the display mode ignores the layer filter;
+        // otherwise the layer text is the one the ghost is drawing.
+        let layer_text = if mode == HoloMode::All {
+            ui("schem_planner.ui.subtitle_all", "all layers")
+        } else {
+            crate::text::layer_label(layer)
+        };
+        // `ui_args` / `ui`, not `tr*`: these keys are spelled with their `schem_planner.` prefix
+        // in the language files, and `tr` would prefix them a second time and miss.
+        panel.subtitle = ui_args(
+            "schem_planner.ui.subtitle_loaded",
+            "%s | %sx%sx%s | %s | %s",
+            vec![
+                s(&file),
+                s(size[0]),
+                s(size[1]),
+                s(size[2]),
+                s(short_dim(&dimension)),
+                layer_text,
+            ],
+        );
+        panel
     }
 
     /// The layout for a window of this size, with the labels of `page` in place.
@@ -74,7 +118,8 @@ impl Panel {
                     .cloned()
                     .unwrap_or_else(|| ui(card.row.label, ui_core::fallback(card.row.label)));
             }
-            card.enabled = !card.row.command.trim().is_empty();
+            card.enabled = !card.row.command.trim().is_empty()
+                && (self.loaded || !ui_core::needs_schematic(card.row));
         }
         layout
     }
@@ -118,15 +163,16 @@ impl DashboardActions for Send {
 /// a resize, which rebuilds the layout from the new rect.
 pub fn mount(
     host: &dyn ClientHost,
+    shared: &crate::Shared,
     screen: &ScreenView<'_>,
     widgets: &mut dyn ScreenWidgets,
 ) {
     if screen.mod_screen != Some(SCREEN_ID) {
         return;
     }
-    let panel = Panel::new();
+    // A4: the subtitle is the client's own hologram snapshot, not a guess from the server.
+    let panel = Panel::from_loaded(shared.holo.with_client(|st| st.loaded_summary()));
     let layout = panel.layout(screen.rect[2], screen.rect[3]);
-    let _ = host;
     widgets.add_widget(Box::new(Dashboard::new(
         layout,
         Box::new(Send),
@@ -147,7 +193,59 @@ mod tests {
             title: Text::literal("Litematica"),
             subtitle: Text::literal("mobtrap.litematic"),
             labels,
+            loaded: true,
         }
+    }
+
+    #[test]
+    fn nothing_loaded_dims_the_rows_that_need_a_schematic() {
+        let panel = Panel::new();
+        assert!(!panel.loaded);
+        let layout = panel.layout(360.0, 180.0);
+        for card in &layout.cards {
+            assert_eq!(
+                card.enabled,
+                !ui_core::needs_schematic(card.row),
+                "{} is enabled with nothing loaded",
+                card.row.label
+            );
+        }
+    }
+
+    #[test]
+    fn a_loaded_schematic_brightens_every_row_with_a_command() {
+        let loaded = Some((
+            "tower.litematic".to_string(),
+            [10, 20, 30],
+            "minecraft:overworld".to_string(),
+            LayerMode::Single(64),
+            HoloMode::Layer,
+        ));
+        let panel = Panel::from_loaded(loaded);
+        assert!(panel.loaded);
+        let layout = panel.layout(360.0, 180.0);
+        assert!(layout.cards.iter().all(|c| c.enabled));
+    }
+
+    #[test]
+    fn the_subtitle_names_the_file_and_says_all_layers_when_it_means_it() {
+        let single = Panel::from_loaded(Some((
+            "hut".to_string(),
+            [1, 2, 3],
+            "the_nether".to_string(),
+            LayerMode::Single(9),
+            HoloMode::Layer,
+        )));
+        let all = Panel::from_loaded(Some((
+            "hut".to_string(),
+            [1, 2, 3],
+            "the_nether".to_string(),
+            LayerMode::Single(9),
+            HoloMode::All,
+        )));
+        // Both are translated `Text`, so the test only asserts they differ: the words come from
+        // the table, and asserting English here would break the Arabic build.
+        assert_ne!(format!("{:?}", single.subtitle), format!("{:?}", all.subtitle));
     }
 
     #[test]

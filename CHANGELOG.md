@@ -4,6 +4,36 @@ Notable releases and workshop changes are recorded here, loosely following [Keep
 
 ## [Unreleased]
 
+## [schem_planner 0.6.1] - 2026-12-06
+
+Full notes in [`CHANGES.md`](CHANGES.md); verification in [`TESTS.md`](TESTS.md).
+
+### Fixed
+- The quick touch bar no longer draws under the phone's own top buttons: it starts at 26 GUI pixels
+  instead of 4, and a short window pulls it up rather than letting it run off the bottom.
+- A second `/schem create` save no longer replaces the first: names are made unique (`tower`,
+  `tower-2`, ...) and written with `create_new`.
+- An Arabic schematic name keeps its own letters instead of collapsing to `selection` and colliding
+  with every other Arabic save; the cleaned name is still one the loader can reopen.
+- A scan no longer writes the mod author's name into every file's `Author`; a client build has no
+  player name to copy, so it writes none.
+- Only a fluid source asks for a bucket. A pond no longer reports "1,578 water buckets".
+- `/schemlocal mirror` cycles three states and names the axis it chose; the fourth tap used to do
+  nothing silently.
+- A finished scan is removed from the tick list by uuid, not by re-testing its corners.
+- A layer step while All-mode was in effect now switches the display to Layer mode, so the step is
+  visible.
+- Material wording says **shulkers**, not "shulk", in both languages.
+
+### Added
+- Four **HUD** settings for the touch bar: `quick_bar`, `quick_bar_side`, `quick_bar_top` and
+  `quick_bar_scale`.
+- The dashboard subtitle names the loaded file, its size, its dimension and the layer on show, and
+  dims the rows that would only answer "no placement" when nothing is loaded.
+- `NOTICE` and both readmes state plainly what is and is not shipped, and warn that many servers
+  forbid auto-placing.
+- `README.md` / `README_AR.md` pinned to Starling v0.9.2 (`4dd6385`) and `v0.6.1`.
+
 ## [schem_planner 0.6.0] - 2026-12-06
 
 ### Added

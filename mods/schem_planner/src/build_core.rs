@@ -286,19 +286,38 @@ impl Builder {
 /// `plan::check_file_query`; that refuses separators and control characters, so a name typed on a
 /// phone keyboard has to be cleaned before it is written or the player saves a file they cannot
 /// reopen.
+/// The longest name this keeps, in bytes, so `<name>.litematic` stays inside the 255-byte limit
+/// `check_file_query` enforces on the name it reads back.
+pub const MAX_NAME_BYTES: usize = 96;
+
 pub fn clean_name(name: &str) -> String {
+    // Unicode, not ASCII. The old version kept only `is_ascii_alphanumeric`, so a name typed in
+    // Arabic became the empty string and every Arabic save landed as `selection.litematic` —
+    // silently overwriting the previous one. A letter is a letter in any script; only the
+    // separators and characters a file name cannot hold are rewritten.
     let mut out = String::with_capacity(name.len());
     let mut last_dash = true; // so leading dashes are never written
     for ch in name.trim().chars() {
-        if ch.is_ascii_alphanumeric() {
-            out.push(ch.to_ascii_lowercase());
+        if ch.is_alphanumeric() {
+            // Lower-case where the script has case (`to_lowercase` is a no-op for Arabic).
+            for lower in ch.to_lowercase() {
+                out.push(lower);
+            }
             last_dash = false;
-        } else if !last_dash {
+        } else if !last_dash && out.len() < MAX_NAME_BYTES {
             out.push('-');
             last_dash = true;
         }
+        if out.len() >= MAX_NAME_BYTES {
+            break;
+        }
     }
     while out.ends_with('-') {
+        out.pop();
+    }
+    // Windows and some Android file managers refuse a trailing dot; the loader would accept it,
+    // but a name that cannot be copied to a PC is not worth keeping.
+    while out.ends_with('.') {
         out.pop();
     }
     if out.is_empty() {
@@ -310,6 +329,51 @@ pub fn clean_name(name: &str) -> String {
 /// The file name a selection saves under, extension included.
 pub fn file_name(name: &str) -> String {
     format!("{}.litematic", clean_name(name))
+}
+
+/// The `attempt`-th free name for `base`, so a second save never overwrites the first.
+///
+/// `exists` is the caller's own check (the module stays free of `std::fs` so a test can drive
+/// it): the first save is `tower`, the second `tower-2`, then `tower-3`, and so on. Names are
+/// capped at [`MAX_NAME_BYTES`] before the suffix so the stem plus `-NN` plus the extension still
+/// fits the loader's limit.
+pub fn unique_name(base: &str, exists: impl Fn(&str) -> bool) -> String {
+    let stem = clean_name(base);
+    let first = file_name(&stem);
+    if !exists(&first) {
+        return stem;
+    }
+    for n in 2..=999u32 {
+        let suffix = format!("-{n}");
+        let room = MAX_NAME_BYTES.saturating_sub(suffix.len()).max(1);
+        let trimmed = truncate_bytes(&stem, room);
+        let candidate = format!("{trimmed}{suffix}");
+        if !exists(&file_name(&candidate)) {
+            return candidate;
+        }
+    }
+    // A thousand saves of the same name is a bug, not a workflow: fall back to a timestamp-free
+    // but certainly-free suffix rather than looping forever.
+    let suffix = format!("-{}-x", now_free_marker(&stem));
+    let room = MAX_NAME_BYTES.saturating_sub(suffix.len()).max(1);
+    format!("{}{suffix}", truncate_bytes(&stem, room))
+}
+
+/// Cut `text` to at most `max` bytes on a character boundary.
+fn truncate_bytes(text: &str, max: usize) -> &str {
+    if text.len() <= max {
+        return text;
+    }
+    let mut end = max;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+/// A short marker from the name itself, used only after 999 collisions.
+fn now_free_marker(stem: &str) -> u32 {
+    stem.bytes().fold(0u32, |acc, b| acc.wrapping_mul(31).wrapping_add(b as u32)) % 100_000
 }
 
 #[cfg(test)]
@@ -453,6 +517,8 @@ mod tests {
             [1, 1, 1],
             Some(BlockState::new("minecraft:oak_planks", &[])),
         );
+        // B1: the author is whatever the caller supplies. The real save passes the player's own
+        // name, or an empty string when the host exposes none — never a hard-coded one.
         let schematic = builder
             .finish("My Tower", "markosbin4u", 3953, 0, [0, 64, 0])
             .expect("a valid file");
@@ -504,6 +570,63 @@ mod tests {
         assert_eq!(clean_name("!!!"), "selection");
         assert_eq!(clean_name(""), "selection");
         assert_eq!(file_name("My Tower"), "my-tower.litematic");
+    }
+
+    #[test]
+    fn an_arabic_name_stays_arabic_and_still_loads_back() {
+        // The bug: `is_ascii_alphanumeric` threw every Arabic letter away, so this became
+        // `selection` and the second save silently replaced the first.
+        let arabic = "برج القصر";
+        let cleaned = clean_name(arabic);
+        assert_ne!(cleaned, "selection", "an Arabic name was discarded");
+        assert!(cleaned.contains('ب'), "the letters were not kept: {cleaned}");
+        for raw in [arabic, "بيت ٢", "قلعة-السحر", "منزل/جديد", "منزل\\قديم"] {
+            let file = file_name(raw);
+            assert!(
+                plan::check_file_query(&file).is_ok(),
+                "{file} would not load back"
+            );
+        }
+    }
+
+    #[test]
+    fn a_name_cannot_escape_the_schematics_folder() {
+        for raw in ["../etc/passwd", "..", "a/../../b", "\\windows\\system32", ".hidden"] {
+            let file = file_name(raw);
+            assert!(!file.contains('/'), "{file} carries a separator");
+            assert!(!file.contains('\\'), "{file} carries a separator");
+            assert!(!file.starts_with('.'), "{file} would be hidden");
+            assert!(
+                plan::check_file_query(&file).is_ok(),
+                "{file} would not load back"
+            );
+        }
+    }
+
+    #[test]
+    fn a_very_long_name_is_cut_to_the_loaders_limit() {
+        let file = file_name(&"a".repeat(400));
+        assert!(file.len() <= MAX_NAME_BYTES + ".litematic".len());
+        assert!(plan::check_file_query(&file).is_ok());
+    }
+
+    #[test]
+    fn a_second_save_gets_a_new_number_instead_of_replacing_the_first() {
+        use std::cell::RefCell;
+        let taken: RefCell<Vec<String>> = RefCell::new(Vec::new());
+        let next = || {
+            let exists = |file: &str| taken.borrow().iter().any(|n| n == file);
+            let name = unique_name("tower", exists);
+            taken.borrow_mut().push(file_name(&name));
+            name
+        };
+        assert_eq!(next(), "tower");
+        assert_eq!(next(), "tower-2");
+        assert_eq!(next(), "tower-3");
+        // An Arabic base collides the same way, and the suffix keeps it loadable.
+        let arabic = unique_name("برج", |_| true);
+        assert!(arabic.starts_with("برج-"));
+        assert!(plan::check_file_query(&file_name(&arabic)).is_ok());
     }
 
     #[test]

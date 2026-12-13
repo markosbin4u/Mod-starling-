@@ -69,6 +69,13 @@ struct Pending {
 struct Scan {
     selection: Selection,
     builder: Builder,
+    /// The name written into the file's own `Author` field.
+    ///
+    /// B1: this used to be the literal `"markosbin4u"`, a hard-coded string that attributed
+    /// every player's build to the mod's author. `player_name` is a server-side read and this
+    /// whole flow is client-side by design, so a client build has no name to copy: it writes an
+    /// empty author, which the file format already treats as "unknown", rather than a wrong one.
+    author: String,
     /// The name the file saves under: the last one used, so a second save is not "selection" too.
     name: String,
     /// Cells read this tick are drained from the same cursor the save reads, so the two cannot
@@ -252,6 +259,9 @@ impl Builds {
                     name,
                     owner: uuid,
                     reported: 0,
+                    // See the field's own note: client-side builds cannot read the player's
+                    // name, so they write no author rather than somebody else's.
+                    author: String::new(),
                 });
                 entry.corner = None;
                 drop(pending);
@@ -319,13 +329,17 @@ impl Builds {
                 }
             }
             for uuid in done {
-                let scan = pending.get_mut(&uuid).and_then(|e| e.scan.take());
-                if let Some(scan) = scan {
-                    finished.push(scan);
-                }
+                let Some(scan) = pending.get_mut(&uuid).and_then(|e| e.scan.take()) else {
+                    continue;
+                };
+                finished.push(scan);
+                pending.remove(&uuid);
             }
-            // A finished player leaves no row behind: `busy` must go false the tick the file lands.
-            pending.retain(|_, p| p.corner.is_some() || p.scan.is_some());
+            // No `retain` here at all. An armed flow waiting for its first corner is
+            // "corner: None, scan: None", exactly like a row whose scan was just taken, so any
+            // filter on those fields deletes every fresh `/schem create` on the next tick — which
+            // is why the stick did nothing when tapped on the phone. Finished rows are removed by
+            // uuid above; a cancelled flow is removed by `cancel`, which also clears the corner.
 
             // Progress goes to chat, not the action bar: the action bar is a server-side call in
             // this API, and a scanning client has no server. Four lines a scan is a status, not a
@@ -395,25 +409,35 @@ impl Builds {
 fn save(host: &dyn ClientHost, scan: Scan) -> Result<(String, u64, u64), String> {
     let blocks = scan.builder.blocks();
     let missing = scan.builder.missing();
-    let file = crate::build_core::file_name(&scan.name);
     let origin = scan.selection.origin();
+    let dir = schematics_dir(host);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    // Never overwrite: a second scan of the same box becomes `selection-2`, then `-3`. The
+    // old code wrote `selection.litematic` every time, so a phone's second save silently
+    // replaced the first — and every Arabic name cleaned to `selection`, which made that the
+    // common case rather than the corner one.
+    let name = crate::build_core::unique_name(&scan.name, |file| dir.join(file).exists());
+    let file = crate::build_core::file_name(&name);
+    // `scan` is owned here, so the author moves into the file rather than being copied.
+    let author = scan.author;
     let schematic = scan
         .builder
-        .finish(
-            &scan.name,
-            "markosbin4u",
-            DATA_VERSION,
-            now_secs(),
-            origin,
-        )
+        .finish(&name, &author, DATA_VERSION, now_secs(), origin)
         .map_err(|err| match err {
             BuildError::Empty => "there was nothing in the box to save".to_string(),
             other => format!("{other:?}"),
         })?;
     let bytes = schematic.to_bytes();
-    let dir = schematics_dir(host);
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    fs::write(dir.join(&file), &bytes).map_err(|e| e.to_string())?;
+    // `create_new` is the second half of the promise `unique_name` makes: even if a file appears
+    // between the check and the write, the write refuses instead of replacing it.
+    let path = dir.join(&file);
+    let mut handle = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(|e| format!("{file}: {e}"))?;
+    use std::io::Write as _;
+    handle.write_all(&bytes).map_err(|e| e.to_string())?;
     Ok((file, blocks, missing))
 }
 

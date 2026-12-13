@@ -137,6 +137,12 @@ pub struct Settings {
     /// Allow Easy Place to set a block that floats, fixing it to the nearest neighbour that can
     /// support it. Off by default: it changes what a click does, so a player opts in.
     easy_place_floating: OnceLock<SettingKey>,
+    /// The quick touch bar (A7): whether it shows, which edge it hugs, its vertical offset and
+    /// its scale. Every default reproduces 0.6.0's look except the height, which was a bug.
+    bar_on: OnceLock<SettingKey>,
+    bar_side: OnceLock<SettingKey>,
+    bar_top: OnceLock<SettingKey>,
+    bar_scale: OnceLock<SettingKey>,
 }
 
 pub struct Shared {
@@ -209,6 +215,30 @@ impl Shared {
     pub(crate) fn wake_auto(&self) {
         self.auto_active.store(true, Ordering::Relaxed);
         self.mark_hud_dirty();
+    }
+
+    /// The quick-bar style alone, for the HUD draw callback.
+    ///
+    /// `draw_bar` is handed a `&dyn ClientHost`, which can read settings but cannot build the
+    /// whole `Prefs` (that needs `Host` reads the draw hook may not take on every frame). Three
+    /// setting reads a frame is a handful of branches, and it keeps one source of truth: the same
+    /// `Prefs::bar` the click hook and the panel use.
+    pub fn bar_style(&self, host: &dyn ClientHost) -> crate::bar_core::BarStyle {
+        let base: &dyn Host = host;
+        self.bar_style_from(base)
+    }
+
+    /// The same reader for any `Host`, so `prefs()` and the draw callback cannot disagree.
+    fn bar_style_from(&self, host: &dyn Host) -> crate::bar_core::BarStyle {
+        let d = crate::bar_core::BarStyle::default();
+        let st = &self.settings;
+        crate::bar_core::BarStyle {
+            on: flag(host, &st.bar_on, d.on),
+            side: choice(host, &st.bar_side, d.side).min(1),
+            top_offset: number(host, &st.bar_top, f64::from(d.top_offset)).round() as u32,
+            scale: number(host, &st.bar_scale, f64::from(d.scale)).round() as u32,
+        }
+        .clamped()
     }
 
     pub fn prefs(&self, host: &dyn Host) -> Prefs {
@@ -290,6 +320,9 @@ impl Shared {
             easy_place_default: flag(host, &st.easy_place_default, d.easy_place_default),
             easy_place_hold: flag(host, &st.easy_place_hold, d.easy_place_hold),
             easy_place_floating: flag(host, &st.easy_place_floating, d.easy_place_floating),
+            // One reader for the bar, shared with the HUD draw callback: two copies of the
+            // clamping would eventually disagree about the range.
+            bar: self.bar_style_from(host),
         }
     }
 }
@@ -372,6 +405,63 @@ impl Hooks for SchemPlanner {
             ),
         );
         let _ = r.categorize_setting("hud_compact", CAT_HUD);
+
+        // The quick touch bar (A7). Defaults keep 0.6.0's look; the height moved because the old
+        // first row sat under the phone's own top buttons.
+        remember(
+            &s.bar_on,
+            r.register_setting(
+                SettingSpec::toggle("quick_bar", "schem_planner.settings.quick_bar", true)
+                    .tooltip("schem_planner.settings.quick_bar.tooltip"),
+            ),
+        );
+        let _ = r.categorize_setting("quick_bar", CAT_HUD);
+        remember(
+            &s.bar_side,
+            r.register_setting(
+                SettingSpec::choice(
+                    "quick_bar_side",
+                    "schem_planner.settings.quick_bar_side",
+                    [
+                        "schem_planner.settings.quick_bar_side.left",
+                        "schem_planner.settings.quick_bar_side.right",
+                    ],
+                    0,
+                )
+                .tooltip("schem_planner.settings.quick_bar_side.tooltip"),
+            ),
+        );
+        let _ = r.categorize_setting("quick_bar_side", CAT_HUD);
+        remember(
+            &s.bar_top,
+            r.register_setting(
+                SettingSpec::range(
+                    "quick_bar_top",
+                    "schem_planner.settings.quick_bar_top",
+                    crate::bar_core::MIN_TOP as f64,
+                    crate::bar_core::MAX_TOP as f64,
+                    4.0,
+                    0.0,
+                )
+                .tooltip("schem_planner.settings.quick_bar_top.tooltip"),
+            ),
+        );
+        let _ = r.categorize_setting("quick_bar_top", CAT_HUD);
+        remember(
+            &s.bar_scale,
+            r.register_setting(
+                SettingSpec::range(
+                    "quick_bar_scale",
+                    "schem_planner.settings.quick_bar_scale",
+                    f64::from(crate::bar_core::MIN_SCALE),
+                    f64::from(crate::bar_core::MAX_SCALE),
+                    5.0,
+                    100.0,
+                )
+                .tooltip("schem_planner.settings.quick_bar_scale.tooltip"),
+            ),
+        );
+        let _ = r.categorize_setting("quick_bar_scale", CAT_HUD);
 
         remember(
             &s.include_fluids,
@@ -1251,7 +1341,9 @@ impl Hooks for SchemPlanner {
     /// like this mod rather than like the launcher's default button art.
     fn screen_init_post(&self, host: &dyn ClientHost, event: &mut ScreenInitPostEvent<'_>) {
         match event.screen.mod_screen {
-            Some(ui_screen::SCREEN_ID) => ui_screen::mount(host, event.screen, event.widgets),
+            Some(ui_screen::SCREEN_ID) => {
+                ui_screen::mount(host, &self.shared, event.screen, event.widgets)
+            }
             // The materials grid is its own screen because it needs the store to read counts and
             // the player's inventory for carried amounts; the dashboard does not.
             Some(ui_materials_screen::SCREEN_ID) => {
@@ -1269,10 +1361,16 @@ impl Hooks for SchemPlanner {
     /// The touch bar: registered once at client startup, above the hotbar so it never sits under
     /// the player's own controls. Tapping a pill is handled in `mouse_button_pre`.
     fn register_gui_layers(&self, _: &RegistrationContext, event: &mut RegisterGuiLayersEvent<'_>) {
+        // The draw callback is handed a `ClientHost`, not this mod, so it captures the shared
+        // settings table and reads the bar's four settings through it.
+        let shared = Arc::clone(&self.shared);
         event.layers.register(
             BAR_LAYER_ID.to_owned(),
             GuiLayerPlacement::Above("minecraft:hotbar".to_owned()),
-            Box::new(|_host, draw| draw_bar(draw)),
+            Box::new(move |host, draw| {
+                let style = shared.bar_style(host);
+                draw_bar(style, draw);
+            }),
         );
     }
 
@@ -1286,8 +1384,25 @@ impl Hooks for SchemPlanner {
         if event.button != 0 {
             return Flow::Continue;
         }
+        // A bar the player turned off takes no taps: the pills are gone, so nothing may act.
+        let style = self.shared.prefs(host).bar;
+        if !style.on {
+            return Flow::Continue;
+        }
+        // The click hook has no `DrawContext`, so the GUI width comes from the window and the
+        // applied GUI scale (`Window.getGuiScaledWidth`): rounding up, exactly as vanilla does.
+        // That keeps the tap rectangles the same ones `draw_bar` painted.
+        let gui = host.window_size().and_then(|[w, h]| {
+            let scale = host.gui_scale()?.max(1);
+            let s = f64::from(scale);
+            Some((
+                (w as f64 / s).ceil() as f32,
+                (h as f64 / s).ceil() as f32,
+            ))
+        });
+        let (gui_w, gui_h) = gui.unwrap_or((360.0, 240.0));
         let [x, y] = host.cursor();
-        let pills = bar_core::layout(bar_core::top_for(0.0), |label| {
+        let pills = bar_core::layout_styled(style, gui_w, gui_h, |label| {
             host.text_width(&mod_api::Text::literal(label)) as f32
         });
         let Some(pill) = bar_core::hit(&pills, x, y) else {
@@ -1312,22 +1427,32 @@ impl Hooks for SchemPlanner {
 
 /// Draws the bar: one glass pill per command, labelled as the game measures the text so a narrow
 /// phone cannot clip a label into the next pill.
-pub(crate) fn draw_bar(draw: &mut dyn mod_api::DrawContext) {
+///
+/// The style comes from the player's settings, so the bar can be hidden, moved to the right edge,
+/// pushed down or scaled — and every default keeps 0.6.0's look apart from the vertical start,
+/// which used to sit under the phone's own top buttons.
+pub(crate) fn draw_bar(style: crate::bar_core::BarStyle, draw: &mut mod_api::DrawContext) {
+    if !style.on {
+        return;
+    }
+    let style = style.clamped();
     let measure = |label: &str| draw.text_width(label);
-    let top = bar_core::top_for(draw.size()[1]);
-    for pill in bar_core::layout(top, measure) {
-        let [x, y, w, h] = pill.rect;
+    let factor = style.factor();
+    let pad = bar_core::PAD * factor;
+    let [w, h] = draw.size();
+    for pill in bar_core::layout_styled(style, w, h, measure) {
+        let [x, y, pw, ph] = pill.rect;
         // A dark, mostly-opaque plate so the label stays readable over any terrain.
-        draw.fill([x, y, w, h], 0xB0_10_18_24);
+        draw.fill([x, y, pw, ph], 0xB0_10_18_24);
         // A one-pixel lighter edge, drawn as four thin fills to stay on the stable surface.
         let edge = 0xFF_4A_6A_8A;
-        draw.fill([x, y, w, 1.0], edge);
-        draw.fill([x, y + h - 1.0, w, 1.0], edge);
-        draw.fill([x, y, 1.0, h], edge);
-        draw.fill([x + w - 1.0, y, 1.0, h], edge);
+        draw.fill([x, y, pw, 1.0], edge);
+        draw.fill([x, y + ph - 1.0, pw, 1.0], edge);
+        draw.fill([x, y, 1.0, ph], edge);
+        draw.fill([x + pw - 1.0, y, 1.0, ph], edge);
         draw.text(
             pill.label,
-            [x + bar_core::PAD, y + (h - 8.0) / 2.0],
+            [x + pad, y + (ph - 8.0 * factor) / 2.0],
             0xFF_FF_FF_FF,
             true,
         );
