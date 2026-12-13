@@ -437,7 +437,7 @@
   "schem_planner.ui.create_cancel": "Cancel selection",
   "schem_planner.ui.files_header": "%s file(s), page %s of %s",
   "schem_planner.ui.files_empty": "No files in config/schematics yet",
-  "schem_planner.msg.build_begin": "Hold a stick and tap the first corner",
+  "schem_planner.msg.build_begin": "Hold a %s and tap the first corner",
   "schem_planner.msg.build_corner_a": "First corner set. Tap the opposite corner",
   "schem_planner.msg.build_cancelled": "Selection cancelled",
   "schem_planner.msg.build_scan_start": "Scanning %sx%sx%s blocks",
@@ -456,5 +456,9 @@
   "schem_planner.ui.hud": "HUD settings",
   "schem_planner.ui.folder": "Schematic folder",
   "schem_planner.ui.export": "Export plan",
-  "schem_planner.ui.page_files": "Files"
+  "schem_planner.ui.page_files": "Files",
+  "schem_planner.ui.holo_mode": "Hologram style",
+  "schem_planner.ui.load_here": "Load here",
+  "schem_planner.ui.page_more": "More",
+  "schem_planner.msg.build_progress": "Scanning %s%%"
 }

@@ -437,7 +437,7 @@
   "schem_planner.ui.create_cancel": "إلغاء التحديد",
   "schem_planner.ui.files_header": "%s ملف، صفحة %s من %s",
   "schem_planner.ui.files_empty": "لا توجد ملفات في config/schematics بعد",
-  "schem_planner.msg.build_begin": "امسك عصا واضغط الزاوية الأولى",
+  "schem_planner.msg.build_begin": "امسك %s واضغط الزاوية الأولى",
   "schem_planner.msg.build_corner_a": "تم تحديد الزاوية الأولى. اضغط الزاوية المقابلة",
   "schem_planner.msg.build_cancelled": "تم إلغاء التحديد",
   "schem_planner.msg.build_scan_start": "جارٍ فحص %s×%s×%s بلوك",
@@ -456,5 +456,9 @@
   "schem_planner.ui.hud": "إعدادات الشاشة",
   "schem_planner.ui.folder": "مجلد السكيماتيك",
   "schem_planner.ui.export": "تصدير الخطة",
-  "schem_planner.ui.page_files": "ملفات"
+  "schem_planner.ui.page_files": "ملفات",
+  "schem_planner.ui.holo_mode": "نمط الهولغرام",
+  "schem_planner.ui.load_here": "تحميل هنا",
+  "schem_planner.ui.page_more": "المزيد",
+  "schem_planner.msg.build_progress": "جارٍ الفحص %s%%"
 }

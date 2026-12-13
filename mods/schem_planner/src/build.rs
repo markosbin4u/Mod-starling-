@@ -41,11 +41,20 @@ use crate::text::{GREEN, RED, YELLOW, colored, s, tr0, tr1, tr2, tr3};
 /// watches the bar, small enough that a tick stays inside its budget on a phone.
 pub const CELLS_PER_TICK: u64 = 800;
 
-/// The item the message suggests, because it is the tool a builder already has in hand.
+/// The gap between action-bar progress lines, in percent.
+pub const PROGRESS_STEP: u32 = 10;
+
+/// The item the hint names, because it is the tool a builder already has in hand.
 ///
 /// It is not checked: a client mod cannot read its own inventory through this API, so the flow is
-/// explicit instead of gesture-detected. The constant stays so the hint and the docs agree.
+/// explicit instead of gesture-detected. Any item works — the message says "hold a stick" because
+/// a stick is what a builder already carries.
 pub const WAND_ITEM: &str = "minecraft:stick";
+
+/// How the wand is described to the player: the hint text and the docs must agree on one name.
+pub fn wand_hint() -> &'static str {
+    WAND_ITEM.trim_start_matches("minecraft:")
+}
 
 /// Where one player is in the create flow.
 struct Pending {
@@ -65,6 +74,9 @@ struct Scan {
     /// Cells read this tick are drained from the same cursor the save reads, so the two cannot
     /// disagree about how far the scan got.
     owner: u128,
+    /// The last percentage announced, so the action bar is written ten times a scan, not twice a
+    /// second for the whole scan.
+    reported: u32,
 }
 
 /// The per-player create state, behind one mutex so a hook can never see half an update.
@@ -133,7 +145,14 @@ impl Builds {
         tell(
             host,
             player,
-            colored(tr0("msg.build_begin", "Hold a stick and tap the first corner"), YELLOW),
+            colored(
+                tr1(
+                    "msg.build_begin",
+                    "Hold a %s and tap the first corner",
+                    s(wand_hint()),
+                ),
+                YELLOW,
+            ),
         );
     }
 
@@ -232,6 +251,7 @@ impl Builds {
                     selection,
                     name,
                     owner: uuid,
+                    reported: 0,
                 });
                 entry.corner = None;
                 drop(pending);
@@ -273,6 +293,7 @@ impl Builds {
             let read: &dyn Host = &*host;
             let mut pending = lock(&self.pending);
             let mut done = Vec::new();
+            let mut progress: Vec<(u128, u32)> = Vec::new();
             for (&uuid, entry) in pending.iter_mut() {
                 let Some(scan) = entry.scan.as_mut() else {
                     continue;
@@ -289,17 +310,35 @@ impl Builds {
                 }
                 if scan.selection.done() {
                     done.push(uuid);
+                } else if scan.selection.percent() % PROGRESS_STEP == 0
+                    && scan.selection.percent() != scan.reported
+                {
+                    // One action-bar line every ten percent: a number moving, not a chat log.
+                    scan.reported = scan.selection.percent();
+                    progress.push((uuid, scan.reported));
                 }
             }
             for uuid in done {
-                if let Some(entry) = pending.get_mut(&uuid) {
-                    if let Some(scan) = entry.scan.take() {
-                        finished.push(scan);
-                    }
+                let scan = pending.get_mut(&uuid).and_then(|e| e.scan.take());
+                if let Some(scan) = scan {
+                    finished.push(scan);
                 }
             }
             // A finished player leaves no row behind: `busy` must go false the tick the file lands.
             pending.retain(|_, p| p.corner.is_some() || p.scan.is_some());
+
+            // The bar is updated inside the same borrow, because the scan that knows its own
+            // percentage is the only thing that can name it.
+            for (uuid, percent) in progress {
+                if let Some(player) = host.player(uuid) {
+                    let line = tr1(
+                        "msg.build_progress",
+                        "Scanning %s%%",
+                        s(percent),
+                    );
+                    let _ = player.action_bar(host, line);
+                }
+            }
         }
 
         for scan in finished {
@@ -362,6 +401,7 @@ fn save(host: &dyn ClientHost, scan: Scan) -> Result<(String, u64, u64), String>
     let blocks = scan.builder.blocks();
     let missing = scan.builder.missing();
     let file = crate::build_core::file_name(&scan.name);
+    let origin = scan.selection.origin();
     let schematic = scan
         .builder
         .finish(
@@ -369,6 +409,7 @@ fn save(host: &dyn ClientHost, scan: Scan) -> Result<(String, u64, u64), String>
             "markosbin4u",
             DATA_VERSION,
             now_secs(),
+            origin,
         )
         .map_err(|err| match err {
             BuildError::Empty => "there was nothing in the box to save".to_string(),

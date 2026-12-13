@@ -232,21 +232,22 @@ impl Builder {
         self.missing
     }
 
-    /// Whether anything worth saving was found.
-    pub fn empty(&self) -> bool {
-        self.blocks == 0
-    }
 
     /// Finish the schematic.
     ///
     /// `author` goes into the file's own `Metadata`, so a `.litematic` saved on this phone says
     /// where it came from wherever it is later opened.
+    ///
+    /// `origin` is written into the description: the file format has no field for a world
+    /// position, and a player who scanned a tower at `x=1200` wants to know that when they open it
+    /// a week later on the other side of the map.
     pub fn finish(
         self,
         name: &str,
         author: &str,
         data_version: i64,
         now: i64,
+        origin: [i32; 3],
     ) -> Result<Schematic, BuildError> {
         if self.blocks == 0 {
             return Err(BuildError::Empty);
@@ -256,7 +257,9 @@ impl Builder {
         let metadata = Metadata {
             name,
             author: author.to_string(),
-            description: String::new(),
+            // Not translated on purpose: this string outlives the session and is read by other
+            // tools, so it stays in one language and one format.
+            description: format!("scanned at {} {} {}", origin[0], origin[1], origin[2]),
             region_count: 1,
             total_volume: self.size.iter().map(|&v| v as i64).product(),
             total_blocks: region.block_count() as i64,
@@ -307,13 +310,6 @@ pub fn clean_name(name: &str) -> String {
 /// The file name a selection saves under, extension included.
 pub fn file_name(name: &str) -> String {
     format!("{}.litematic", clean_name(name))
-}
-
-/// The file name a `.litematic` on disk may be loaded back under.
-///
-/// Falls back to the cleaned stem, so `/schem save` can always report a name the player can retype.
-pub fn loaded_name(file: &str) -> String {
-    file.strip_suffix(".litematic").unwrap_or(file).to_string()
 }
 
 #[cfg(test)]
@@ -426,7 +422,7 @@ mod tests {
         builder.push([1, 0, 0], None);
         assert_eq!(builder.blocks(), 1);
         assert_eq!(builder.missing(), 1);
-        assert!(!builder.empty());
+        assert!(builder.blocks() > 0);
     }
 
     #[test]
@@ -435,7 +431,6 @@ mod tests {
         let mut builder = Builder::new(&selection);
         builder.push([5, 5, 5], Some(BlockState::new("minecraft:stone", &[])));
         assert_eq!(builder.blocks(), 0);
-        assert!(builder.empty());
     }
 
     #[test]
@@ -443,7 +438,7 @@ mod tests {
         let selection = Selection::new([0, 0, 0], [0, 0, 0]).expect("a legal box");
         assert_eq!(
             Builder::new(&selection)
-                .finish("tower", "me", 3953, 0)
+                .finish("tower", "me", 3953, 0, [0, 64, 0])
                 .unwrap_err(),
             BuildError::Empty
         );
@@ -459,7 +454,7 @@ mod tests {
             Some(BlockState::new("minecraft:oak_planks", &[])),
         );
         let schematic = builder
-            .finish("My Tower", "markosbin4u", 3953, 0)
+            .finish("My Tower", "markosbin4u", 3953, 0, [0, 64, 0])
             .expect("a valid file");
         assert_eq!(schematic.metadata.name, "my-tower", "the name is cleaned");
         assert_eq!(schematic.metadata.author, "markosbin4u");
@@ -482,7 +477,9 @@ mod tests {
         let selection = Selection::new([100, 64, -200], [104, 67, -196]).expect("a legal box");
         let mut builder = Builder::new(&selection);
         builder.push([100, 64, -200], Some(BlockState::new("minecraft:stone", &[])));
-        let schematic = builder.finish("hut", "me", 3953, 0).expect("a valid file");
+        let schematic = builder
+            .finish("hut", "me", 3953, 0, selection.origin())
+            .expect("a valid file");
         let back = formats::load_pure(&schematic.to_bytes(), MAX_UNPACKED)
             .expect("loads")
             .0;
@@ -522,10 +519,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_loaded_name_drops_the_extension_once() {
-        assert_eq!(loaded_name("tower.litematic"), "tower");
-        assert_eq!(loaded_name("tower"), "tower");
-        assert_eq!(loaded_name("a.litematic.litematic"), "a.litematic");
-    }
 }

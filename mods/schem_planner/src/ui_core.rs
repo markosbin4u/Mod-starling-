@@ -40,7 +40,7 @@ pub struct Row {
 ///
 /// These are the jobs a builder opens this screen for, in the order they reach for them. Every
 /// command is a line from `commands.rs`; nothing here is invented.
-pub const ROWS: [Row; 21] = [
+pub const ROWS: [Row; 24] = [
     Row {
         label: "schem_planner.ui.load",
         icon: "minecraft:chest",
@@ -187,19 +187,38 @@ pub const ROWS: [Row; 21] = [
         command: "schem export",
         screen: None,
     },
+    Row {
+        label: "schem_planner.ui.layer_all",
+        icon: "minecraft:sculk_sensor",
+        command: "schem layer all",
+        screen: None,
+    },
+    Row {
+        label: "schem_planner.ui.holo_mode",
+        icon: "minecraft:glowstone",
+        command: "schem holo",
+        screen: None,
+    },
+    Row {
+        label: "schem_planner.ui.load_here",
+        icon: "minecraft:lodestone",
+        command: "schem load",
+        screen: None,
+    },
 ];
 
 /// How many pages the rows span: seven rows — three lines of two plus one — a page.
 ///
 /// Seven is a phone's limit, not a design choice: a 360x180 window at GUI scale 2 fits three card
 /// lines between the header and the tabs, and a fourth would be drawn under the Done bar.
-pub const PAGES: usize = 3;
+pub const PAGES: usize = 4;
 
 /// The tab label for each page: what kind of job lives there.
 pub const PAGE_KEYS: [&str; PAGES] = [
     "schem_planner.ui.page_place",
     "schem_planner.ui.page_tools",
     "schem_planner.ui.page_files",
+    "schem_planner.ui.page_more",
 ];
 
 /// The rows on `page`, in order.
@@ -240,11 +259,14 @@ pub fn fallback(key: &str) -> &'static str {
         "schem_planner.ui.hud" => "HUD settings",
         "schem_planner.ui.folder" => "Schematic folder",
         "schem_planner.ui.export" => "Export plan",
+        "schem_planner.ui.holo_mode" => "Hologram style",
+        "schem_planner.ui.load_here" => "Load here",
         "schem_planner.ui.holo_saved" => "Hologram saved",
         "schem_planner.ui.no_schematic" => "No schematic loaded - tap Load",
         "schem_planner.ui.page_place" => "Place",
         "schem_planner.ui.page_tools" => "Tools",
         "schem_planner.ui.page_files" => "Files",
+        "schem_planner.ui.page_more" => "More",
         // A key with no entry here still has to draw a word, never the key: the whole bug
         // this function exists to close was a card that read `schem_planner.ui.load`.
         _ => "?",
@@ -268,10 +290,10 @@ mod tests {
 
     #[test]
     fn the_grid_splits_into_two_even_pages() {
-        assert_eq!(ROWS.len(), 21);
-        assert_eq!(ui_core_pages(), 3);
+        assert_eq!(ROWS.len(), 24);
+        assert_eq!(ui_core_pages(), 4);
         for index in 0..PAGES {
-            assert_eq!(page(index).len(), 7, "page {index} is not seven rows");
+            assert_eq!(page(index).len(), 6, "page {index} is not six rows");
         }
         // No row appears on both pages and none is lost.
         let mut seen: Vec<&str> = (0..PAGES)

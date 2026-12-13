@@ -357,10 +357,12 @@ impl MaterialsScreen {
         let fresh = model_for(&self.shared, host, self.all_layers);
         // The pin survives a refresh only while its row is still in the list: a schematic that
         // was unloaded must not keep a detail ribbon about a block that is no longer needed.
-        if let Some(id) = self.selected.clone() {
-            if !fresh.rows.iter().any(|row| row.id == id) {
-                self.selected = None;
-            }
+        let stale = match self.selected.as_deref() {
+            Some(id) => !fresh.rows.iter().any(|row| row.id == id),
+            None => false,
+        };
+        if stale {
+            self.selected = None;
         }
         self.model = fresh;
     }
@@ -368,8 +370,9 @@ impl MaterialsScreen {
     /// The row the ribbon is about: the pinned one, else the biggest shortfall, else nothing.
     fn ribbon_row(&self) -> Option<&crate::materials::Material> {
         if let Some(id) = self.selected.as_deref() {
-            if let Some(row) = self.model.rows.iter().find(|row| row.id == id) {
-                return Some(row);
+            let pinned = self.model.rows.iter().find(|row| row.id == id);
+            if pinned.is_some() {
+                return pinned;
             }
         }
         self.model

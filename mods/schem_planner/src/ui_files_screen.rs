@@ -46,7 +46,6 @@ const MIN_PANEL_W: f32 = 176.0;
 
 const BEVEL_LIGHT: u32 = 0xFF_E8_DC_C4;
 const BEVEL_DARK: u32 = 0xFF_1A_15_11;
-const ROW_ALT: u32 = 0xFF_4C_42_35;
 const ROW_DONE: u32 = 0xFF_44_5A_40;
 const ROW_DONE_ALT: u32 = 0xFF_3C_50_39;
 const DONE_BG: u32 = 0xFF_6E_5F_4C;
@@ -601,6 +600,35 @@ mod tests {
             let layout = Layout::for_window(w, h);
             assert!(layout.panel[2] >= 0.0 && layout.panel[3] >= 0.0);
         }
+    }
+
+    #[test]
+    fn a_row_maps_to_the_file_on_the_page_on_show() {
+        // The bug the materials screen had: reading the row index against page zero. A tap on the
+        // first row of page two must load the eighth file, not the first.
+        let files: Vec<FileEntry> = (0..PER_PAGE + 3)
+            .map(|index| entry(&format!("f{index}"), 1024))
+            .collect();
+        let page = 1;
+        let start = shown_page(files.len(), page) * PER_PAGE;
+        assert_eq!(start, PER_PAGE);
+        assert_eq!(files[start].name, format!("f{}", PER_PAGE));
+        // The tail page holds only what is left, so a row past the end loads nothing.
+        let tail = shown_page(files.len(), 99);
+        let tail_start = tail * PER_PAGE;
+        assert_eq!(files.len() - tail_start, 3);
+    }
+
+    #[test]
+    fn an_empty_folder_still_draws_a_panel_with_done() {
+        let layout = Layout::for_window(PHONE[0], PHONE[1]);
+        // Nothing to tap in the list, but the way out must always be there.
+        assert_eq!(shown_page(0, 0), 0);
+        let done = [
+            layout.done[0] + layout.done[2] / 2.0,
+            layout.done[1] + layout.done[3] / 2.0,
+        ];
+        assert_eq!(layout.hit(done), Some(Hit::Done));
     }
 
     #[test]
