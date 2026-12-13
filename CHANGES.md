@@ -150,7 +150,7 @@ true of Litematica Printer's code but misleading about this mod's own auto-place
 
 The build machine has no Rust toolchain, so the Rust gate ran in CI against the pinned Starling
 source: `cargo check`, `cargo test` and `cargo clippy --all-targets -- -D warnings` all pass
-(`native-sdk-check`, run `49166122859`, success). Details and the full ledger are in
+(`native-sdk-check`, run `49169478216`, success). Details and the full ledger are in
 [`TESTS.md`](TESTS.md).
 
 - `python3 tools/test_tooling.py` — **40 / 40 pass.**

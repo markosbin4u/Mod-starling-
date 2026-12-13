@@ -10,7 +10,7 @@ What was run, what passed, and — just as important — what could not be run o
 | Vendored core freshness | `python3 tools/sync_schem_core.py --check` | **9 files byte-identical** |
 | Package validation | `python3 tools/smod.py check --all` | **3 packages valid, deterministic** |
 | Localization sweep | `tools/check_lang.py` | **441 calls, 473 keys, 0 problems** |
-| Mod unit tests | `cargo test` | **211 pass** (CI `native-sdk-check`, run 49166122859) |
+| Mod unit tests | `cargo test` | **211 pass** (CI `native-sdk-check`, run `49169478216`) |
 
 Mod unit tests grew **196 → 211** (+15). Tooling tests are unchanged at **40**; one of them,
 `test_setting_visibility_controllers_registered_first`, was updated to learn the new
@@ -144,7 +144,7 @@ The hook's own doc comment now says this, so a later reader does not "fix" the b
 
 - **`cargo check`, `cargo test`, `cargo clippy -D warnings`.** No Rust toolchain on this machine, so
   none of these could be run locally. They *have* now run in CI
-  (`native-sdk-check`, run `49166122859`, **success**): `cargo check --all-targets`,
+  (`native-sdk-check`, run `49169478216`, **success**): `cargo check --all-targets`,
   `cargo test --all-targets` (211 + 5 + 10 tests, 0 failed) and
   `cargo clippy --all-targets -- -D warnings` all pass against the pinned Starling source.
 - **In-game verification.** No Android device and no Starling runtime here. The bar's look at
