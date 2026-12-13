@@ -20,7 +20,7 @@ use schem_core::placement::LayerMode;
 use crate::session::short_dim;
 use crate::text::{s, ui, ui_args};
 use crate::ui_core;
-use crate::ui_paint::{self, Dashboard, DashboardActions, Layout};
+use crate::ui_paint::{Dashboard, DashboardActions, Layout};
 
 /// The id the screen opens under, which is also the mod's id.
 pub const SCREEN_ID: &str = "schem_planner";
@@ -162,7 +162,6 @@ impl DashboardActions for Send {
 /// The widget covers the whole window, so it is mounted once: `screen_init_post` runs again after
 /// a resize, which rebuilds the layout from the new rect.
 pub fn mount(
-    host: &dyn ClientHost,
     shared: &crate::Shared,
     screen: &ScreenView<'_>,
     widgets: &mut dyn ScreenWidgets,

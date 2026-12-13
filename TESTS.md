@@ -109,8 +109,8 @@ Both packages were built twice from the same tree and produced identical bytes:
 
 | Package | Bytes | SHA-256 |
 | --- | --- | --- |
-| `dist/schem_planner.smod` | 395,523 | `a38c6ecc7dca64f2e8bcab05e93a355d7b09d1a13d6b39342b079f2b1424dfb6` |
-| `dist/preview/schem_planner-preview8.smod` | 395,529 | `fcb7694ebc0878e4f66a84c0d6db795e45b8e3c67542610706d0eb9f4918b0d0` |
+| `dist/schem_planner.smod` | 395,516 | `7a557e2ce372b18be40e7e08461aaba16c51285bcaa7b993aaf70aac45c5f328` |
+| `dist/preview/schem_planner-preview8.smod` | 395,522 | `e1a87e1d97726a6ab4178e068e60bce34596fcede6f7b1fb555140749ea6ef9e` |
 
 The two differ only in the `sunrise =` pin line, which
 `test_preview_variant_matches_the_shipped_source` verifies by hashing every entry except

@@ -1342,7 +1342,7 @@ impl Hooks for SchemPlanner {
     fn screen_init_post(&self, host: &dyn ClientHost, event: &mut ScreenInitPostEvent<'_>) {
         match event.screen.mod_screen {
             Some(ui_screen::SCREEN_ID) => {
-                ui_screen::mount(host, &self.shared, event.screen, event.widgets)
+                ui_screen::mount(&self.shared, event.screen, event.widgets)
             }
             // The materials grid is its own screen because it needs the store to read counts and
             // the player's inventory for carried amounts; the dashboard does not.
