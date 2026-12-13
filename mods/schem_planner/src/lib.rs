@@ -1431,7 +1431,7 @@ impl Hooks for SchemPlanner {
 /// The style comes from the player's settings, so the bar can be hidden, moved to the right edge,
 /// pushed down or scaled — and every default keeps 0.6.0's look apart from the vertical start,
 /// which used to sit under the phone's own top buttons.
-pub(crate) fn draw_bar(style: crate::bar_core::BarStyle, draw: &mut mod_api::DrawContext) {
+pub(crate) fn draw_bar(style: crate::bar_core::BarStyle, draw: &mut dyn mod_api::DrawContext) {
     if !style.on {
         return;
     }

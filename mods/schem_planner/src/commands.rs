@@ -1754,7 +1754,10 @@ fn apply_layer(
     host: &mut dyn ServerHost,
     player: PlayerRef,
     prefs: Prefs,
-    choose: impl FnOnce(&Session, i32, Prefs) -> Result<LayerMode, Box<Text>>,
+    // The closure only reads the session, so it cannot write. A step that has to leave `All`
+    // mode therefore returns the override it wants alongside the layer, and this function
+    // applies it while the session is still `&mut`.
+    choose: impl FnOnce(&Session, i32, Prefs) -> Result<(LayerMode, Option<HoloMode>), Box<Text>>,
 ) -> CmdResult {
     let py = player_block_pos(host, player)[1];
     let uuid = player.uuid();
@@ -1764,7 +1767,10 @@ fn apply_layer(
         let Some(session) = store.sessions.get_mut(&uuid) else {
             return Err(fail(no_placement()));
         };
-        let next = choose(session, py, prefs)?;
+        let (next, override_mode) = choose(session, py, prefs)?;
+        if let Some(mode) = override_mode {
+            session.holo_mode_override = Some(mode);
+        }
         if next != session.layer_mode && session.auto.enabled {
             // Keep enabled but clear stale pause + restart bottom-up window at the new layer.
             session.auto.pause = None;
@@ -1791,7 +1797,7 @@ fn apply_layer(
 
 fn layer_panel(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
     let (player, prefs) = player_guard(shared, host, cmd)?;
-    apply_layer(shared, host, player, prefs, |s, _, _| Ok(s.layer_mode))
+    apply_layer(shared, host, player, prefs, |s, _, _| Ok((s.layer_mode, None)))
 }
 
 fn layer_set(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
@@ -1807,6 +1813,7 @@ fn layer_set(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvoc
             prefs,
             &session.plan,
         )
+        .map(|mode| (mode, None))
         .map_err(|_| fail(layer_bad(&raw)))
     })
 }
@@ -1814,7 +1821,9 @@ fn layer_set(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvoc
 fn layer_at(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
     let (player, prefs) = player_guard(shared, host, cmd)?;
     let y = arg_int(cmd, "y").ok_or_else(|| fail(tr1("msg.bad_arg", "Invalid value: %s", s("y"))))?;
-    apply_layer(shared, host, player, prefs, |_, _, _| Ok(LayerMode::Single(y)))
+    apply_layer(shared, host, player, prefs, |_, _, _| {
+        Ok((LayerMode::Single(y), None))
+    })
 }
 
 fn layer_step(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
@@ -1832,10 +1841,9 @@ fn layer_step(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvo
         // layers", changing the build layer still drew every storey, so Prev/Next looked like
         // nothing happened (the phone report: "every layer shows"). Stepping is an explicit
         // request to look at one layer, so it also leaves `All`; `/schem holo all` restores it.
-        if session.effective_holo_mode(prefs) == HoloMode::All {
-            session.holo_mode_override = Some(HoloMode::Layer);
-        }
-        Ok(reanchor(base, y))
+        let leave_all = (session.effective_holo_mode(prefs) == HoloMode::All)
+            .then_some(HoloMode::Layer);
+        Ok((reanchor(base, y), leave_all))
     })
 }
 
@@ -1844,7 +1852,7 @@ fn layer_range(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInv
     let a = arg_int(cmd, "min").ok_or_else(|| fail(tr1("msg.bad_arg", "Invalid value: %s", s("min"))))?;
     let b = arg_int(cmd, "max").ok_or_else(|| fail(tr1("msg.bad_arg", "Invalid value: %s", s("max"))))?;
     apply_layer(shared, host, player, prefs, |_, _, _| {
-        Ok(LayerMode::Range(a.min(b), a.max(b)))
+        Ok((LayerMode::Range(a.min(b), a.max(b)), None))
     })
 }
 
