@@ -245,7 +245,11 @@ impl HoloHub {
         st.submit(host, ev.view.camera_position(), host.dimension(), ev.view.sections, ev.draw);
     }
 
-    pub fn register_client_commands(&self, ev: &mut RegisterClientCommandsEvent<'_>) {
+    pub fn register_client_commands(
+        &self,
+        shared: &Arc<crate::Shared>,
+        ev: &mut RegisterClientCommandsEvent<'_>,
+    ) {
         for (usage, reload, clear) in [
             ("schemholo", false, false),
             ("schemholo reload", true, false),
@@ -273,6 +277,22 @@ impl HoloHub {
                 client_local(&client, host, action, cmd)
             }));
         }
+        // Building a new schematic from the world. Client-side like `/schemlocal`, because the
+        // blocks are read where the player is standing and the file is written to their own
+        // config folder: a server that does not run this mod can still be built in.
+        {
+            for (usage, cancel) in [("schem create", false), ("schem create cancel", true)] {
+                let shared = Arc::clone(shared);
+                ev.commands.push(Command::new(usage).executes_client(move |host, _| {
+                    Some(crate::build::command(&shared, host, cancel))
+                }));
+            }
+        }
+        // The panel's Load row opens the picker; this is what its chat button falls back to.
+        ev.commands.push(Command::new("schem files").executes_client(|host, _| {
+            let _ = host.mod_screen_open(crate::ui_files_screen::SCREEN_ID);
+            Some(1)
+        }));
     }
 }
 

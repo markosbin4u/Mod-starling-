@@ -8,7 +8,7 @@ Every package below targets **Starling v0.9.2** (`v0.9.2`) · Minecraft: Java Ed
 | --- | --- | :---: | :---: | :---: | :---: |
 | [Frame Doctor](mods/frame_doctor/README.md) | `frame_doctor` | ⚙️ `Native` | `0.1.0` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/frame_doctor.smod) |
 | [Infinite Villager Trades](mods/infinite_trades/README.md) | `infinite_trades` | ⚙️ `Native` | `0.1.0` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/infinite_trades.smod) |
-| [Litematica](mods/schem_planner/README.md) | `schem_planner` | ⚙️ `Native` | `0.5.1` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
+| [Litematica](mods/schem_planner/README.md) | `schem_planner` | ⚙️ `Native` | `0.6.0` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
 
 ---
 
@@ -63,9 +63,9 @@ Unlimited villager and wandering trader trades: never out of stock, no demand pr
 
 ## <img src="mods/schem_planner/icon.png" width="48" height="48" alt="Litematica icon"> Litematica
 
-`schem_planner` · v`0.5.1` · ⚙️ `Native` · `side = "both"` · MIT
+`schem_planner` · v`0.6.0` · ⚙️ `Native` · `side = "both"` · MIT
 
-Litematica — an unofficial Starling port inspired by the Litematica schematic mod (not affiliated with masa): touch-first EN/AR true-colour holograms with Balanced five-color verification, a single-layer floor ring, feet/ground alignment, a tidy /litematica (/schem) touch panel, a short phone HUD (Y progress, Need + shulkers, plain have/total items, <= 15 lines), rebindable Controls (/schemkeys), Easy Place ON by default (aim at a ghost & tap/hold Place; /litematica easy off opts out per session), and an opt-in (default OFF) Survival-fair auto-placer with fair wrong-block replacement (default ON), quiet once-per-stall pause notices and real plain items, even with an empty hand. Also works on servers without the mod: a client-only ghost build (/schemlocal) that never places or sends anything.
+Litematica — an unofficial Starling port inspired by the Litematica schematic mod (not affiliated with masa): touch-first EN/AR true-colour holograms with Balanced five-color verification, a single-layer floor ring, feet/ground alignment, a tidy /litematica (/schem) touch panel, a short phone HUD (Y progress, Need + shulkers, plain have/total items, <= 15 lines), rebindable Controls (/schemkeys), Easy Place ON by default (aim at a ghost & tap/hold Place; /litematica easy off opts out per session), and an opt-in (default OFF) Survival-fair auto-placer with fair wrong-block replacement (default ON), quiet once-per-stall pause notices and real plain items, even with an empty hand. Also works on servers without the mod: a client-only ghost build (/schemlocal) that never places or sends anything. 0.6.0 adds building a schematic from the world (/schem create: stick plus two corners, saved into config/schematics) and a file picker inside the panel.
 
 **Highlights**
 
@@ -78,12 +78,14 @@ Litematica — an unofficial Starling port inspired by the Litematica schematic 
 - Opt-in Survival-fair auto-placer (OFF per player, never persisted): /schem auto [on|off], /schem auto replace [on|off|toggle|default] (default ON), interval, burst and /schem place once; shares the exact same single-cell placement transaction as Easy Place and adds fair vanilla-speed wrong-block digging with crack stages, hotbar harvest-tool switch/restore and drops (block entities and unbreakable states are never broken). Each stall reason chats at most once until real progress or restart (20-tick anti-flap, no 5-second re-spam) in calm green/gray/yellow with [Materials], [Next layer] / [Layers], [Easy: ON] or [Replace: ON] + [Fix with auto] buttons.
 - Rebindable vanilla Controls + /schemkeys [list|bind|reset]: 14 quick actions (panel, holo, tint, frame, auto, easy place toggle, place once, layer prev/next/at-feet, origin feet/ground, rotate 90, compact HUD) sent as closed, rate-limited schem_planner:control v2 actions with full /schem command and chat-button parity.
 - Imports .litematic v1-v7, Sponge .schem v1-v3, structure .nbt and MCEdit .schematic via a zero-dependency safe-Rust inflater; live stack / shulker / double-chest math; phone-bounded 16x16x16 section cache with dirty-first rebuilds, stale-while-revalidate swaps (no blank-frame blink on placement or Easy Place toggles), next-tick small edit flushes, zero world reads in submit, and 422 paired en_us / ar_sa strings.
+- Create a schematic from the world (0.6.0): /schem create or the panel's Create row gives you a vanilla stick, two taps set the box in any order, the box is checked against the world and a 16-million-cell cap before a block is read, and a staged scan (800 cells a tick) writes config/schematics/<name>.litematic with the game's own block-state strings, so the file loads back through the normal loader. /schem create cancel escapes; unloaded cells are counted and reported, never saved as silent holes.
+- Panel, not chat (0.6.0): the dashboard's Load row opens a schematic picker screen with sizes and page arrows, and the materials screen rebuilds from the live session whenever the hologram changes (load, layer, rotate, mirror, origin) and pins a tapped block's figures on its own detail ribbon instead of closing and sending /schem materials.
 
 | Field | Details |
 | --- | --- |
 | **Status** | ✅ Tested · Starling v0.9.1 — Android ARM64 (in-game, Compile) |
 | **Tags** | `utility`, `building`, `litematica`, `schematics`, `touch`, `bilingual` |
-| **Package** | [`dist/schem_planner.smod`](dist/schem_planner.smod) (360,619 bytes) |
+| **Package** | [`dist/schem_planner.smod`](dist/schem_planner.smod) (384,431 bytes) |
 | **Direct download** | [⬇️ `schem_planner.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
-| **SHA-256** | `8e8e575cc56e7e8a5f6594dda14162b15d7d9e780081c3a2d9fd822408589e2f` |
+| **SHA-256** | `b14799989c692f9ad3a5bdfcfb2ccafe92f8bb6cb791d6f80bf05528b9862568` |
 | **Guide & source** | [`mods/schem_planner/README.md`](mods/schem_planner/README.md) · [`mods/schem_planner/`](mods/schem_planner/) |

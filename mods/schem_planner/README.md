@@ -1,6 +1,6 @@
 # Litematica
 
-`schem_planner` · `native` · v`0.5.1` · `side = "both"` · **[Arabic guide](README_AR.md)**
+`schem_planner` · `native` · v`0.6.0` · `side = "both"` · **[Arabic guide](README_AR.md)**
 
 > **Unofficial Starling port inspired by Litematica — not affiliated with masa.** Formerly titled *Schematic Build Planner*. Since v`0.3.5` the mod's display name is simply **Litematica** (with the **LM** icon and full **`/litematica …`** mirror added in v`0.3.4`; `/schem …` also works), while the package id stays **`schem_planner`** (`schem_planner.smod`, `libschem_planner.so`, `schem_planner:*` channels) so it updates **in place** over v0.3.1–v0.3.5 without installing a duplicate mod or losing saved placements. v`0.3.6` keeps `schem_planner:holo` v3, `schem_planner:control` v2 (14 actions), `schem_planner:easy` v1 and `schem_planner.state*` unchanged.
 
@@ -17,7 +17,7 @@ Touch-first, English/Arabic build planner and **Litematica-style world hologram*
 
 ## Which build: v0.9.1 or Preview 8
 
-A native mod is compiled against the exact Starling it runs on, so there is one package per Starling. Both are **v0.5.1** and identical apart from that pin.
+A native mod is compiled against the exact Starling it runs on, so there is one package per Starling. Both are **v0.6.0** and identical apart from that pin.
 
 | Your Starling | Download |
 | --- | --- |

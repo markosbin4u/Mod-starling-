@@ -72,13 +72,13 @@ pub const ROW_H: f32 = 24.0;
 pub const ROW_GAP: f32 = 4.0;
 /// The page tabs, under the cards, and the air between them and the cards.
 pub const TAB_H: f32 = 16.0;
-pub const TAB_GAP: f32 = 4.0;
+pub const TAB_GAP: f32 = 2.0;
 pub const COL_GAP: f32 = 7.0;
 /// The header carries the title and the loaded schematic's name on two lines.
-pub const HEADER_H: f32 = 28.0;
-pub const FOOTER_H: f32 = 28.0;
+pub const HEADER_H: f32 = 22.0;
+pub const FOOTER_H: f32 = 24.0;
 /// The inset the panel keeps from its own edge, and the room a card keeps for its label.
-pub const PAD: f32 = 10.0;
+pub const PAD: f32 = 8.0;
 /// Where a card's label starts when the card carries a 16-pixel icon in front of it.
 pub const ICON_LABEL_PAD: f32 = 22.0;
 /// The Done bar never spans the panel: a target that wide is a mis-tap waiting to happen.
@@ -165,12 +165,18 @@ impl Layout {
 
     /// The panel as `page` shows it: three lines of two cards, a tab row, and Done.
     pub fn page(page: usize, width: f32, height: f32) -> Self {
-        let lines = ROWS_PER_PAGE.div_ceil(COLUMNS);
-        let body = lines as f32 * ROW_H + (lines.saturating_sub(1)) as f32 * ROW_GAP;
-        let natural = HEADER_H + PAD + body + TAB_GAP + TAB_H + PAD + FOOTER_H;
-        let _ = &body;
         let room_w = (width - PAD * 2.0).max(0.0);
-        let panel_h = natural.min((height - PAD).max(0.0));
+        // Everything except the cards: the header, the padding, the tab row and the Done bar. The
+        // card band gets what is left, so a card can never be drawn under the tabs or the Done bar
+        // on a short window, and the number of lines follows the room instead of a constant.
+        let chrome = HEADER_H + PAD + TAB_GAP + TAB_H + PAD + FOOTER_H;
+        let room_h = (height - PAD).max(0.0);
+        let band = (room_h - chrome).max(0.0);
+        let fit = (((band + ROW_GAP) / (ROW_H + ROW_GAP)).floor() as usize).max(1);
+        let lines = ROWS_PER_PAGE.div_ceil(COLUMNS).min(fit);
+        let body = lines as f32 * ROW_H + (lines.saturating_sub(1)) as f32 * ROW_GAP;
+        let natural = chrome + body;
+        let panel_h = natural.min(room_h);
         let panel_w = room_w.clamp(MIN_PANEL_W.min(room_w), MAX_PANEL_W).min(width);
         let panel = [
             ((width - panel_w) / 2.0).max(0.0),
@@ -181,8 +187,9 @@ impl Layout {
         let header = [panel[0], panel[1], panel[2], HEADER_H.min(panel[3])];
 
         let column_w = ((panel[2] - PAD * 2.0 - COL_GAP) / COLUMNS as f32).max(0.0);
-        let mut cards = Vec::with_capacity(ROWS_PER_PAGE);
-        for (index, row) in ui_core::page(page).iter().enumerate() {
+        let per_page = (lines * COLUMNS).min(ROWS_PER_PAGE);
+        let mut cards = Vec::with_capacity(per_page);
+        for (index, row) in ui_core::page(page).iter().take(per_page).enumerate() {
             let column = index % COLUMNS;
             let line = index / COLUMNS;
             cards.push(Card {
@@ -238,13 +245,15 @@ impl Layout {
                 return Some(Hit::Row(card.row));
             }
         }
+        // Done outranks the tabs: it is the way out of the panel, and a phone thumb landing a
+        // pixel high must not be trapped on a page it did not want.
+        if inside(self.done, at) {
+            return Some(Hit::Done);
+        }
         for (slot, rect) in self.tabs.iter().enumerate() {
             if inside(*rect, at) {
                 return Some(Hit::Tab(slot));
             }
-        }
-        if inside(self.done, at) {
-            return Some(Hit::Done);
         }
         None
     }

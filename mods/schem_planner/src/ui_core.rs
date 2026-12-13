@@ -40,14 +40,17 @@ pub struct Row {
 ///
 /// These are the jobs a builder opens this screen for, in the order they reach for them. Every
 /// command is a line from `commands.rs`; nothing here is invented.
-pub const ROWS: [Row; 12] = [
+pub const ROWS: [Row; 24] = [
     Row {
         label: "schem_planner.ui.load",
         icon: "minecraft:chest",
         // Lists the files in `config/schematics` as tappable buttons, client-side, so this works
         // on a server that does not run the mod at all.
         command: "schemlocal",
-        screen: None,
+        // The picker screen, not the chat list: tapping Load used to print a wall of file buttons
+        // over the panel it had just closed. The command stays as the fallback for anything that
+        // cannot open a screen, and that is also what a row tap sends on a server with no mod.
+        screen: Some(crate::ui_files_screen::SCREEN_ID),
     },
     Row {
         label: "schem_planner.ui.loaded",
@@ -122,15 +125,100 @@ pub const ROWS: [Row; 12] = [
         command: "schem holo save",
         screen: None,
     },
+    // The other direction of Load: what you built by hand becomes a schematic, with two taps of
+    // a stick and no typing. `schem create` is a real command (see `commands.rs`), so the chat
+    // button and the card run the same thing, and the command is what a player on a server with an
+    // older package can still type.
+    Row {
+        label: "schem_planner.ui.create",
+        icon: "minecraft:stick",
+        command: "schem create",
+        screen: None,
+    },
+    // The escape hatch for a selection the player does not want after all.
+    Row {
+        label: "schem_planner.ui.create_cancel",
+        icon: "minecraft:barrier",
+        command: "schem create cancel",
+        screen: None,
+    },
+    // The rest of the jobs the command tree already had but no card offered. Every one of these is
+    // a `/schem` usage registered in `commands.rs`; nothing here is invented, and the tooling gate
+    // checks that.
+    Row {
+        label: "schem_planner.ui.verify",
+        icon: "minecraft:spyglass",
+        command: "schem verify",
+        screen: None,
+    },
+    Row {
+        label: "schem_planner.ui.place_once",
+        icon: "minecraft:item_frame",
+        command: "schem place once",
+        screen: None,
+    },
+    Row {
+        label: "schem_planner.ui.step_size",
+        icon: "minecraft:rabbit_foot",
+        command: "schem step",
+        screen: None,
+    },
+    Row {
+        label: "schem_planner.ui.sort",
+        icon: "minecraft:hopper",
+        command: "schem sort",
+        screen: None,
+    },
+    Row {
+        label: "schem_planner.ui.hud",
+        icon: "minecraft:bell",
+        command: "schem hud",
+        screen: None,
+    },
+    Row {
+        label: "schem_planner.ui.folder",
+        icon: "minecraft:barrel",
+        command: "schem folder",
+        screen: None,
+    },
+    Row {
+        label: "schem_planner.ui.export",
+        icon: "minecraft:paper",
+        command: "schem export",
+        screen: None,
+    },
+    Row {
+        label: "schem_planner.ui.layer_all",
+        icon: "minecraft:sculk_sensor",
+        command: "schem layer all",
+        screen: None,
+    },
+    Row {
+        label: "schem_planner.ui.holo_mode",
+        icon: "minecraft:glowstone",
+        command: "schem holo",
+        screen: None,
+    },
+    Row {
+        label: "schem_planner.ui.load_here",
+        icon: "minecraft:lodestone",
+        command: "schem load",
+        screen: None,
+    },
 ];
 
-/// How many pages the rows span: six rows a page.
-pub const PAGES: usize = 2;
+/// How many pages the rows span: seven rows — three lines of two plus one — a page.
+///
+/// Seven is a phone's limit, not a design choice: a 360x180 window at GUI scale 2 fits three card
+/// lines between the header and the tabs, and a fourth would be drawn under the Done bar.
+pub const PAGES: usize = 4;
 
 /// The tab label for each page: what kind of job lives there.
 pub const PAGE_KEYS: [&str; PAGES] = [
     "schem_planner.ui.page_place",
     "schem_planner.ui.page_tools",
+    "schem_planner.ui.page_files",
+    "schem_planner.ui.page_more",
 ];
 
 /// The rows on `page`, in order.
@@ -162,10 +250,23 @@ pub fn fallback(key: &str) -> &'static str {
         "schem_planner.ui.materials" => "Materials",
         "schem_planner.ui.layer_all" => "All layers",
         "schem_planner.ui.holo_save" => "Save hologram look",
+        "schem_planner.ui.create" => "Create schematic",
+        "schem_planner.ui.create_cancel" => "Cancel selection",
+        "schem_planner.ui.verify" => "Verify build",
+        "schem_planner.ui.place_once" => "Place once",
+        "schem_planner.ui.step_size" => "Step size",
+        "schem_planner.ui.sort" => "Sort materials",
+        "schem_planner.ui.hud" => "HUD settings",
+        "schem_planner.ui.folder" => "Schematic folder",
+        "schem_planner.ui.export" => "Export plan",
+        "schem_planner.ui.holo_mode" => "Hologram style",
+        "schem_planner.ui.load_here" => "Load here",
         "schem_planner.ui.holo_saved" => "Hologram saved",
         "schem_planner.ui.no_schematic" => "No schematic loaded - tap Load",
         "schem_planner.ui.page_place" => "Place",
         "schem_planner.ui.page_tools" => "Tools",
+        "schem_planner.ui.page_files" => "Files",
+        "schem_planner.ui.page_more" => "More",
         // A key with no entry here still has to draw a word, never the key: the whole bug
         // this function exists to close was a card that read `schem_planner.ui.load`.
         _ => "?",
@@ -189,12 +290,16 @@ mod tests {
 
     #[test]
     fn the_grid_splits_into_two_even_pages() {
-        assert_eq!(ROWS.len(), 12);
-        assert_eq!(ui_core_pages(), 2);
-        assert_eq!(page(0).len(), 6);
-        assert_eq!(page(1).len(), 6);
+        assert_eq!(ROWS.len(), 24);
+        assert_eq!(ui_core_pages(), 4);
+        for index in 0..PAGES {
+            assert_eq!(page(index).len(), 6, "page {index} is not six rows");
+        }
         // No row appears on both pages and none is lost.
-        let mut seen: Vec<&str> = page(0).iter().chain(page(1)).map(|r| r.label).collect();
+        let mut seen: Vec<&str> = (0..PAGES)
+            .flat_map(|index| page(index).iter())
+            .map(|r| r.label)
+            .collect();
         let total = seen.len();
         seen.sort_unstable();
         seen.dedup();

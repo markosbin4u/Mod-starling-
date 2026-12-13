@@ -80,14 +80,14 @@
     {
       "id": "schem_planner",
       "name": "Litematica",
-      "version": "0.5.1",
+      "version": "0.6.0",
       "kind": "native",
       "side": "both",
       "license": "MIT",
       "authors": [
         "markosbin4u"
       ],
-      "summary_en": "Litematica — an unofficial Starling port inspired by the Litematica schematic mod (not affiliated with masa): touch-first EN/AR true-colour holograms with Balanced five-color verification, a single-layer floor ring, feet/ground alignment, a tidy /litematica (/schem) touch panel, a short phone HUD (Y progress, Need + shulkers, plain have/total items, <= 15 lines), rebindable Controls (/schemkeys), Easy Place ON by default (aim at a ghost & tap/hold Place; /litematica easy off opts out per session), and an opt-in (default OFF) Survival-fair auto-placer with fair wrong-block replacement (default ON), quiet once-per-stall pause notices and real plain items, even with an empty hand. Also works on servers without the mod: a client-only ghost build (/schemlocal) that never places or sends anything.",
+      "summary_en": "Litematica — an unofficial Starling port inspired by the Litematica schematic mod (not affiliated with masa): touch-first EN/AR true-colour holograms with Balanced five-color verification, a single-layer floor ring, feet/ground alignment, a tidy /litematica (/schem) touch panel, a short phone HUD (Y progress, Need + shulkers, plain have/total items, <= 15 lines), rebindable Controls (/schemkeys), Easy Place ON by default (aim at a ghost & tap/hold Place; /litematica easy off opts out per session), and an opt-in (default OFF) Survival-fair auto-placer with fair wrong-block replacement (default ON), quiet once-per-stall pause notices and real plain items, even with an empty hand. Also works on servers without the mod: a client-only ghost build (/schemlocal) that never places or sends anything. 0.6.0 adds building a schematic from the world (/schem create: stick plus two corners, saved into config/schematics) and a file picker inside the panel.",
       "features": [
         "Works alone on any server (0.5.0, one tap since 0.5.1): type /schemlocal on its own and the mod lists the schematic files it found on your phone as [Load] buttons - tap one and the ghost draws on this client only. /schemlocal layer, pos, rotate, mirror and off move it. Nothing is placed for you there: Easy Place and auto-place are forced off, no packets are sent and nothing is written to the world. A missing file now prints the exact folder as a tap-to-copy button instead of a guess.",
         "Readable holograms: true-colour block-state ghost models (60% default opacity) with Models / Balanced (default) / Full tint; Balanced omits the cyan missing-shell wash while keeping wrong-block, wrong-state and extra shells, and equal-status shared shell faces are culled.",
@@ -97,7 +97,9 @@
         "Easy Place (ON by default since v0.3.6, per-session opt-out): /litematica easy [on|off|toggle|default], /litematica easy hold [on|off|toggle|default] or [Easy] / [Hold] in /schem; aim at a missing hologram cell and tap (or hold, default ON) Place to place the closest missing cell directly with its exact schematic BlockState (facing / half / axis / doors / beds) from plain carried items (empty hand OK) over optional schem_planner:easy v1. Vanilla Use is cancelled only after the negotiated send is accepted; wrong blocks are never broken by Easy Place, refusals show a 40-tick-throttled action-bar reason, and every placement re-checks load_id, layer, dimension, reach + look direction, survival, protection and vetoes before one rollback-safe host.transaction.",
         "Opt-in Survival-fair auto-placer (OFF per player, never persisted): /schem auto [on|off], /schem auto replace [on|off|toggle|default] (default ON), interval, burst and /schem place once; shares the exact same single-cell placement transaction as Easy Place and adds fair vanilla-speed wrong-block digging with crack stages, hotbar harvest-tool switch/restore and drops (block entities and unbreakable states are never broken). Each stall reason chats at most once until real progress or restart (20-tick anti-flap, no 5-second re-spam) in calm green/gray/yellow with [Materials], [Next layer] / [Layers], [Easy: ON] or [Replace: ON] + [Fix with auto] buttons.",
         "Rebindable vanilla Controls + /schemkeys [list|bind|reset]: 14 quick actions (panel, holo, tint, frame, auto, easy place toggle, place once, layer prev/next/at-feet, origin feet/ground, rotate 90, compact HUD) sent as closed, rate-limited schem_planner:control v2 actions with full /schem command and chat-button parity.",
-        "Imports .litematic v1-v7, Sponge .schem v1-v3, structure .nbt and MCEdit .schematic via a zero-dependency safe-Rust inflater; live stack / shulker / double-chest math; phone-bounded 16x16x16 section cache with dirty-first rebuilds, stale-while-revalidate swaps (no blank-frame blink on placement or Easy Place toggles), next-tick small edit flushes, zero world reads in submit, and 422 paired en_us / ar_sa strings."
+        "Imports .litematic v1-v7, Sponge .schem v1-v3, structure .nbt and MCEdit .schematic via a zero-dependency safe-Rust inflater; live stack / shulker / double-chest math; phone-bounded 16x16x16 section cache with dirty-first rebuilds, stale-while-revalidate swaps (no blank-frame blink on placement or Easy Place toggles), next-tick small edit flushes, zero world reads in submit, and 422 paired en_us / ar_sa strings.",
+        "Create a schematic from the world (0.6.0): /schem create or the panel's Create row gives you a vanilla stick, two taps set the box in any order, the box is checked against the world and a 16-million-cell cap before a block is read, and a staged scan (800 cells a tick) writes config/schematics/<name>.litematic with the game's own block-state strings, so the file loads back through the normal loader. /schem create cancel escapes; unloaded cells are counted and reported, never saved as silent holes.",
+        "Panel, not chat (0.6.0): the dashboard's Load row opens a schematic picker screen with sizes and page arrows, and the materials screen rebuilds from the live session whenever the hologram changes (load, layer, rotate, mirror, origin) and pins a tapped block's figures on its own detail ribbon instead of closing and sending /schem materials."
       ],
       "tags": [
         "utility",
@@ -112,8 +114,8 @@
       "source": "mods/schem_planner",
       "readme": "mods/schem_planner/README.md",
       "package": "dist/schem_planner.smod",
-      "size": 360619,
-      "sha256": "8e8e575cc56e7e8a5f6594dda14162b15d7d9e780081c3a2d9fd822408589e2f",
+      "size": 384431,
+      "sha256": "b14799989c692f9ad3a5bdfcfb2ccafe92f8bb6cb791d6f80bf05528b9862568",
       "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod"
     }
   ]
