@@ -42,7 +42,7 @@ use crate::text::{GREEN, RED, YELLOW, colored, s, tr0, tr1, tr2, tr3};
 pub const CELLS_PER_TICK: u64 = 800;
 
 /// The gap between action-bar progress lines, in percent.
-pub const PROGRESS_STEP: u32 = 10;
+pub const PROGRESS_STEP: u32 = 25;
 
 /// The item the hint names, because it is the tool a builder already has in hand.
 ///
@@ -327,17 +327,12 @@ impl Builds {
             // A finished player leaves no row behind: `busy` must go false the tick the file lands.
             pending.retain(|_, p| p.corner.is_some() || p.scan.is_some());
 
-            // The bar is updated inside the same borrow, because the scan that knows its own
-            // percentage is the only thing that can name it.
-            for (uuid, percent) in progress {
-                if let Some(player) = host.player(uuid) {
-                    let line = tr1(
-                        "msg.build_progress",
-                        "Scanning %s%%",
-                        s(percent),
-                    );
-                    let _ = player.action_bar(host, line);
-                }
+            // Progress goes to chat, not the action bar: the action bar is a server-side call in
+            // this API, and a scanning client has no server. Four lines a scan is a status, not a
+            // log, and the final "Saved" line replaces them as the last word.
+            for (_uuid, percent) in progress {
+                let line = tr1("msg.build_progress", "Scanning %s%%", s(percent));
+                let _ = host.chat_line(line);
             }
         }
 

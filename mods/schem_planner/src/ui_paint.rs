@@ -187,8 +187,8 @@ impl Layout {
         let header = [panel[0], panel[1], panel[2], HEADER_H.min(panel[3])];
 
         let column_w = ((panel[2] - PAD * 2.0 - COL_GAP) / COLUMNS as f32).max(0.0);
-        let mut cards = Vec::with_capacity(per_page);
         let per_page = (lines * COLUMNS).min(ROWS_PER_PAGE);
+        let mut cards = Vec::with_capacity(per_page);
         for (index, row) in ui_core::page(page).iter().take(per_page).enumerate() {
             let column = index % COLUMNS;
             let line = index / COLUMNS;
