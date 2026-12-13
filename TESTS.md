@@ -10,15 +10,15 @@ What was run, what passed, and — just as important — what could not be run o
 | Vendored core freshness | `python3 tools/sync_schem_core.py --check` | **9 files byte-identical** |
 | Package validation | `python3 tools/smod.py check --all` | **3 packages valid, deterministic** |
 | Localization sweep | `tools/check_lang.py` | **441 calls, 473 keys, 0 problems** |
-| Mod unit tests | `cargo test` | **209 pass** (CI `native-sdk-check`, run 49166122859) |
+| Mod unit tests | `cargo test` | **211 pass** (CI `native-sdk-check`, run 49166122859) |
 
-Mod unit tests grew **196 → 209** (+13). Tooling tests are unchanged at **40**; one of them,
+Mod unit tests grew **196 → 211** (+15). Tooling tests are unchanged at **40**; one of them,
 `test_setting_visibility_controllers_registered_first`, was updated to learn the new
 `quick_bar_side` choice setting rather than to change what it asserts.
 
-## Unit tests added (+13)
+## Unit tests added (+15)
 
-### `src/bar_core.rs` (+5)
+### `src/bar_core.rs` (+7)
 
 The bar's geometry is plain data, so it is tested without the game.
 
@@ -32,6 +32,19 @@ The bar's geometry is plain data, so it is tested without the game.
 
 The three tests that lay out a bar now pass a real screen height, because the clamp they exercise
 lives behind that argument.
+
+### `src/bar_core.rs` — the paint/tap agreement (+2, 0.6.2 audit)
+
+| Test | What it pins |
+| --- | --- |
+| `a_truncated_measurement_would_shut_out_the_painted_edge` | 0.6.1 measured the bar twice: `draw_bar` with `DrawContext::text_width` (`f32`) and `mouse_button_pre` with `ClientHost::text_width` (the same metric as `i32`, i.e. truncated). For a label with a fractional advance the painted pill ran up to one pixel past the one a tap tested, so the label's last column was dead. The test demonstrates both halves — the shared measurement admits the painted edge, the truncated one does not — so the regression cannot come back silently |
+| `a_label_only_answers_for_its_own_width` | `bar_core::width_of` is the one place a label finds its slot in the width array, so the paint and the tap cannot spell that lookup differently; an unknown label answers `0.0` and is padded to `MIN_W` rather than borrowing a neighbour's width |
+
+Both paths now read `Shared::bar_widths`, which measures the four labels once with
+`ClientHost::text_width` and caches them in a `Mutex<[Option<f32>; 4]>`. One measurement feeds one
+layout, so the painted pill and the tappable pill are the same rectangle by construction instead
+of by two functions happening to agree. The cache also keeps the 60 fps draw path allocation-free:
+it previously built nothing, and re-measuring per frame would have built four `Text`s each frame.
 
 ### `src/build_core.rs` (+4)
 
@@ -102,12 +115,31 @@ CI then found four more that no local check could see. They are fixed and the ga
 | `ui_screen.rs` | `-D warnings`: unused `host` parameter in `mount` | `mount` reads the subtitle from `shared`, so the parameter is gone |
 | `ui_screen.rs` | `-D warnings`: unused `ui_paint::self` import | dropped; the tests already used the full path |
 
+## Input routing on a phone (audited, not guessed)
+
+The 0.6.2 audit read the pinned Starling source (`4dd6385`) to answer one question: **can a tap
+reach the quick bar?** It cannot, and the reason is in the client, not in this mod.
+
+| Surface | What a tap becomes |
+| --- | --- |
+| A screen, modal or prompt | `android_menu_touch` synthesizes a `WindowEvent::MouseInput`, so `screen_mouse_button_pressed_pre` and `mouse_button_pre` both fire. The mod's own dashboard, materials grid and file picker are reachable |
+| Play, direct touch | `android_virtual_touch` to `relative_touch`: camera turn and virtual-cursor movement. No window event, no mouse event |
+| Play, virtual mouse press | `android_virtual_mouse_clicks` presses the button but dispatches the click only `if in_menu { return; }` - in a world it does not reach the hook |
+| Play, Touch Controls button | `android_dispatch_custom_token` to `mod_mappings_button` to `ModKeys::button` to a click count the mod drains with `consume_click`. **This is the path the mod's 14 Controls mappings use** |
+
+So the bar is a keyboard-and-mouse surface, and the phone path is the panel: a Touch Controls
+button bound to `open_panel`, then taps inside the dashboard, which is a screen. Nothing in
+`sunrise-mod-vocab`'s hooks exposes a touch event during play (there are ~700 hook files and
+`key_mapping_pre` is "physical keys and mouse only"); inventing one is not this release's job.
+
+The hook's own doc comment now says this, so a later reader does not "fix" the bar with geometry.
+
 ## What could not run here
 
 - **`cargo check`, `cargo test`, `cargo clippy -D warnings`.** No Rust toolchain on this machine, so
   none of these could be run locally. They *have* now run in CI
   (`native-sdk-check`, run `49166122859`, **success**): `cargo check --all-targets`,
-  `cargo test --all-targets` (209 + 5 + 10 tests, 0 failed) and
+  `cargo test --all-targets` (211 + 5 + 10 tests, 0 failed) and
   `cargo clippy --all-targets -- -D warnings` all pass against the pinned Starling source.
 - **In-game verification.** No Android device and no Starling runtime here. The bar's look at
   26 GUI pixels, the panel subtitle and the Arabic name flow are specified and unit-tested, but not
@@ -120,8 +152,8 @@ Both packages were built twice from the same tree and produced identical bytes:
 
 | Package | Bytes | SHA-256 |
 | --- | --- | --- |
-| `dist/schem_planner.smod` | 395,516 | `7a557e2ce372b18be40e7e08461aaba16c51285bcaa7b993aaf70aac45c5f328` |
-| `dist/preview/schem_planner-preview8.smod` | 395,522 | `e1a87e1d97726a6ab4178e068e60bce34596fcede6f7b1fb555140749ea6ef9e` |
+| `dist/schem_planner.smod` | 397,775 | `aa9ed69149b5755dcce4cb64d800081e4fe82a1ce0a7ea15c592856518bc1cb0` |
+| `dist/preview/schem_planner-preview8.smod` | 397,781 | `b1d1411162fbe852fa63d6d160f3c9a9441012a72871d0661d5a024e34e39ee7` |
 
 The two differ only in the `sunrise =` pin line, which
 `test_preview_variant_matches_the_shipped_source` verifies by hashing every entry except

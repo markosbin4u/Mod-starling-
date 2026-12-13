@@ -156,6 +156,21 @@ pub fn pill_width_scaled(text_width: f32, scale: u32) -> f32 {
 /// `style.side == 1` the pills hug the right edge instead of the left, which is the whole point
 /// of the setting on a phone held in the other hand. `screen_h` is the GUI height, which
 /// [`top_for`] needs to pull the bar up rather than let it run off the bottom of a short window.
+/// One label's width out of [`BUTTONS`]' order.
+///
+/// `layout_styled` asks by label, while [`Shared::bar_widths`] answers by index; this is the one
+/// place that mapping lives, so the paint and the tap cannot spell it differently. A label the
+/// bar does not know answers `0.0`, which the minimum width then pads over — the same result as
+/// asking the font, which is why no caller can observe it.
+///
+/// [`Shared::bar_widths`]: crate::Shared::bar_widths
+pub fn width_of(widths: &[f32; BUTTONS.len()], label: &str) -> f32 {
+    BUTTONS
+        .iter()
+        .position(|button| button.label == label)
+        .map_or(0.0, |index| widths[index])
+}
+
 pub fn layout_styled<F>(style: BarStyle, screen_w: f32, screen_h: f32, measure: F) -> Vec<Pill>
 where
     F: Fn(&str) -> f32,
@@ -281,6 +296,42 @@ mod tests {
             let centre = (x + w / 2.0, y + h / 2.0);
             assert_eq!(hit(&pills, centre.0, centre.1), Some(*pill));
         }
+    }
+
+    /// 0.6.1 measured the bar twice: the paint with `DrawContext::text_width` (the font's
+    /// unrounded `f32`) and the tap with `ClientHost::text_width` (the same metric truncated to
+    /// `i32`). For a label whose advance is fractional the painted pill was up to a pixel wider
+    /// than the one a tap tested, so the label's rightmost column did nothing. `draw_bar` now
+    /// takes the host's measurement on both paths. This pins the failure so it cannot come back.
+    #[test]
+    fn a_truncated_measurement_would_shut_out_the_painted_edge() {
+        // 20.5 per character: truncation to 20 moves a pill's right edge half a pixel in.
+        let painted = |label: &str| label.chars().count() as f32 * 20.5;
+        let truncated = |label: &str| painted(label).trunc();
+        let style = BarStyle::default();
+        // The label's advance plus padding must clear `MIN_W`, or the clamp would hide the
+        // difference and the test would pass for the wrong reason.
+        let raw = painted(&BUTTONS[0].label) + PAD * 2.0 * style.factor();
+        assert!(raw > MIN_W * style.factor(), "the clamp would mask the half pixel");
+
+        let shared = layout_styled(style, 320.0, 240.0, painted);
+        let split = layout_styled(style, 320.0, 240.0, truncated);
+        let [sx, sy, sw, sh] = shared[0].rect;
+        // One layout feeds both paths today, so the painted edge answers.
+        assert!(inside(shared[0].rect, sx + sw - 0.5, sy + sh / 2.0));
+        // The old split lost it: the tappable pill stopped short of what was painted.
+        assert!(!inside(split[0].rect, sx + sw - 0.5, sy + sh / 2.0));
+    }
+
+    /// The lookup the paint and the tap share: every label finds its own slot, and an unknown
+    /// one falls to the minimum width instead of borrowing a neighbour's.
+    #[test]
+    fn a_label_only_answers_for_its_own_width() {
+        let widths: [f32; BUTTONS.len()] = [10.0, 20.0, 30.0, 40.0];
+        for (index, button) in BUTTONS.iter().enumerate() {
+            assert_eq!(width_of(&widths, button.label), widths[index]);
+        }
+        assert_eq!(width_of(&widths, "Not a pill"), 0.0);
     }
 
     #[test]

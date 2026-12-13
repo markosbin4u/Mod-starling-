@@ -156,6 +156,15 @@ pub struct Shared {
     hud_dirty: AtomicBool,
     sidebars_active: AtomicBool,
     auto_active: AtomicBool,
+    /// One label width per bar label, measured by the client's own font.
+    ///
+    /// The bar draws every frame and is tapped from an input hook, and both must lay the pills
+    /// out identically (0.6.2). Measuring in both places would either allocate a `Text` per
+    /// label per frame or open a second way to derive the number; caching the four answers here
+    /// means one measurement, one layout, and no per-frame allocation. A label never changes, so
+    /// the cache never needs invalidating; a new font (a language change) is a new width, which
+    /// the next measurement overwrites.
+    bar_widths: Mutex<[Option<f32>; crate::bar_core::BUTTONS.len()]>,
 }
 
 impl Default for Shared {
@@ -170,6 +179,7 @@ impl Default for Shared {
             hud_dirty: AtomicBool::new(true),
             sidebars_active: AtomicBool::new(false),
             auto_active: AtomicBool::new(false),
+            bar_widths: Mutex::new([None; crate::bar_core::BUTTONS.len()]),
         }
     }
 }
@@ -226,6 +236,30 @@ impl Shared {
     pub fn bar_style(&self, host: &dyn ClientHost) -> crate::bar_core::BarStyle {
         let base: &dyn Host = host;
         self.bar_style_from(base)
+    }
+
+    /// The bar's four label widths, measured once with the client's own font.
+    ///
+    /// Both the draw callback and the tap hook lay the pills out from this, so the painted pill
+    /// and the tappable one are the same rectangle by construction rather than by two functions
+    /// agreeing (0.6.2). The first caller measures; every later frame reuses the answer, so the
+    /// HUD path allocates nothing. Two callers can race on the first frame and measure twice,
+    /// which costs nothing and cannot disagree: same font, same labels, same function.
+    pub(crate) fn bar_widths(&self, host: &dyn ClientHost) -> [f32; crate::bar_core::BUTTONS.len()] {
+        let mut widths = self
+            .bar_widths
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut out = [0.0; crate::bar_core::BUTTONS.len()];
+        for (slot, (cached, button)) in out
+            .iter_mut()
+            .zip(widths.iter_mut().zip(crate::bar_core::BUTTONS.iter()))
+        {
+            *slot = *cached.get_or_insert_with(|| {
+                host.text_width(&mod_api::Text::literal(button.label)) as f32
+            });
+        }
+        out
     }
 
     /// The same reader for any `Host`, so `prefs()` and the draw callback cannot disagree.
@@ -1369,7 +1403,8 @@ impl Hooks for SchemPlanner {
             GuiLayerPlacement::Above("minecraft:hotbar".to_owned()),
             Box::new(move |host, draw| {
                 let style = shared.bar_style(host);
-                draw_bar(style, draw);
+                let widths = shared.bar_widths(host);
+                draw_bar(style, &widths, draw);
             }),
         );
     }
@@ -1379,6 +1414,16 @@ impl Hooks for SchemPlanner {
     ///
     /// The bar is drawn at GUI-pixel coordinates, and this hook reports the pointer in the same
     /// space, so the two agree without a scale conversion here.
+    ///
+    /// Phones: a tap during play never becomes a window `MouseEvent`. Direct touch turning
+    /// (`mobile_controls::android_virtual_touch`) moves the camera and the virtual cursor and
+    /// reaches this hook not at all, and the virtual buttons dispatch a click only while a
+    /// screen is open (`android_virtual_mouse_clicks`, `if !in_menu { return; }`). The bar is
+    /// therefore a keyboard-and-mouse surface: on a phone the panel it stands for is opened the
+    /// touch way — a Touch Controls button bound to this mod's `open_panel` mapping
+    /// (`schem_planner.keys.category` in Controls), which the game routes through
+    /// `mod_mappings_button` to `consume_click`, and the panel's own cards are tapped inside
+    /// the screen, where `android_menu_touch` does synthesize the `MouseEvent` this hook needs.
     fn mouse_button_pre(&self, host: &mut dyn ClientHost, event: &mut MouseButtonPreEvent) -> Flow {
         // Left button only (0); the bar has no right-click actions.
         if event.button != 0 {
@@ -1390,8 +1435,9 @@ impl Hooks for SchemPlanner {
             return Flow::Continue;
         }
         // The click hook has no `DrawContext`, so the GUI width comes from the window and the
-        // applied GUI scale (`Window.getGuiScaledWidth`): rounding up, exactly as vanilla does.
-        // That keeps the tap rectangles the same ones `draw_bar` painted.
+        // applied GUI scale (`Window.getGuiScaledWidth`). `draw_bar` reads `DrawContext::size`,
+        // which is the renderer's `HudBatch` width — `GuiSize` rounds the framebuffer by GUI
+        // scale with `ceil` already, so this repeats the same rounding and the two agree.
         let gui = host.window_size().and_then(|[w, h]| {
             let scale = host.gui_scale()?.max(1);
             let s = f64::from(scale);
@@ -1402,9 +1448,11 @@ impl Hooks for SchemPlanner {
         });
         let (gui_w, gui_h) = gui.unwrap_or((360.0, 240.0));
         let [x, y] = host.cursor();
-        let pills = bar_core::layout_styled(style, gui_w, gui_h, |label| {
-            host.text_width(&mod_api::Text::literal(label)) as f32
-        });
+        // `draw_bar` lays the pills out from these same widths, so the rectangles tested here
+        // are the rectangles painted there.
+        let widths = self.shared.bar_widths(host);
+        let pills =
+            bar_core::layout_styled(style, gui_w, gui_h, |label| bar_core::width_of(&widths, label));
         let Some(pill) = bar_core::hit(&pills, x, y) else {
             return Flow::Continue;
         };
@@ -1431,12 +1479,22 @@ impl Hooks for SchemPlanner {
 /// The style comes from the player's settings, so the bar can be hidden, moved to the right edge,
 /// pushed down or scaled — and every default keeps 0.6.0's look apart from the vertical start,
 /// which used to sit under the phone's own top buttons.
-pub(crate) fn draw_bar(style: crate::bar_core::BarStyle, draw: &mut dyn mod_api::DrawContext) {
+///
+/// `widths` are `Shared::bar_widths`'s answers — the client's own measurement of each label,
+/// taken once. The tap handler in `mouse_button_pre` has no `DrawContext`, so painting from
+/// `DrawContext::text_width` while tapping from `ClientHost::text_width` meant the painted pill
+/// could be a pixel wider than the one a tap tested (0.6.2). Both paths now lay out from this
+/// one array, so the painted and tappable rectangles are equal by construction.
+pub(crate) fn draw_bar(
+    style: crate::bar_core::BarStyle,
+    widths: &[f32; crate::bar_core::BUTTONS.len()],
+    draw: &mut dyn mod_api::DrawContext,
+) {
     if !style.on {
         return;
     }
     let style = style.clamped();
-    let measure = |label: &str| draw.text_width(label);
+    let measure = |label: &str| crate::bar_core::width_of(widths, label);
     let factor = style.factor();
     let pad = bar_core::PAD * factor;
     let [w, h] = draw.size();

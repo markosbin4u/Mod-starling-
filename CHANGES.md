@@ -159,9 +159,62 @@ source: `cargo check`, `cargo test` and `cargo clippy --all-targets -- -D warnin
 - `python3 tools/smod.py build schem_planner` and
   `python3 tools/build_preview_variant.py schem_planner --preview-commit 7a34d59…` — both packages
   built from one source tree.
-- Mod unit tests: **196 → 209** (+13): bar 5, build core 4, panel 3, session 1.
+- Mod unit tests: **196 → 211** (+15): bar 7, build core 4, panel 3, session 1.
 - Language keys: **462 → 473**, paired in `en_us` and `ar_sa`, `%s` arity checked.
 
 CI found four things no local check could see, all now fixed: a closure that held `&Session` while
 assigning to it, `&mut DrawContext` where a trait object was needed, and two unused-item warnings
 under `-D warnings`. The green run above is after those fixes.
+
+---
+
+## 0.6.2 audit — the quick bar's tap rectangles and the phone path
+
+A second pass over the shipped 0.6.1 with the pinned Starling source open, answering two
+questions: does a tap land where the pill was painted, and can a phone tap the bar at all.
+
+### Fixed — the painted pill and the tappable one were measured differently
+
+`draw_bar` laid the pills out with `DrawContext::text_width`, the font's unrounded `f32`.
+`mouse_button_pre` laid them out again with `ClientHost::text_width`, which is the same metric
+**truncated to `i32`**. Any label whose glyph advances sum to a fraction painted a pill up to one
+pixel wider than the rectangle a tap tested, so the label's rightmost column did nothing.
+
+Both paths now read `Shared::bar_widths`, which measures the four labels once with
+`ClientHost::text_width` and caches them. One measurement feeds one layout, so the painted pill
+and the tappable pill are the same rectangle by construction. The cache also keeps the 60 fps draw
+path allocation-free: measuring in `draw_bar` per frame would have built four `Text`s a frame.
+`bar_core::width_of` is the single label-to-slot lookup both paths share.
+
+`a_truncated_measurement_would_shut_out_the_painted_edge` demonstrates both halves — the shared
+measurement admits the painted edge, the truncated one does not — and
+`a_label_only_answers_for_its_own_width` pins the lookup.
+
+### Fixed — a comment that claimed the wrong reason for the `ceil`
+
+The tap path divides the window by the applied GUI scale and rounds up. A comment said this
+matched "what vanilla does". It matches `GuiSize::new`, which is what `DrawContext::size` already
+returns, so the two agree — but the note now names the real mechanism instead of a convention.
+
+### Documented, not changed — the bar is a keyboard-and-mouse surface on a phone
+
+Auditing the pinned source settled a question 0.6.1 left implicit. A tap during play never
+becomes a window `MouseInput`: direct touch turns the camera and moves the virtual cursor, and the
+virtual mouse dispatches its click only while a screen is open. The paths that *do* work:
+
+- **Screens** — `android_menu_touch` synthesizes `WindowEvent::MouseInput`, so the mod's dashboard,
+  materials grid and file picker take taps normally.
+- **Touch Controls buttons** — a button bound to one of this mod's 14 mappings goes
+  `android_dispatch_custom_token` → `mod_mappings_button` → `ModKeys::button` → the `consume_click`
+  the mod already drains.
+
+So on a phone the panel is opened from a Touch Controls button bound to `open_panel`, and every
+card is tapped inside the screen. No geometry change can fix the bar because the gap is input
+routing, and `sunrise-mod-vocab` exposes no touch event during play to hook. The doc comment on
+`mouse_button_pre` and a table in `TESTS.md` now say so, so a later reader does not retry it.
+
+### Not changed
+
+The panel's `ScreenView.rect` layout, the four bar commands, the `ceil` rounding and every
+localized string were re-checked against the pinned source and found correct.
+

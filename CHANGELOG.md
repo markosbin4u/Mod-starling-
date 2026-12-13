@@ -4,6 +4,20 @@ Notable releases and workshop changes are recorded here, loosely following [Keep
 
 ## [Unreleased]
 
+### Fixed
+- `schem_planner` (quick bar): the pill that was painted and the pill a click tested were laid out
+  with two different text measurements - the paint with the font's unrounded width, the tap with
+  the same width truncated to whole pixels - so a label ending in a fractional advance had up to
+  one dead pixel on its right edge. Both paths now measure with `ClientHost::text_width`.
+  New regression test `a_truncated_measurement_would_shut_out_the_painted_edge`.
+
+### Documented
+- `schem_planner`: a tap during play never reaches a mod - direct touch turns the camera and the
+  virtual mouse dispatches its click only in a screen - so the quick bar is a keyboard-and-mouse
+  surface, and the phone path is a Touch Controls button bound to `open_panel`. The hook's doc
+  comment and a routing table in `TESTS.md` record the audit, so the bar is not "fixed" with
+  geometry again.
+
 ## [schem_planner 0.6.1] - 2026-12-06
 
 Full notes in [`CHANGES.md`](CHANGES.md); verification in [`TESTS.md`](TESTS.md).
