@@ -1628,6 +1628,17 @@ fn current_anchor_y(session: &Session, player_y: i32) -> i32 {
     }
 }
 
+/// Whether moving the layer has to leave the "all layers" display too.
+///
+/// A step is an explicit request to look at one storey. If the saved display preference pinned
+/// the ghost to `All`, changing the build layer still drew every storey, so Prev/Next looked like
+/// nothing happened (the phone report: "every layer shows"). `/schem layer step` always answered
+/// this; the Controls buttons did not, which is the bug this reader closes for both: one place
+/// decides, so the chat command and the touch button cannot drift apart again.
+fn leave_all_for_step(effective: HoloMode) -> Option<HoloMode> {
+    (effective == HoloMode::All).then_some(HoloMode::Layer)
+}
+
 fn reanchor(mode: LayerMode, y: i32) -> LayerMode {
     match mode {
         LayerMode::All | LayerMode::Single(_) => LayerMode::Single(y),
@@ -1805,7 +1816,7 @@ fn layer_set(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvoc
     let raw = arg_str(cmd, "mode").unwrap_or("").to_string();
     apply_layer(shared, host, player, prefs, |session, py, prefs| {
         let step_anchor = current_anchor_y(session, py);
-        resolve_layer_arg(
+        let next = resolve_layer_arg(
             &raw,
             session.layer_mode,
             step_anchor,
@@ -1813,8 +1824,21 @@ fn layer_set(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvoc
             prefs,
             &session.plan,
         )
-        .map(|mode| (mode, None))
-        .map_err(|_| fail(layer_bad(&raw)))
+        .map_err(|_| fail(layer_bad(&raw)))?;
+        // `next` / `prev` here are steps by another name, and `/schem layer next` is what the
+        // panel's `[Next >]` button taps. A step leaves `All` so it is visible, exactly as
+        // `/schem layer step` and the Controls buttons now do; the named display modes
+        // (`all`, `range`, ...) are left alone.
+        let is_step = matches!(
+            raw.trim().to_ascii_lowercase().as_str(),
+            "next" | "prev" | "previous"
+        );
+        let leave_all = if is_step {
+            leave_all_for_step(session.effective_holo_mode(prefs))
+        } else {
+            None
+        };
+        Ok((next, leave_all))
     })
 }
 
@@ -1841,9 +1865,7 @@ fn layer_step(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvo
         // layers", changing the build layer still drew every storey, so Prev/Next looked like
         // nothing happened (the phone report: "every layer shows"). Stepping is an explicit
         // request to look at one layer, so it also leaves `All`; `/schem holo all` restores it.
-        let leave_all = (session.effective_holo_mode(prefs) == HoloMode::All)
-            .then_some(HoloMode::Layer);
-        Ok((reanchor(base, y), leave_all))
+        Ok((reanchor(base, y), leave_all_for_step(session.effective_holo_mode(prefs))))
     })
 }
 
@@ -2871,6 +2893,12 @@ pub fn run_control(
                     };
                     let y = session.plan.step_layer(step_anchor, delta, prefs.skip_empty_layers);
                     let next = reanchor(base, y);
+                    // The step must be visible: with the display pinned to `All` the ghost kept
+                    // drawing every storey and Prev/Next looked dead. `/schem layer step` always
+                    // left `All`; this button now does too, through the one shared rule.
+                    if let Some(mode) = leave_all_for_step(session.effective_holo_mode(prefs)) {
+                        session.holo_mode_override = Some(mode);
+                    }
                     session.layer_mode = next;
                     session.last_tracked_y = Some(y);
                     session.progress = None;
@@ -2895,6 +2923,10 @@ pub fn run_control(
                         session.layer_mode
                     };
                     let next = reanchor(base, feet[1]);
+                    // Jumping to the player's own layer is a step too, so it also leaves `All`.
+                    if let Some(mode) = leave_all_for_step(session.effective_holo_mode(prefs)) {
+                        session.holo_mode_override = Some(mode);
+                    }
                     session.layer_mode = next;
                     session.last_tracked_y = Some(feet[1]);
                     session.progress = None;
@@ -3441,6 +3473,20 @@ mod tests {
         let all_to_next = resolve_layer_arg("next", LayerMode::All, 64, 64, prefs, &plan).unwrap();
         assert_eq!(all_to_next, LayerMode::Single(66));
         assert!(resolve_layer_arg("single:nope", LayerMode::All, 64, 64, prefs, &plan).is_err());
+    }
+
+    /// Every way of stepping must leave an `All`-pinned display, or the ghost keeps drawing the
+    /// whole build and the step looks like nothing happened (the phone report: "every layer
+    /// shows"). `layer_step` always did; `/schem layer next|prev` and the Controls buttons did
+    /// not, which is the bug this pins.
+    #[test]
+    fn every_layer_step_leaves_an_all_pinned_display() {
+        // The one rule every stepping path consults.
+        assert_eq!(leave_all_for_step(HoloMode::All), Some(HoloMode::Layer));
+        // A display already showing one layer keeps its choice: no override is forced on it.
+        assert_eq!(leave_all_for_step(HoloMode::Layer), None);
+        // And a player who turned the ghost off is not overridden into a visible mode.
+        assert_eq!(leave_all_for_step(HoloMode::Off), None);
     }
 
     #[test]

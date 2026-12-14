@@ -11,6 +11,15 @@ Notable releases and workshop changes are recorded here, loosely following [Keep
   one dead pixel on its right edge. Both paths now measure with `ClientHost::text_width`.
   New regression test `a_truncated_measurement_would_shut_out_the_painted_edge`.
 
+### Fixed
+- `schem_planner` (layers actually step on a phone): a layer step only changed what was *built*,
+  not what was *drawn*. `layer_step` had long left an `All`-pinned display so the step was
+  visible, but the other two ways to step did not - `/schem layer next|prev` (the `[Next >]` /
+  `[< Prev]` buttons) and the 14 Controls mappings / touch buttons (`LayerPrev` / `LayerNext` /
+  `LayerAtFeet`). With the ghost pinned to "all layers" the whole build kept drawing, so Prev and
+  Next looked dead. One shared rule, `leave_all_for_step`, now decides for all four paths, and a
+  new test `every_layer_step_leaves_an_all_pinned_display` pins it.
+
 ### Documented
 - `schem_planner`: a tap during play never reaches a mod - direct touch turns the camera and the
   virtual mouse dispatches its click only in a screen - so the quick bar is a keyboard-and-mouse

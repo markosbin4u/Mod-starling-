@@ -159,7 +159,7 @@ source: `cargo check`, `cargo test` and `cargo clippy --all-targets -- -D warnin
 - `python3 tools/smod.py build schem_planner` and
   `python3 tools/build_preview_variant.py schem_planner --preview-commit 7a34d59…` — both packages
   built from one source tree.
-- Mod unit tests: **196 → 211** (+15): bar 7, build core 4, panel 3, session 1.
+- Mod unit tests: **196 → 212** (+16): bar 7 + commands 1, build core 4, panel 3, session 1.
 - Language keys: **462 → 473**, paired in `en_us` and `ar_sa`, `%s` arity checked.
 
 CI found four things no local check could see, all now fixed: a closure that held `&Session` while
@@ -191,6 +191,28 @@ measurement admits the painted edge, the truncated one does not — and
 `a_label_only_answers_for_its_own_width` pins the lookup. The geometry test's first draft sat on
 `MAX_W`, where both layouts clamped to the same width and the test proved nothing; it now asserts
 its fixture is inside `MIN_W..MAX_W`, which CI caught (`clippy::needless_borrow` too).
+
+### Fixed — Prev / Next looked dead unless you used the chat command
+
+This is the report "the layers do not work". A layer step has two halves: which layer is *built*
+(`session.layer_mode`) and which layers are *drawn* (`HoloMode`). Every stepping path changed the
+first. Only one changed the second.
+
+| Path | Changes `layer_mode` | Leaves an `All`-pinned display |
+| --- | --- | --- |
+| `/schem layer step N` | yes | **yes**, since 0.6.1 |
+| `/schem layer next` / `prev` (the panel's `[Next >]` / `[< Prev]`) | yes | no |
+| Controls / touch button `LayerPrev` / `LayerNext` | yes | no |
+| Controls / touch button `LayerAtFeet` | yes | no |
+
+So on a phone — where the panel and the touch buttons are the only ways in — pressing Next moved
+the build layer while the ghost kept drawing every storey, and the step was invisible. It read as
+the mod ignoring the button.
+
+`leave_all_for_step` is now the single rule all four paths consult: an `All`-pinned display drops
+to `Layer` on a step, a display already on one layer keeps its choice, and a turned-off ghost is
+never forced back on. `/schem layer all` still restores the whole build, and the page up/down
+origin shift deliberately does **not** leave `All`, because there the entire build moves.
 
 ### Fixed — a comment that claimed the wrong reason for the `ceil`
 

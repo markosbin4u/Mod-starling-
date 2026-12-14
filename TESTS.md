@@ -10,13 +10,13 @@ What was run, what passed, and — just as important — what could not be run o
 | Vendored core freshness | `python3 tools/sync_schem_core.py --check` | **9 files byte-identical** |
 | Package validation | `python3 tools/smod.py check --all` | **3 packages valid, deterministic** |
 | Localization sweep | `tools/check_lang.py` | **441 calls, 473 keys, 0 problems** |
-| Mod unit tests | `cargo test` | **211 pass** (CI `native-sdk-check`, run `49169478216`) |
+| Mod unit tests | `cargo test` | **212 pass** (CI `native-sdk-check`, run `49169478216`) |
 
-Mod unit tests grew **196 → 211** (+15). Tooling tests are unchanged at **40**; one of them,
+Mod unit tests grew **196 → 212** (+16). Tooling tests are unchanged at **40**; one of them,
 `test_setting_visibility_controllers_registered_first`, was updated to learn the new
 `quick_bar_side` choice setting rather than to change what it asserts.
 
-## Unit tests added (+15)
+## Unit tests added (+16)
 
 ### `src/bar_core.rs` (+7)
 
@@ -45,6 +45,12 @@ Both paths now read `Shared::bar_widths`, which measures the four labels once wi
 layout, so the painted pill and the tappable pill are the same rectangle by construction instead
 of by two functions happening to agree. The cache also keeps the 60 fps draw path allocation-free:
 it previously built nothing, and re-measuring per frame would have built four `Text`s each frame.
+
+### `src/commands.rs` (+1) — the layer-step fix
+
+| Test | What it pins |
+| --- | --- |
+| `every_layer_step_leaves_an_all_pinned_display` | `leave_all_for_step` is the one rule all four stepping paths consult. An `All`-pinned display answers `Some(Layer)`; a display already on one layer answers `None` (its choice is kept); a turned-off ghost answers `None` (it is never forced back on). Before this, `/schem layer next|prev` and the Controls `LayerPrev`/`LayerNext`/`LayerAtFeet` buttons changed the build layer while the ghost kept drawing every storey, so the step was invisible |
 
 ### `src/build_core.rs` (+4)
 
@@ -145,7 +151,7 @@ The hook's own doc comment now says this, so a later reader does not "fix" the b
 - **`cargo check`, `cargo test`, `cargo clippy -D warnings`.** No Rust toolchain on this machine, so
   none of these could be run locally. They *have* now run in CI
   (`native-sdk-check`, run `49169478216`, **success**): `cargo check --all-targets`,
-  `cargo test --all-targets` (211 + 5 + 10 tests, 0 failed) and
+  `cargo test --all-targets` (212 + 5 + 10 tests, 0 failed) and
   `cargo clippy --all-targets -- -D warnings` all pass against the pinned Starling source.
 - **In-game verification.** No Android device and no Starling runtime here. The bar's look at
   26 GUI pixels, the panel subtitle and the Arabic name flow are specified and unit-tested, but not
@@ -158,8 +164,8 @@ Both packages were built twice from the same tree and produced identical bytes:
 
 | Package | Bytes | SHA-256 |
 | --- | --- | --- |
-| `dist/schem_planner.smod` | 397,780 | `7282df2ce353134119ebf76d175b51ac54f88865006341743b3d928da493ece6` |
-| `dist/preview/schem_planner-preview8.smod` | 397,786 | `a81ba90abb514a103bdb1a5893d32c4e756ff69821dd843cc990357fb03ae736` |
+| `dist/schem_planner.smod` | 398,606 | `7566dd093d64726a41b031a0fc432e36c51b51ee2cae10d0d0c2b63e19fc449c` |
+| `dist/preview/schem_planner-preview8.smod` | 398,612 | `a5cb7410a0ed6b38d43c76a57f2e9ee20823ce0ecf949145553d5e1d53c5316f` |
 
 The two differ only in the `sunrise =` pin line, which
 `test_preview_variant_matches_the_shipped_source` verifies by hashing every entry except
