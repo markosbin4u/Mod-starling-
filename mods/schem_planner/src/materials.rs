@@ -133,6 +133,24 @@ impl Materials {
         Self::from_summary(&summary, name_of)
     }
 
+    /// Client-only previews have no authoritative inventory or server session.
+    pub fn preview(
+        placement: &schem_core::placement::Placement,
+        layer: schem_core::placement::LayerMode,
+        host: &dyn mod_api::Host,
+        include_fluids: bool,
+    ) -> Self {
+        use schem_core::plan::{MaterialSort, OfflineMapping, PlacementPlan};
+        let plan = PlacementPlan::build(placement, &OfflineMapping, include_fluids);
+        let scope = plan.scope(layer);
+        let mut names = crate::session::ItemTable::default();
+        for id in scope.items.keys() {
+            names.resolve(host, id);
+        }
+        let summary = gather(&scope.items, &Default::default(), &|id| names.stack_of(id), MaterialSort::Total);
+        Self::from_summary(&summary, &|id| names.name_of(id))
+    }
+
     /// Turn a computed summary into the screen's model. Split out so a test can drive it directly.
     pub fn from_summary(summary: &GatherSummary, name_of: &dyn Fn(&str) -> String) -> Self {
         let rows: Vec<Material> = summary

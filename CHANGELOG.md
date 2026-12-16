@@ -4,6 +4,11 @@ Notable releases and workshop changes are recorded here, loosely following [Keep
 
 ## [Unreleased]
 
+- `schem_planner`: the materials screen follows the current client preview or the local player's
+  server placement and distinguishes file replacements and layer changes. Dashboard Rotate and
+  Mirror control the client preview when the world has no server hologram channel.
+
+
 - `schem_planner`: the file picker selects the server loader when hologram sync is available;
   otherwise it uses a client preview and dashboard layer buttons control that preview. Short
   file pickers paginate by the number of rows on screen. Dashboard tabs retain their actions

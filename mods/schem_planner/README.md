@@ -12,7 +12,7 @@ Touch-first, English/Arabic build planner and **Litematica-style world hologram*
 | **Status** | Pinned to **Starling v0.9.2** (`4dd6385`) and CI-gated against that exact `sunrise-mod-api`. **v0.4.0** was verified in-game on Starling v0.9.1 (Android ARM64, Compile) before the pin moved; every release since is compiled by the device's own Compile, which is the only compiler this project has. |
 | **Package** | [`dist/schem_planner.smod`](../../dist/schem_planner.smod) |
 | **Runtime dependencies** | `sunrise-mod-api` + vendored `schem-core` (safe Rust, **zero crates.io packages**) |
-| **Localization / tests** | **473** paired `en_us` / `ar_sa` keys · **212** mod unit tests + **40** tooling tests (`SchemPlannerGateTests`) |
+| **Localization / tests** | **473** paired `en_us` / `ar_sa` keys · **213** mod unit tests + **40** tooling tests (`SchemPlannerGateTests`) |
 | **License / credits** | [MIT](../../LICENSE) · [NOTICE](NOTICE) |
 
 ## Which build: v0.9.2 or Preview 8

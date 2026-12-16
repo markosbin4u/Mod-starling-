@@ -154,6 +154,8 @@ impl DashboardActions for Send {
             let local = match row.command {
                 "schem layer step 1" => Some("/schemlocal layer next"),
                 "schem layer step -1" => Some("/schemlocal layer prev"),
+                "schem rotate" => Some("/schemlocal rotate"),
+                "schem mirror" => Some("/schemlocal mirror"),
                 _ => None,
             };
             if let Some(line) = local {
