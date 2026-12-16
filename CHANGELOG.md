@@ -8,7 +8,9 @@ Notable releases and workshop changes are recorded here, loosely following [Keep
   otherwise it uses a client preview and dashboard layer buttons control that preview. Short
   file pickers paginate by the number of rows on screen. Dashboard tabs retain their actions
   on compact screens. Create opens selection directly from the dashboard, with
-  `/schem create corner` as an alternative to pressing Use on each corner.
+  `/schem create corner` as an alternative to pressing Use on each corner. A scan is cancelled
+  when the player changes dimension, repeated saves use numbered filenames, and HUD shortcuts
+  that cannot fit the viewport are not drawn or clickable.
 
 
 ### Fixed

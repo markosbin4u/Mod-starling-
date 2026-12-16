@@ -76,8 +76,6 @@ struct Scan {
     /// whole flow is client-side by design, so a client build has no name to copy: it writes an
     /// empty author, which the file format already treats as "unknown", rather than a wrong one.
     author: String,
-    /// The name the file saves under: the last one used, so a second save is not "selection" too.
-    name: String,
     /// Cells read this tick are drained from the same cursor the save reads, so the two cannot
     /// disagree about how far the scan got.
     owner: u128,
@@ -90,8 +88,6 @@ struct Scan {
 #[derive(Default)]
 pub struct Builds {
     pending: Mutex<BTreeMap<u128, Pending>>,
-    /// The last name saved, reused so a second selection does not overwrite the first.
-    last_name: Mutex<Option<String>>,
 }
 
 /// `/schem create` and `/schem create cancel`, run on the client.
@@ -232,6 +228,7 @@ impl Builds {
             // A corner in another dimension is a different structure: start over rather than
             // build a box that spans two worlds and scans nothing.
             entry.corner = None;
+            entry.scan = None;
             entry.dimension = dimension;
         }
         if entry.scan.is_some() {
@@ -257,14 +254,10 @@ impl Builds {
 
         match Selection::new(first, corner) {
             Ok(selection) => {
-                let name = lock(&self.last_name)
-                    .clone()
-                    .unwrap_or_else(|| "selection".to_string());
                 let size = selection.size;
                 entry.scan = Some(Scan {
                     builder: Builder::new(&selection),
                     selection,
-                    name,
                     owner: uuid,
                     reported: 0,
                     // See the field's own note: client-side builds cannot read the player's
@@ -302,8 +295,22 @@ impl Builds {
     /// dropped before any file work, because `fs::write` blocks and a hook holding the map would
     /// stall the player's next tap behind the disk.
     pub fn tick(&self, host: &mut dyn ClientHost) {
+        let Some(player) = host.local_player() else {
+            lock(&self.pending).clear();
+            return;
+        };
         let dimension = host.dimension().to_string();
-        let level = host.level(&dimension);
+        let cancelled = {
+            let mut pending = lock(&self.pending);
+            let owner = player.uuid();
+            let cancelled = pending.get(&owner).is_some_and(|entry| entry.dimension != dimension);
+            pending.retain(|uuid, entry| *uuid == owner && entry.dimension == dimension);
+            cancelled
+        };
+        if cancelled {
+            tell(host, player, colored(tr0("msg.build_cancelled", "Selection cancelled"), YELLOW));
+        }
+        let Some(level) = host.level(&dimension) else { return };
         // `LevelRef::block_state` takes the host immutably; borrow it once for the whole scan
         // rather than reborrowing per cell.
         let mut finished: Vec<Scan> = Vec::new();
@@ -322,7 +329,7 @@ impl Builds {
                         break;
                     };
                     budget -= 1;
-                    let state = level.and_then(|lvl| lvl.block_state(read, pos));
+                    let state = level.block_state(read, pos);
                     scan.builder
                         .push(pos, state.map(|st| to_schem_state(read, st)));
                 }
@@ -343,11 +350,7 @@ impl Builds {
                 finished.push(scan);
                 pending.remove(&uuid);
             }
-            // No `retain` here at all. An armed flow waiting for its first corner is
-            // "corner: None, scan: None", exactly like a row whose scan was just taken, so any
-            // filter on those fields deletes every fresh `/schem create` on the next tick — which
-            // is why the stick did nothing when tapped on the phone. Finished rows are removed by
-            // uuid above; a cancelled flow is removed by `cancel`, which also clears the corner.
+            // Only completed scans were removed above. Waiting for the first corner is valid.
 
             // Progress goes to chat, not the action bar: the action bar is a server-side call in
             // this API, and a scanning client has no server. Four lines a scan is a status, not a
@@ -366,9 +369,6 @@ impl Builds {
             };
             match path {
                 Ok((file, blocks, missing)) => {
-                    if let Ok(mut last) = self.last_name.lock() {
-                        *last = Some(crate::build_core::clean_name(&file));
-                    }
                     tell(
                         host,
                         player,
@@ -424,7 +424,7 @@ fn save(host: &dyn ClientHost, scan: Scan) -> Result<(String, u64, u64), String>
     // old code wrote `selection.litematic` every time, so a phone's second save silently
     // replaced the first — and every Arabic name cleaned to `selection`, which made that the
     // common case rather than the corner one.
-    let name = crate::build_core::unique_name(&scan.name, |file| dir.join(file).exists());
+    let name = crate::build_core::unique_name("selection", |file| dir.join(file).exists());
     let file = crate::build_core::file_name(&name);
     // `scan` is owned here, so the author moves into the file rather than being copied.
     let author = scan.author;

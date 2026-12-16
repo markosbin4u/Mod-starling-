@@ -10,7 +10,7 @@ What was run, what passed, and — just as important — what could not be run o
 | Vendored core freshness | `python3 tools/sync_schem_core.py --check` | **9 files byte-identical** |
 | Package validation | `python3 tools/smod.py check --all` | **3 packages valid, deterministic** |
 | Localization sweep | `tools/check_lang.py` | **441 calls, 473 keys, 0 problems** |
-| Mod unit tests | `cargo test` | **212 pass** (CI `native-sdk-check`, run `49169478216`) |
+| Mod unit tests | `cargo test` | **212 pass** (CI `native-sdk-check`, run `49864738355`) |
 
 Mod unit tests grew **196 → 212** (+16). Tooling tests are unchanged at **40**; one of them,
 `test_setting_visibility_controllers_registered_first`, was updated to learn the new
@@ -150,7 +150,7 @@ The hook's own doc comment now says this, so a later reader does not "fix" the b
 
 - **`cargo check`, `cargo test`, `cargo clippy -D warnings`.** No Rust toolchain on this machine, so
   none of these could be run locally. They *have* now run in CI
-  (`native-sdk-check`, run `49169478216`, **success**): `cargo check --all-targets`,
+  (`native-sdk-check`, run `49864738355`, **success**): `cargo check --all-targets`,
   `cargo test --all-targets` (212 + 5 + 10 tests, 0 failed) and
   `cargo clippy --all-targets -- -D warnings` all pass against the pinned Starling source.
 - **In-game verification.** No Android device and no Starling runtime here. The bar's look at
@@ -158,14 +158,26 @@ The hook's own doc comment now says this, so a later reader does not "fix" the b
   seen on a phone. The previous release's readme already says the device's Compile is the only
   compiler; this release does not claim more than that.
 
+## In-game release checklist
+
+Test these on the Starling build matching the package before sharing it as a release:
+
+1. In a local world, create a small two-storey selection. Pick both corners using Use, then repeat using `/schem create corner`. Verify separate `selection.litematic` and `selection-2.litematic` files in a fresh schematic folder.
+2. Open the files picker in a short landscape window, navigate multiple pages, and tap a file. Check the selected filename and that the hologram renders. Repeat on a server without mod support for the client preview.
+3. On both paths, use the dashboard's Layer Up/Down cards with the ghost initially showing all blocks. Check that it shows the selected level, not the whole structure.
+4. Start a larger scan and change dimension before it finishes. Verify it cancels rather than saving blocks from the destination dimension.
+5. At the highest GUI scale, check the dashboard cards, tabs, file picker and quick bar. The HUD bar may omit buttons that do not fit; the dashboard remains the alternative to the HUD bar.
+
+These are device acceptance checks, not claims of an in-game test run.
+
 ## Package determinism
 
 Both packages were built twice from the same tree and produced identical bytes:
 
 | Package | Bytes | SHA-256 |
 | --- | --- | --- |
-| `dist/schem_planner.smod` | 398,606 | `7566dd093d64726a41b031a0fc432e36c51b51ee2cae10d0d0c2b63e19fc449c` |
-| `dist/preview/schem_planner-preview8.smod` | 398,612 | `a5cb7410a0ed6b38d43c76a57f2e9ee20823ce0ecf949145553d5e1d53c5316f` |
+| `dist/schem_planner.smod` | 398,995 | `54f11ab1ec3623415e52af8b8e2b70eb903607a1aaaa072022f5d198c2e78448` |
+| `dist/preview/schem_planner-preview8.smod` | 399,001 | `171b3f7591be65bd1b2cc9bc46f7bb84332091c345ad4afb3819c96223cd5c64` |
 
 The two differ only in the `sunrise =` pin line, which
 `test_preview_variant_matches_the_shipped_source` verifies by hashing every entry except

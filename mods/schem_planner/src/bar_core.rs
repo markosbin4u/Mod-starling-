@@ -183,19 +183,22 @@ where
     BUTTONS
         .iter()
         .enumerate()
-        .map(|(index, button)| {
+        .filter_map(|(index, button)| {
             let width = pill_width_scaled(measure(button.label), style.scale);
             let y = top + index as f32 * (row_h + gap);
+            if width + 2.0 * MARGIN_X > screen_w || y + row_h > screen_h {
+                return None;
+            }
             let x = if style.side == 1 {
                 (screen_w - MARGIN_X - width).max(0.0)
             } else {
                 MARGIN_X
             };
-            Pill {
+            Some(Pill {
                 rect: [x, y, width, row_h],
                 label: button.label,
                 command: button.command,
-            }
+            })
         })
         .collect()
 }
@@ -390,6 +393,13 @@ mod tests {
         };
         // Pass the real 180-pixel height: the clamp that pulls the bar up lives in `top_for`,
         // and the whole point of this test is that `layout_styled` forwards it.
+        for (w, h) in [(20.0, 180.0), (360.0, 40.0), (360.0, 180.0)] {
+            let pills = layout_styled(style, w, h, measure);
+            for pill in pills {
+                let [x, y, width, height] = pill.rect;
+                assert!(x >= 0.0 && y >= 0.0 && x + width <= w && y + height <= h);
+            }
+        }
         let pills = layout_styled(style, 360.0, 180.0, measure);
         for pill in &pills {
             assert!(
