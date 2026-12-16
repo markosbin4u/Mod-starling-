@@ -263,6 +263,8 @@ pub fn fallback(key: &str) -> &'static str {
         "schem_planner.ui.load_here" => "Load here",
         "schem_planner.ui.holo_saved" => "Hologram saved",
         "schem_planner.ui.no_schematic" => "No schematic loaded - tap Load",
+        "schem_planner.ui.subtitle_loaded" => "%s | %sx%sx%s | %s | %s",
+        "schem_planner.ui.subtitle_all" => "all layers",
         "schem_planner.ui.page_place" => "Place",
         "schem_planner.ui.page_tools" => "Tools",
         "schem_planner.ui.page_files" => "Files",
@@ -271,6 +273,26 @@ pub fn fallback(key: &str) -> &'static str {
         // this function exists to close was a card that read `schem_planner.ui.load`.
         _ => "?",
     }
+}
+
+/// Whether a row's job needs a schematic loaded to make sense (A4).
+///
+/// A phone taps a card and reads a chat error when nothing is loaded — "no placement" from
+/// `next layer`, `rotate`, `materials` and the rest. Dimming those cards says the same thing
+/// before the tap, and keeps the four rows that work on their own bright: opening the picker,
+/// reading the list, creating a selection, and the folder the files live in.
+pub fn needs_schematic(row: Row) -> bool {
+    !matches!(
+        row.label,
+        "schem_planner.ui.load"
+            | "schem_planner.ui.loaded"
+            | "schem_planner.ui.create"
+            | "schem_planner.ui.create_cancel"
+            | "schem_planner.ui.folder"
+            | "schem_planner.ui.hud"
+            | "schem_planner.ui.sort"
+            | "schem_planner.ui.step_size"
+    )
 }
 
 /// The line a row's press sends, or `None` for a row that runs nothing.

@@ -19,3 +19,6 @@ __pycache__/
 
 # Temporary archives
 *.part
+
+# Local scratch: extracted packages, screenshots, one-off probes
+/.scratch/

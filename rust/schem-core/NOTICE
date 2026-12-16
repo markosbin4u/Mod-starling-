@@ -12,13 +12,30 @@ original idea, design and feature set goes to:
 
 The original Litematica source is not included in this repository. The
 `.litematic` reader, transforms, verifier and material list are adapted from
-Horizonmatica under the MIT license; see LICENSE. The auto-build `printer`
-planner is intentionally NOT ported or shipped in any Starling Mods artifact.
+Horizonmatica under the MIT license; see LICENSE.
+
+What this mod does NOT ship, because it is not a port of it:
+- Litematica Printer's `printer` planner (aleksilassila): its modules, its
+  placement scheduler and its auto-fill are not included. Nothing in this
+  repository is derived from that code.
+
+What this mod DOES ship, and says so plainly:
+- An **opt-in auto-placer** (`auto_place.rs`, OFF per player by default,
+  started with `/schem auto on`, gated further by the Settings toggle
+  "allow auto-place"). It places the schematic's own missing blocks from plain
+  carried items that really exist in the player's inventory, at vanilla dig
+  speed, with harvest and reach checks. It is this project's own code, not
+  Litematica Printer's.
+- Auto-placing is a survival-automation feature. **Many servers forbid it.**
+  Use it only where you are allowed to, and treat a ban as your own risk.
+  `/schemlocal` (the client-only ghost) never places anything: it draws a ghost
+  and you place every block by hand.
 
 Starling Mods adaptation (2026, markosbin4u / Starling Mods contributors):
 - Extracted the game-independent `core.rs` into the standalone `schem-core` crate.
 - Rewrote inlined `crate::game::litematica_core` paths to `crate`.
-- Omitted the auto-build `printer` planner module from this crate.
+- Omitted Litematica Printer's `printer` planner module from this crate; the
+  auto-placer described above is original to this project.
 - Fixed MCEdit legacy-table decoding: rows after `0` in the embedded `TABLE` raw
   string carried four leading spaces, which `u32::parse` rejected so non-air 1.12
   blocks decoded as air when the module was built only as a mixin. Rows are now

@@ -4,6 +4,73 @@ Notable releases and workshop changes are recorded here, loosely following [Keep
 
 ## [Unreleased]
 
+- `schem_planner`: the materials screen follows the current client preview or the local player's
+  server placement and distinguishes file replacements and layer changes. Dashboard Rotate and
+  Mirror control the client preview when the world has no server hologram channel.
+
+
+- `schem_planner`: the file picker selects the server loader when hologram sync is available;
+  otherwise it uses a client preview and dashboard layer buttons control that preview. Short
+  file pickers paginate by the number of rows on screen. Dashboard tabs retain their actions
+  on compact screens. Create opens selection directly from the dashboard, with
+  `/schem create corner` as an alternative to pressing Use on each corner. A scan is cancelled
+  when the player changes dimension, repeated saves use numbered filenames, and HUD shortcuts
+  that cannot fit the viewport are not drawn or clickable.
+
+
+### Fixed
+- `schem_planner` (quick bar): the pill that was painted and the pill a click tested were laid out
+  with two different text measurements - the paint with the font's unrounded width, the tap with
+  the same width truncated to whole pixels - so a label ending in a fractional advance had up to
+  one dead pixel on its right edge. Both paths now measure with `ClientHost::text_width`.
+  New regression test `a_truncated_measurement_would_shut_out_the_painted_edge`.
+
+### Fixed
+- `schem_planner` (layers actually step on a phone): a layer step only changed what was *built*,
+  not what was *drawn*. `layer_step` had long left an `All`-pinned display so the step was
+  visible, but the other two ways to step did not - `/schem layer next|prev` (the `[Next >]` /
+  `[< Prev]` buttons) and the 14 Controls mappings / touch buttons (`LayerPrev` / `LayerNext` /
+  `LayerAtFeet`). With the ghost pinned to "all layers" the whole build kept drawing, so Prev and
+  Next looked dead. One shared rule, `leave_all_for_step`, now decides for all four paths, and a
+  new test `every_layer_step_leaves_an_all_pinned_display` pins it.
+
+### Documented
+- `schem_planner`: a tap during play never reaches a mod - direct touch turns the camera and the
+  virtual mouse dispatches its click only in a screen - so the quick bar is a keyboard-and-mouse
+  surface, and the phone path is a Touch Controls button bound to `open_panel`. The hook's doc
+  comment and a routing table in `TESTS.md` record the audit, so the bar is not "fixed" with
+  geometry again.
+
+## [schem_planner 0.6.1] - 2026-12-06
+
+Full notes in [`CHANGES.md`](CHANGES.md); verification in [`TESTS.md`](TESTS.md).
+
+### Fixed
+- The quick touch bar no longer draws under the phone's own top buttons: it starts at 26 GUI pixels
+  instead of 4, and a short window pulls it up rather than letting it run off the bottom.
+- A second `/schem create` save no longer replaces the first: names are made unique (`tower`,
+  `tower-2`, ...) and written with `create_new`.
+- An Arabic schematic name keeps its own letters instead of collapsing to `selection` and colliding
+  with every other Arabic save; the cleaned name is still one the loader can reopen.
+- A scan no longer writes the mod author's name into every file's `Author`; a client build has no
+  player name to copy, so it writes none.
+- Only a fluid source asks for a bucket. A pond no longer reports "1,578 water buckets".
+- `/schemlocal mirror` cycles three states and names the axis it chose; the fourth tap used to do
+  nothing silently.
+- A finished scan is removed from the tick list by uuid, not by re-testing its corners.
+- A layer step while All-mode was in effect now switches the display to Layer mode, so the step is
+  visible.
+- Material wording says **shulkers**, not "shulk", in both languages.
+
+### Added
+- Four **HUD** settings for the touch bar: `quick_bar`, `quick_bar_side`, `quick_bar_top` and
+  `quick_bar_scale`.
+- The dashboard subtitle names the loaded file, its size, its dimension and the layer on show, and
+  dims the rows that would only answer "no placement" when nothing is loaded.
+- `NOTICE` and both readmes state plainly what is and is not shipped, and warn that many servers
+  forbid auto-placing.
+- `README.md` / `README_AR.md` pinned to Starling v0.9.2 (`4dd6385`) and `v0.6.1`.
+
 ## [schem_planner 0.6.0] - 2026-12-06
 
 ### Added

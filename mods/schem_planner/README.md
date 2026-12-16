@@ -1,6 +1,6 @@
 # Litematica
 
-`schem_planner` · `native` · v`0.6.0` · `side = "both"` · **[Arabic guide](README_AR.md)**
+`schem_planner` · `native` · v`0.6.1` · `side = "both"` · **[Arabic guide](README_AR.md)**
 
 > **Unofficial Starling port inspired by Litematica — not affiliated with masa.** Formerly titled *Schematic Build Planner*. Since v`0.3.5` the mod's display name is simply **Litematica** (with the **LM** icon and full **`/litematica …`** mirror added in v`0.3.4`; `/schem …` also works), while the package id stays **`schem_planner`** (`schem_planner.smod`, `libschem_planner.so`, `schem_planner:*` channels) so it updates **in place** over v0.3.1–v0.3.5 without installing a duplicate mod or losing saved placements. v`0.3.6` keeps `schem_planner:holo` v3, `schem_planner:control` v2 (14 actions), `schem_planner:easy` v1 and `schem_planner.state*` unchanged.
 
@@ -8,20 +8,20 @@ Touch-first, English/Arabic build planner and **Litematica-style world hologram*
 
 | Field | Value |
 | --- | --- |
-| **Target** | Starling v0.9.1 (`8eb271b`) · Minecraft Java `26.3` |
-| **Status** | `tested` — **v0.4.0** verified in-game on **Starling v0.9.1** (Android ARM64, Compile); **v0.5.0** adds the client-only `/schemlocal` ghost build. v0.3.3–v0.3.6 features were host-SDK CI-gated before that; the v0.4.0 pass confirmed the hand places blocks with Easy Place on. |
+| **Target** | Starling v0.9.2 (`4dd6385`) · Minecraft Java `26.3` |
+| **Status** | Pinned to **Starling v0.9.2** (`4dd6385`) and CI-gated against that exact `sunrise-mod-api`. **v0.4.0** was verified in-game on Starling v0.9.1 (Android ARM64, Compile) before the pin moved; every release since is compiled by the device's own Compile, which is the only compiler this project has. |
 | **Package** | [`dist/schem_planner.smod`](../../dist/schem_planner.smod) |
 | **Runtime dependencies** | `sunrise-mod-api` + vendored `schem-core` (safe Rust, **zero crates.io packages**) |
-| **Localization / tests** | **398** paired `en_us` / `ar_sa` keys · **79** mod unit tests + **39** tooling tests (`SchemPlannerGateTests`) |
+| **Localization / tests** | **473** paired `en_us` / `ar_sa` keys · **213** mod unit tests + **40** tooling tests (`SchemPlannerGateTests`) |
 | **License / credits** | [MIT](../../LICENSE) · [NOTICE](NOTICE) |
 
-## Which build: v0.9.1 or Preview 8
+## Which build: v0.9.2 or Preview 8
 
-A native mod is compiled against the exact Starling it runs on, so there is one package per Starling. Both are **v0.6.0** and identical apart from that pin.
+A native mod is compiled against the exact Starling it runs on, so there is one package per Starling. Both are **v0.6.1** and identical apart from that pin.
 
 | Your Starling | Download |
 | --- | --- |
-| **v0.9.1** (stable, current) | [`dist/schem_planner.smod`](../../dist/schem_planner.smod) |
+| **v0.9.2** (stable, current) | [`dist/schem_planner.smod`](../../dist/schem_planner.smod) |
 | **Preview 8** (`preview-2026.12.05`) | [`dist/preview/schem_planner-preview8.smod`](../../dist/preview/schem_planner-preview8.smod) |
 
 Install the one that matches your Starling, then **Options > Mods > Compile**. If you install the wrong one, Compile fails at build time and the mod lists itself as not built — nothing is written to your world.
@@ -61,7 +61,7 @@ The complete server-side feature set (Easy Place, auto-place, live `have/total` 
 - **Fast live progress:** one bounded scan of at most **8,192 non-air cells** runs when entering a layer; afterwards `block_changed` updates counts in **O(1)** from `old` / `new` states inside the placement AABB — no per-tick world scans. Overlap-exact multi-region counting uses union-find over touching region boxes (later non-air regions win, air skips, `structure_void` removes).
 - **No hologram blink on block placement:** auto-place and Easy Place mark only touching `16³` sections dirty (no full-cache epoch wipe), small edit batches (≤ 8 positions) flush on the next server tick, dirty sections rebuild **first** within the 4-section / 4,096-read tick budget, and `submit` keeps drawing matching-key cached batches until the rebuilt section swaps in atomically (stale-while-revalidate). Remote-client local rebuilds suppress the server's coalesced dirty echo for 30 ticks; integrated singleplayer / LAN worlds update directly from `HoloSync.dirty`.
 - **Easy Place — one click places the needed block (ON by default since v0.3.6):** load a schematic, keep the hologram visible and start building right away; opt out per session with **`/schem easy off`**, re-enable with **`/schem easy on`** or **`[Easy: …]`**, and switch tap-vs-hold per session with **`/schem easy hold`** or **`[Hold: …]`**. Aim at a missing ghost cell and press **Use / touch Place** — or hold it (`Easy Place: hold Place to keep building`, default On) — and the **closest missing wanted cell along your look ray** is placed directly with its **exact schematic `BlockState`** (stairs facing/half, slabs, logs axis, doors, beds) from plain items anywhere in hotbar / offhand / main inventory (**empty hand OK**), never placing the wrong held block first and **never breaking** an existing wrong block (see [Easy Place](#easy-place-one-click-on-by-default)).
-- **Opt-in Survival-fair auto-placer (default OFF) + wrong-block replacement (default ON):** `/schem auto on`, `/schem auto replace [on|off|toggle|default]`, `/schem place once`, bounded per-tick work, real pristine inventory items from anywhere in `0..35` / `40` (empty main hand is fine), vanilla dig progress / cracks / harvest-tool / drop / reach / veto checks, and **one atomic `host.transaction` per placement** (see [Survival-fair auto-placer](#survival-fair-auto-placer-opt-in)).
+- **Opt-in Survival-fair auto-placer (default OFF) + wrong-block replacement (default ON) — read the warning first:** many servers forbid automation like this. It is OFF until you type `/schem auto on`, it is this project's own code (not Litematica Printer's), and `/schemlocal` — the client-only ghost — never places anything at all. Use it only where you are allowed to, and treat a ban as your own risk. ** `/schem auto on`, `/schem auto replace [on|off|toggle|default]`, `/schem place once`, bounded per-tick work, real pristine inventory items from anywhere in `0..35` / `40` (empty main hand is fine), vanilla dig progress / cracks / harvest-tool / drop / reach / veto checks, and **one atomic `host.transaction` per placement** (see [Survival-fair auto-placer](#survival-fair-auto-placer-opt-in)).
 - **Customizable Controls + full touch parity:** 14 quick actions registered under **Options > Controls > Litematica**, editable there or with **`/schemkeys`**, sent as closed, rate-limited `schem_planner:control` v2 actions — every action also has a `/schem` command and chat button.
 - **Remembers your placement (never auto-place):** per-player origin, rotation, mirror, dimension and layer mode are saved to `config/schematics/schem_planner.state.tsv` (`schem_planner.state.v1`, debounced + atomic rename) and restored on join when the file is still present in the same dimension. Auto-place `enabled` is deliberately never persisted.
 - **Exports build plans:** `/schem export [json|md|tsv]` writes canonical **`schem.plan.v1`** JSON, Markdown, or spreadsheet TSV to `config/schematics/exports/<name>.plan.<ext>` with a tap-to-copy path button.
@@ -347,7 +347,7 @@ All 14 quick actions appear in **Options > Controls > Litematica** (and as a Key
 - `src/easy_place.rs` owns `EasyPlaceHub`: `.optional()` typed `schem_planner:easy` v1, client `interaction_key_mapping_triggered` (Use + main hand) with lock-free-before-send `pick_request` over `HoloSync` v3 + `SectionPlan::slot_at` + `classify_with`, accept-only `Flow::Cancel`, and server `handle_request` (gate under `Store` → unlocked reach/aim/live-`Missing` checks → `place_missing_candidate` → targeted `mark_holo_pos` / throttled action-bar `refuse`).
 - `src/auto_place.rs` also exposes the shared single-cell `place_missing_candidate` / `MissingCtx` / `candidate_for` pipeline used by both `execute` (auto-place) and `easy_place`.
 - `src/controls.rs` owns `ControlsHub`: 14 `KeyRegistration`s (rows `1..=13` stable, `14` = `toggle_easy`), client `consume_click` polling with backoff, `.optional()` typed `schem_planner:control` v2 (`ControlAction`), and `/schemkeys list | bind | reset`.
-- `src/commands.rs` owns `/schem` handlers plus the full `/litematica` mirror (`alias_usage`), feet/`~±N` layer resolution, `ground_surface_y` / `apply_ground_origin`, `unified_panel_lines`, `loaded_quick_lines`, auto/`easy`/`easy hold`/place-once commands, and rate-limited `run_control`; `src/text.rs` centralizes EN/AR `Text` builders with English fallbacks across **398** paired `en_us` / `ar_sa` keys.
+- `src/commands.rs` owns `/schem` handlers plus the full `/litematica` mirror (`alias_usage`), feet/`~±N` layer resolution, `ground_surface_y` / `apply_ground_origin`, `unified_panel_lines`, `loaded_quick_lines`, auto/`easy`/`easy hold`/place-once commands, and rate-limited `run_control`; `src/text.rs` centralizes EN/AR `Text` builders with English fallbacks across **473** paired `en_us` / `ar_sa` keys.
 
 ```bash
 # After editing rust/schem-core (never edit mods/schem_planner/src/schem_core directly):

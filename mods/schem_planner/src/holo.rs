@@ -288,6 +288,12 @@ impl HoloHub {
                 }));
             }
         }
+        {
+            let shared = Arc::clone(shared);
+            ev.commands.push(Command::new("schem create corner").executes_client(move |host, _| {
+                Some(crate::build::pick_corner(&shared, host))
+            }));
+        }
         // The panel's Load row opens the picker; this is what its chat button falls back to.
         ev.commands.push(Command::new("schem files").executes_client(|host, _| {
             let _ = host.mod_screen_open(crate::ui_files_screen::SCREEN_ID);
@@ -398,7 +404,11 @@ impl LocalWant {
             layer_kind: self.layer_kind,
             layer_a: self.layer_a,
             layer_b: self.layer_b,
-            holo_mode: prefs.holo_mode as u8,
+            holo_mode: if self.layer_kind != 0 && prefs.holo_mode == HoloMode::All {
+                HoloMode::Layer as u8
+            } else {
+                prefs.holo_mode as u8
+            },
             placed_mode: prefs.holo_placed as u8,
             tint_mode: prefs.holo_tint as u8,
             frame_mode: prefs.holo_frame as u8,
@@ -560,6 +570,25 @@ impl ClientHolo {
         } else {
             self.bump_epoch();
         }
+    }
+
+    /// A one-line answer for the panel's subtitle (A4): what is loaded, how big it is, in which
+    /// dimension, and which layer is showing. `None` when the client holds no active hologram,
+    /// which is the only case where the panel shows its "no schematic" hint.
+    ///
+    /// Read from the same `HoloSync` the ghost draws from, so the panel can never name a file the
+    /// ghost is not actually showing.
+    pub fn loaded_summary(&self) -> Option<(String, [i32; 3], String, LayerMode, HoloMode)> {
+        let sync = self.sync.as_ref().filter(|s| s.active)?;
+        let (lo, hi) = self.placement.as_ref()?.bounds();
+        let size = [0, 1, 2].map(|i| hi[i].saturating_sub(lo[i]).saturating_add(1));
+        Some((
+            sync.file_name.clone(),
+            size,
+            sync.dimension.clone(),
+            sync.layer(),
+            sync.mode(),
+        ))
     }
 
     pub fn mark_dirty_key(&mut self, key: [i32; 3]) {
@@ -1751,8 +1780,8 @@ fn client_local(
                     rotation: 0,
                     mirror: 0,
                     layer_kind: 0,
-                    layer_a: lowest,
-                    layer_b: lowest,
+                    layer_a: feet[1],
+                    layer_b: feet[1],
                     revision: 1,
                     stamp: None,
                     source_hash: fnv1a64(&bytes),
@@ -1787,7 +1816,15 @@ fn client_local(
                 let _ = host.chat_line(colored(line, YELLOW));
                 return Some(0);
             };
-            let y = if raw == "here" || raw == "~" {
+            let delta = match raw.as_str() {
+                "next" => Some(1),
+                "prev" => Some(-1),
+                _ => None,
+            };
+            let anchor = lock(client).local_want.as_ref().map(|w| w.layer_a);
+            let y = if let (Some(delta), Some(anchor)) = (delta, anchor) {
+                anchor.saturating_add(delta)
+            } else if raw == "here" || raw == "~" {
                 host.local_player()
                     .and_then(|p| p.entity().position(host))
                     .map_or(0, |p| p[1].floor() as i32)
@@ -1826,8 +1863,23 @@ fn client_local(
             local_apply(client, host, |w| w.rotation = (w.rotation + 1) % 4, msg)
         }
         "mirror" => {
-            let msg = tr0("msg.local_mirrored", "Client build mirrored.");
-            local_apply(client, host, |w| w.mirror = (w.mirror + 1) % 4, msg)
+            // Three states, not four: `Mirror` has None / LeftRight / FrontBack, and `% 4` sent
+            // the fourth tap to index 3, which `transform()` folds back to None — so every
+            // fourth `/schemlocal mirror` silently did nothing and the cycle looked broken.
+            // The next state is named, so the axis is never a guess.
+            let next = match lock(client).local_want.as_ref().map(|w| w.mirror) {
+                Some(0) => Mirror::LeftRight,
+                Some(1) => Mirror::FrontBack,
+                _ => Mirror::None,
+            };
+            // Say which axis, not just "mirrored": the old line was the same sentence for
+            // all three states, so the player could not tell None from a real flip.
+            let msg = tr1(
+                "msg.mirrored",
+                "Mirror: %s.",
+                crate::text::mirror_label(next),
+            );
+            local_apply(client, host, |w| w.mirror = (w.mirror + 1) % 3, msg)
         }
         _ => {
             let line = tr0("msg.local_usage",

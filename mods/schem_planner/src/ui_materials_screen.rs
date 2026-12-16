@@ -112,26 +112,10 @@ pub fn mount(
     )));
 }
 
-/// Build the model for `shared`'s session: the counts, with the game's own item names.
-///
-/// Returns an empty model when nothing is loaded, which draws the grid's empty wells rather than
-/// failing to open: a player who taps the card before loading a schematic gets a panel that says
-/// nothing is loaded, not a crash.
-pub fn model_for(
-    shared: &std::sync::Arc<crate::Shared>,
-    _host: &dyn ClientHost,
-    all_layers: bool,
-) -> Materials {
-    let store = crate::session::Store::lock(&shared.store);
-    // A screen renders only on the machine it is open on, so the one session in this client's
-    // store is this player's. There is no client-side uuid handle to ask for.
-    let Some(session) = store.sessions.values().next() else {
-        return Materials::default();
-    };
-    let sort = session.effective_sort(crate::session::Prefs::default());
-    Materials::build(session, all_layers, sort, &|id| {
-        session.items.name_of(id)
-    })
+#[derive(PartialEq, Eq)]
+enum ModelKey {
+    Server(u128, u32, u64, schem_core::placement::LayerMode, bool),
+    Preview(String, u64, u32, schem_core::placement::LayerMode, bool),
 }
 
 /// The geometry of the whole screen for one window and one page.
@@ -302,8 +286,8 @@ pub struct MaterialsScreen {
     selected: Option<String>,
     /// What the model was built from, so a frame can tell "nothing changed" from "the hologram
     /// moved". Rebuilding four hundred rows every frame is the bug this replaces; rebuilding never
-    /// is the bug before it. `(load_id, revision, scope)` is the whole of what the list depends on.
-    built_from: Option<(u32, u64, bool)>,
+    /// is the bug before it. Each source has its own key, including the selected layer and scope.
+    built_from: Option<ModelKey>,
 }
 
 impl MaterialsScreen {
@@ -337,24 +321,46 @@ impl MaterialsScreen {
     /// `host` is needed for the game's own item names; the session itself comes from `shared`, so
     /// this is a read of state that every other part of the mod is also reading.
     fn refresh(&mut self, host: &dyn ClientHost) {
-        // The key: which schematic is loaded, which revision of its plan (every layer, rotate,
-        // mirror and origin change bumps it) and which scope the panel is showing. Anything else
-        // a frame does cannot change the counts, so a settled panel does no work at all.
-        let key = {
+        let all = self.all_layers;
+        let server = if host.has_channel(&crate::holo::payload_id()) {
+            let prefs = self.shared.prefs(host);
             let store = crate::session::Store::lock(&self.shared.store);
-            store
-                .sessions
-                .values()
-                .next()
-                .map(|s| (s.load_id, s.placement.revision, self.all_layers))
+            host.local_player().and_then(|player| {
+                let uuid = player.uuid();
+                let session = store.sessions.get(&uuid)?;
+                let key = ModelKey::Server(uuid, session.load_id, session.placement.revision, session.layer_mode, all);
+                let fresh = if self.built_from.as_ref() == Some(&key) {
+                    Materials::default()
+                } else {
+                    Materials::build(session, all, session.effective_sort(prefs), &|id| session.items.name_of(id))
+                };
+                Some((Some(key), fresh))
+            })
+        } else {
+            None
         };
-        // The key is `None` when nothing is loaded. That must still clear the panel, so only a
-        // *known, unchanged* session short-circuits.
-        if key.is_some() && key == self.built_from {
+        let (key, fresh) = server.unwrap_or_else(|| self.shared.holo.with_client(|st| {
+            let Some(sync) = st.sync.as_ref().filter(|sync| sync.active) else {
+                return (None, Materials::default());
+            };
+            let (Some(geometry), Some(placement)) = (&st.loaded_geom, &st.placement) else {
+                return (None, Materials::default());
+            };
+            if !geometry.same_geometry(sync) {
+                return (None, Materials::default());
+            }
+            let key = ModelKey::Preview(sync.file_name.clone(), sync.source_hash, sync.load_id, sync.layer(), all);
+            if self.built_from.as_ref() == Some(&key) {
+                return (Some(key), Materials::default());
+            }
+            let layer = if all { schem_core::placement::LayerMode::All } else { sync.layer() };
+            let fresh = Materials::preview(placement, layer, host, st.cached_prefs.include_fluids);
+            (Some(key), fresh)
+        }));
+        if key == self.built_from {
             return;
         }
         self.built_from = key;
-        let fresh = model_for(&self.shared, host, self.all_layers);
         // The pin survives a refresh only while its row is still in the list: a schematic that
         // was unloaded must not keep a detail ribbon about a block that is no longer needed.
         let stale = match self.selected.as_deref() {
@@ -911,6 +917,18 @@ mod tests {
                 "{w}x{h}: the next arrow overlaps Done"
             );
         }
+    }
+
+    #[test]
+    fn material_refresh_distinguishes_two_previews_with_the_same_generation() {
+        use schem_core::placement::LayerMode;
+        let old = ModelKey::Preview("mobtrap.litematic".into(), 1, 1, LayerMode::All, true);
+        let new = ModelKey::Preview("tower.litematic".into(), 2, 1, LayerMode::All, true);
+        let replaced = ModelKey::Preview("mobtrap.litematic".into(), 3, 1, LayerMode::All, true);
+        assert!(old != new && old != replaced);
+        let lower = ModelKey::Server(1, 4, 7, LayerMode::Single(10), false);
+        let upper = ModelKey::Server(1, 4, 7, LayerMode::Single(11), false);
+        assert!(lower != upper);
     }
 
     #[test]

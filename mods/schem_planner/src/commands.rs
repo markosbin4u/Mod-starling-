@@ -1628,6 +1628,17 @@ fn current_anchor_y(session: &Session, player_y: i32) -> i32 {
     }
 }
 
+/// Whether moving the layer has to leave the "all layers" display too.
+///
+/// A step is an explicit request to look at one storey. If the saved display preference pinned
+/// the ghost to `All`, changing the build layer still drew every storey, so Prev/Next looked like
+/// nothing happened (the phone report: "every layer shows"). `/schem layer step` always answered
+/// this; the Controls buttons did not, which is the bug this reader closes for both: one place
+/// decides, so the chat command and the touch button cannot drift apart again.
+fn leave_all_for_step(effective: HoloMode) -> Option<HoloMode> {
+    (effective == HoloMode::All).then_some(HoloMode::Layer)
+}
+
 fn reanchor(mode: LayerMode, y: i32) -> LayerMode {
     match mode {
         LayerMode::All | LayerMode::Single(_) => LayerMode::Single(y),
@@ -1754,7 +1765,10 @@ fn apply_layer(
     host: &mut dyn ServerHost,
     player: PlayerRef,
     prefs: Prefs,
-    choose: impl FnOnce(&Session, i32, Prefs) -> Result<LayerMode, Box<Text>>,
+    // The closure only reads the session, so it cannot write. A step that has to leave `All`
+    // mode therefore returns the override it wants alongside the layer, and this function
+    // applies it while the session is still `&mut`.
+    choose: impl FnOnce(&Session, i32, Prefs) -> Result<(LayerMode, Option<HoloMode>), Box<Text>>,
 ) -> CmdResult {
     let py = player_block_pos(host, player)[1];
     let uuid = player.uuid();
@@ -1764,7 +1778,10 @@ fn apply_layer(
         let Some(session) = store.sessions.get_mut(&uuid) else {
             return Err(fail(no_placement()));
         };
-        let next = choose(session, py, prefs)?;
+        let (next, override_mode) = choose(session, py, prefs)?;
+        if let Some(mode) = override_mode {
+            session.holo_mode_override = Some(mode);
+        }
         if next != session.layer_mode && session.auto.enabled {
             // Keep enabled but clear stale pause + restart bottom-up window at the new layer.
             session.auto.pause = None;
@@ -1791,7 +1808,7 @@ fn apply_layer(
 
 fn layer_panel(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
     let (player, prefs) = player_guard(shared, host, cmd)?;
-    apply_layer(shared, host, player, prefs, |s, _, _| Ok(s.layer_mode))
+    apply_layer(shared, host, player, prefs, |s, _, _| Ok((s.layer_mode, None)))
 }
 
 fn layer_set(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
@@ -1799,7 +1816,7 @@ fn layer_set(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvoc
     let raw = arg_str(cmd, "mode").unwrap_or("").to_string();
     apply_layer(shared, host, player, prefs, |session, py, prefs| {
         let step_anchor = current_anchor_y(session, py);
-        resolve_layer_arg(
+        let next = resolve_layer_arg(
             &raw,
             session.layer_mode,
             step_anchor,
@@ -1807,14 +1824,22 @@ fn layer_set(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvoc
             prefs,
             &session.plan,
         )
-        .map_err(|_| fail(layer_bad(&raw)))
+        .map_err(|_| fail(layer_bad(&raw)))?;
+        let leave_all = if next == LayerMode::All {
+            None
+        } else {
+            leave_all_for_step(session.effective_holo_mode(prefs))
+        };
+        Ok((next, leave_all))
     })
 }
 
 fn layer_at(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
     let (player, prefs) = player_guard(shared, host, cmd)?;
     let y = arg_int(cmd, "y").ok_or_else(|| fail(tr1("msg.bad_arg", "Invalid value: %s", s("y"))))?;
-    apply_layer(shared, host, player, prefs, |_, _, _| Ok(LayerMode::Single(y)))
+    apply_layer(shared, host, player, prefs, |session, _, prefs| {
+        Ok((LayerMode::Single(y), leave_all_for_step(session.effective_holo_mode(prefs))))
+    })
 }
 
 fn layer_step(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
@@ -1828,7 +1853,11 @@ fn layer_step(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvo
         };
         let anchor = current_anchor_y(session, py);
         let y = session.plan.step_layer(anchor, delta, prefs.skip_empty_layers);
-        Ok(reanchor(base, y))
+        // A step must be visible. If the saved display preference pinned the ghost to "all
+        // layers", changing the build layer still drew every storey, so Prev/Next looked like
+        // nothing happened (the phone report: "every layer shows"). Stepping is an explicit
+        // request to look at one layer, so it also leaves `All`; `/schem holo all` restores it.
+        Ok((reanchor(base, y), leave_all_for_step(session.effective_holo_mode(prefs))))
     })
 }
 
@@ -1837,7 +1866,7 @@ fn layer_range(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInv
     let a = arg_int(cmd, "min").ok_or_else(|| fail(tr1("msg.bad_arg", "Invalid value: %s", s("min"))))?;
     let b = arg_int(cmd, "max").ok_or_else(|| fail(tr1("msg.bad_arg", "Invalid value: %s", s("max"))))?;
     apply_layer(shared, host, player, prefs, |_, _, _| {
-        Ok(LayerMode::Range(a.min(b), a.max(b)))
+        Ok((LayerMode::Range(a.min(b), a.max(b)), None))
     })
 }
 
@@ -2856,6 +2885,12 @@ pub fn run_control(
                     };
                     let y = session.plan.step_layer(step_anchor, delta, prefs.skip_empty_layers);
                     let next = reanchor(base, y);
+                    // The step must be visible: with the display pinned to `All` the ghost kept
+                    // drawing every storey and Prev/Next looked dead. `/schem layer step` always
+                    // left `All`; this button now does too, through the one shared rule.
+                    if let Some(mode) = leave_all_for_step(session.effective_holo_mode(prefs)) {
+                        session.holo_mode_override = Some(mode);
+                    }
                     session.layer_mode = next;
                     session.last_tracked_y = Some(y);
                     session.progress = None;
@@ -2880,6 +2915,10 @@ pub fn run_control(
                         session.layer_mode
                     };
                     let next = reanchor(base, feet[1]);
+                    // Jumping to the player's own layer is a step too, so it also leaves `All`.
+                    if let Some(mode) = leave_all_for_step(session.effective_holo_mode(prefs)) {
+                        session.holo_mode_override = Some(mode);
+                    }
                     session.layer_mode = next;
                     session.last_tracked_y = Some(feet[1]);
                     session.progress = None;
@@ -3426,6 +3465,20 @@ mod tests {
         let all_to_next = resolve_layer_arg("next", LayerMode::All, 64, 64, prefs, &plan).unwrap();
         assert_eq!(all_to_next, LayerMode::Single(66));
         assert!(resolve_layer_arg("single:nope", LayerMode::All, 64, 64, prefs, &plan).is_err());
+    }
+
+    /// Every way of stepping must leave an `All`-pinned display, or the ghost keeps drawing the
+    /// whole build and the step looks like nothing happened (the phone report: "every layer
+    /// shows"). `layer_step` always did; `/schem layer next|prev` and the Controls buttons did
+    /// not, which is the bug this pins.
+    #[test]
+    fn every_layer_step_leaves_an_all_pinned_display() {
+        // The one rule every stepping path consults.
+        assert_eq!(leave_all_for_step(HoloMode::All), Some(HoloMode::Layer));
+        // A display already showing one layer keeps its choice: no override is forced on it.
+        assert_eq!(leave_all_for_step(HoloMode::Layer), None);
+        // And a player who turned the ghost off is not overridden into a visible mode.
+        assert_eq!(leave_all_for_step(HoloMode::Off), None);
     }
 
     #[test]
