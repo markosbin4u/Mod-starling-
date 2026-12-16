@@ -87,5 +87,5 @@ Litematica — an unofficial Starling port inspired by the Litematica schematic 
 | **Tags** | `utility`, `building`, `litematica`, `schematics`, `touch`, `bilingual` |
 | **Package** | [`dist/schem_planner.smod`](dist/schem_planner.smod) (399,054 bytes) |
 | **Direct download** | [⬇️ `schem_planner.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
-| **SHA-256** | `0a22a1cf3500c71202df518d8e95666daaf0674989bc843e84b2b61b0bfbbf7c` |
+| **SHA-256** | `d42c19974f20d94d24cff61ab275b803c86f5b404276be307344077b91a2ec72` |
 | **Guide & source** | [`mods/schem_planner/README.md`](mods/schem_planner/README.md) · [`mods/schem_planner/`](mods/schem_planner/) |

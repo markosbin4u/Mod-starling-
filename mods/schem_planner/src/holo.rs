@@ -1816,7 +1816,7 @@ fn client_local(
                 let _ = host.chat_line(colored(line, YELLOW));
                 return Some(0);
             };
-            let delta = match raw {
+            let delta = match raw.as_str() {
                 "next" => Some(1),
                 "prev" => Some(-1),
                 _ => None,
