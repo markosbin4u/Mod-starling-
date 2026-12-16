@@ -159,22 +159,6 @@ impl ScreenWidget for Panel {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn native_targets_are_inside_compact_panel_and_outside_list() {
-        for size in [[320.0,130.0],[440.0,200.0],[160.0,116.0]] {
-            let layout = Layout::new(size).unwrap();
-            let [x,y,w,h] = layout.panel;
-            for [a,b,c,d] in layout.buttons {
-                assert!(a>=x && b>=y && a+c<=x+w+0.01 && b+d<=y+h+0.01);
-                assert!(!contains(layout.list,[a+c*0.5,b+d*0.5]));
-            }
-        }
-    }
-}
-
 struct Draft { name: String, color: usize, icon: usize, failed: bool }
 const ICON_LABELS: [(&str, &str); 7] = [
     ("symbol_diamond", "Pin"), ("symbol_home", "Home"), ("symbol_flag", "Flag"),
@@ -246,5 +230,21 @@ impl ScreenWidget for Editor {
             let _ = canvas.fill([x+7.0+cell*d.icon as f32,y+73.0,cell-2.0,2.0],ACCENT);
             Ok(())
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn native_targets_are_inside_compact_panel_and_outside_list() {
+        for size in [[320.0,130.0],[440.0,200.0],[160.0,116.0]] {
+            let layout = Layout::new(size).unwrap();
+            let [x,y,w,h] = layout.panel;
+            for [a,b,c,d] in layout.buttons {
+                assert!(a>=x && b>=y && a+c<=x+w+0.01 && b+d<=y+h+0.01);
+                assert!(!contains(layout.list,[a+c*0.5,b+d*0.5]));
+            }
+        }
     }
 }
