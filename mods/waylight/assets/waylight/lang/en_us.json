@@ -1,0 +1,22 @@
+{
+  "waylight.key.panel": "Open waypoints",
+  "waylight.key.category": "Waylight",
+  "waylight.title": "Waylight",
+  "waylight.add": "Add here",
+  "waylight.track": "Track",
+  "waylight.visibility": "Show/hide",
+  "waylight.color": "Color",
+  "waylight.confirm": "Confirm",
+  "waylight.delete": "Delete",
+  "waylight.unmute": "Show all",
+  "waylight.mute": "Mute",
+  "waylight.previous": "‹",
+  "waylight.next": "›",
+  "waylight.close": "Close",
+  "waylight.failed": "Not saved: check the profile, name or waypoint limit",
+  "waylight.saved": "Waypoint updated",
+  "waylight.detail": "%s  ·  %s m",
+  "waylight.other": "%s  ·  other dimension",
+  "waylight.profile": "%s  ·  page %s",
+  "waylight.empty": "Add a waypoint at your location"
+}

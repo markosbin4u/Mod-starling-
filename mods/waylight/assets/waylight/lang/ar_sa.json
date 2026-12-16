@@ -1,0 +1,22 @@
+{
+  "waylight.key.panel": "فتح لوحة العلامات",
+  "waylight.key.category": "واي لايت",
+  "waylight.title": "واي لايت",
+  "waylight.add": "أضف هنا",
+  "waylight.track": "تتبّع",
+  "waylight.visibility": "إظهار/إخفاء",
+  "waylight.color": "اللون",
+  "waylight.confirm": "تأكيد",
+  "waylight.delete": "حذف",
+  "waylight.unmute": "أظهر الكل",
+  "waylight.mute": "إخفاء عام",
+  "waylight.previous": "‹",
+  "waylight.next": "›",
+  "waylight.close": "إغلاق",
+  "waylight.failed": "لم يُحفظ: تحقق من الملف الشخصي أو الاسم أو حد العلامات",
+  "waylight.saved": "تم تحديث العلامة",
+  "waylight.detail": "%s  ·  %s م",
+  "waylight.other": "%s  ·  بُعد آخر",
+  "waylight.profile": "%s  ·  صفحة %s",
+  "waylight.empty": "أضف علامة في موقعك"
+}

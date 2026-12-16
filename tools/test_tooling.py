@@ -827,7 +827,7 @@ class NativeSdkCheckTests(unittest.TestCase):
 
     def test_real_mods_stage_without_mutating_sources(self) -> None:
         mods = nsdk.discover_native_mods(ROOT, self.pin)
-        self.assertEqual([m.mod_id for m in mods], ["colossus", "frame_doctor", "infinite_trades", "schem_planner"])
+        self.assertEqual([m.mod_id for m in mods], ["colossus", "frame_doctor", "infinite_trades", "schem_planner", "waylight"])
         out = self.tmp / "out"
         for mod in mods:
             manifest = mod.mod_dir / "Cargo.toml"
@@ -1318,6 +1318,21 @@ class ColossusGateTests(unittest.TestCase):
         self.assertIn("#![deny(unsafe_code)]", rust)
         self.assertNotRegex(rust.replace("#![deny(unsafe_code)]", ""),
                             r"\bunsafe\b|std::(?:net|process|fs)|Command::new|dlopen|libc::|env!|include_bytes|File::|OpenOptions|write_all")
+
+
+class WaylightGateTests(unittest.TestCase):
+    def test_dialog_locales_cover_labels_and_command_feedback(self) -> None:
+        mod = ROOT / "mods" / "waylight"
+        lang = mod / "assets" / "waylight" / "lang"
+        en, ar = [json.loads((lang / f"{name}.json").read_text(encoding="utf-8"))
+                  for name in ("en_us", "ar_sa")]
+        self.assertEqual(en.keys(), ar.keys())
+        rust = "\n".join(path.read_text(encoding="utf-8") for path in (mod / "src").glob("*.rs"))
+        referenced = {"waylight." + key for key in re.findall(r'\b(?:words|tr)\("([a-z_]+)"', rust)}
+        self.assertEqual(set(en), referenced | {"waylight.key.panel", "waylight.key.category"})
+        for key in en:
+            self.assertEqual(en[key].count("%s"), ar[key].count("%s"), key)
+        self.assertNotIn("send_chat(", rust, "local navigation should not use the server chat path")
 
 
 if __name__ == "__main__":

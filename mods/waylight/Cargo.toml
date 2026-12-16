@@ -1,0 +1,9 @@
+[package]
+name = "mod-waylight"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+# Compile v2 supplies the pinned Starling SDK.
+sunrise-mod-api = { path = ".sunrise/sdk/api/crates/sunrise-mod-api" }

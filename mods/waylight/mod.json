@@ -1,0 +1,9 @@
+{
+  "summary_en": "Local waypoints with soft beacon beams nearby, tiny distant markers and a touch dashboard.",
+  "summary_ar": "علامات محلية بشعاع ناعم قربها وأيقونات بعيدة صغيرة ولوحة لمس.",
+  "features_en": ["Soft color-coded beams within 72 blocks; small see-through diamonds at a distance.", "Touch controls for adding, tracking, showing, coloring and deleting waypoints.", "Local saves and manually named profiles; no payloads or server mod required."],
+  "features_ar": ["أشعة ملونة قرب النقطة وأيقونات صغيرة تظهر عبر الجدران من بعيد.", "لوحة لمس للإضافة والتتبع والإظهار وتغيير الألوان والحذف.", "حفظ محلي وملفات شخصية بأسماء يختارها اللاعب؛ لا يتطلب موداً على السيرفر."],
+  "status": "experimental",
+  "tested_on": "Host SDK tests; phone rendering and touch require an in-game check.",
+  "require_bilingual": true
+}

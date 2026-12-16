@@ -9,7 +9,7 @@
     "package_format": ".smod (Sunrise API)",
     "upstream": "https://github.com/starling-client/starling"
   },
-  "count": 4,
+  "count": 5,
   "mods": [
     {
       "id": "colossus",
@@ -142,6 +142,32 @@
       "size": 399430,
       "sha256": "4ea2be2acd43dd2dddd4f3d8ede8acfc4fd4fc30527a9170b122115308b67356",
       "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod"
+    },
+    {
+      "id": "waylight",
+      "name": "Waylight",
+      "version": "0.1.0",
+      "kind": "native",
+      "side": "client",
+      "license": "MIT",
+      "authors": [
+        "markosbin4u"
+      ],
+      "summary_en": "Local waypoints with soft beacon beams nearby, tiny distant markers and a touch dashboard.",
+      "features": [
+        "Soft color-coded beams within 72 blocks; small see-through diamonds at a distance.",
+        "Touch controls for adding, tracking, showing, coloring and deleting waypoints.",
+        "Local saves and manually named profiles; no payloads or server mod required."
+      ],
+      "tags": [],
+      "status": "experimental",
+      "tested_on": "Host SDK tests; phone rendering and touch require an in-game check.",
+      "source": "mods/waylight",
+      "readme": "mods/waylight/README.md",
+      "package": "dist/waylight.smod",
+      "size": 13504,
+      "sha256": "258933573118423272f0a38d771089371552b9fd9e288519c1327b07a04e08d0",
+      "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/waylight.smod"
     }
   ]
 }

@@ -10,6 +10,7 @@ Every package below targets **Starling v0.9.2** (`v0.9.2`) · Minecraft: Java Ed
 | [Frame Doctor](mods/frame_doctor/README.md) | `frame_doctor` | ⚙️ `Native` | `0.1.0` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/frame_doctor.smod) |
 | [Infinite Villager Trades](mods/infinite_trades/README.md) | `infinite_trades` | ⚙️ `Native` | `0.1.0` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/infinite_trades.smod) |
 | [Litematica](mods/schem_planner/README.md) | `schem_planner` | ⚙️ `Native` | `0.6.1` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
+| [Waylight](mods/waylight/README.md) | `waylight` | ⚙️ `Native` | `0.1.0` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/waylight.smod) |
 
 ---
 
@@ -112,3 +113,26 @@ Litematica — an unofficial Starling port inspired by the Litematica schematic 
 | **Direct download** | [⬇️ `schem_planner.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
 | **SHA-256** | `4ea2be2acd43dd2dddd4f3d8ede8acfc4fd4fc30527a9170b122115308b67356` |
 | **Guide & source** | [`mods/schem_planner/README.md`](mods/schem_planner/README.md) · [`mods/schem_planner/`](mods/schem_planner/) |
+
+---
+
+## <img src="mods/waylight/icon.png" width="48" height="48" alt="Waylight icon"> Waylight
+
+`waylight` · v`0.1.0` · ⚙️ `Native` · `side = "client"` · MIT
+
+Local waypoints with soft beacon beams nearby, tiny distant markers and a touch dashboard.
+
+**Highlights**
+
+- Soft color-coded beams within 72 blocks; small see-through diamonds at a distance.
+- Touch controls for adding, tracking, showing, coloring and deleting waypoints.
+- Local saves and manually named profiles; no payloads or server mod required.
+
+| Field | Details |
+| --- | --- |
+| **Status** | 🧪 Experimental · Host SDK tests; phone rendering and touch require an in-game check. |
+| **Tags** | — |
+| **Package** | [`dist/waylight.smod`](dist/waylight.smod) (13,504 bytes) |
+| **Direct download** | [⬇️ `waylight.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/waylight.smod) |
+| **SHA-256** | `258933573118423272f0a38d771089371552b9fd9e288519c1327b07a04e08d0` |
+| **Guide & source** | [`mods/waylight/README.md`](mods/waylight/README.md) · [`mods/waylight/`](mods/waylight/) |
