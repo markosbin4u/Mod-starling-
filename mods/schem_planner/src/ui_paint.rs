@@ -75,7 +75,7 @@ pub const TAB_H: f32 = 16.0;
 pub const TAB_GAP: f32 = 2.0;
 pub const COL_GAP: f32 = 7.0;
 /// The header carries the title and the loaded schematic's name on two lines.
-pub const HEADER_H: f32 = 22.0;
+pub const HEADER_H: f32 = 26.0;
 pub const FOOTER_H: f32 = 24.0;
 /// The inset the panel keeps from its own edge, and the room a card keeps for its label.
 pub const PAD: f32 = 8.0;
@@ -413,9 +413,9 @@ impl Layout {
         // Every icon is pushed before any text at all. An icon pushed inside the label loop sat
         // on top of the previous row's word, which the paint-order test caught.
         for card in &self.cards {
-            if !card.row.icon.is_empty() {
+            if !card.row.icon.is_empty() && card.rect[3] >= 16.0 && card.rect[2] >= 24.0 {
                 ops.push(Op::Icon {
-                    rect: [card.rect[0] + 3.0, card.rect[1] + 4.0, 16.0, 16.0],
+                    rect: [card.rect[0] + 3.0, card.rect[1] + (card.rect[3] - 16.0) / 2.0, 16.0, 16.0],
                     item: card.row.icon,
                 });
             }

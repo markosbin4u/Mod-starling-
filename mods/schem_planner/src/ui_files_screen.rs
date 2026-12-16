@@ -620,19 +620,18 @@ mod tests {
 
     #[test]
     fn a_row_maps_to_the_file_on_the_page_on_show() {
-        // The bug the materials screen had: reading the row index against page zero. A tap on the
-        // first row of page two must load the eighth file, not the first.
         let files: Vec<FileEntry> = (0..PER_PAGE + 3)
             .map(|index| entry(&format!("f{index}"), 1024))
             .collect();
-        let page = 1;
-        let start = shown_page(files.len(), page) * PER_PAGE;
-        assert_eq!(start, PER_PAGE);
-        assert_eq!(files[start].name, format!("f{}", PER_PAGE));
-        // The tail page holds only what is left, so a row past the end loads nothing.
-        let tail = shown_page(files.len(), 99);
-        let tail_start = tail * PER_PAGE;
-        assert_eq!(files.len() - tail_start, 3);
+        let mut screen = FilesScreen::new(Layout::for_window(360.0, 100.0), files, Box::new(FilesSend));
+        let visible = screen.layout.rows.len();
+        assert!(visible > 0 && visible < PER_PAGE);
+        let mut seen = Vec::new();
+        for page in 0..screen.page_count() {
+            screen.page = page;
+            seen.extend(screen.page_slice().iter().map(|file| file.name.clone()));
+        }
+        assert_eq!(seen, screen.files.iter().map(|file| file.name.clone()).collect::<Vec<_>>());
     }
 
     #[test]
