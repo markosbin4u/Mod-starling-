@@ -12,8 +12,7 @@
   "waylight.close": "إغلاق",
   "waylight.failed": "لم يُحفظ: تحقق من الملف الشخصي أو الاسم أو حد العلامات",
   "waylight.saved": "تم تحديث العلامة",
-  "waylight.profile": "%s  ·  صفحة %s",
-  "waylight.empty": "أضف علامة في موقعك",
+  "waylight.empty": "لا توجد علامات مطابقة",
   "waylight.muted": "العلامات مخفية · اضغط إخفاء عام لإظهارها",
   "waylight.last_death": "آخر موت",
   "waylight.other_dim": "بُعد آخر",
@@ -36,5 +35,13 @@
   "waylight.symbol_gem": "جوهرة",
   "waylight.symbol_chest": "غنيمة",
   "waylight.symbol_skull": "جمجمة",
-  "waylight.symbol_cross": "تقاطع"
+  "waylight.symbol_cross": "تقاطع",
+  "waylight.search": "ابحث عن علامة",
+  "waylight.scope": "فلترة",
+  "waylight.order": "ترتيب",
+  "waylight.status": "%s · %s · %s/%s",
+  "waylight.this_dim": "البُعد الحالي",
+  "waylight.all_dims": "كل الأبعاد",
+  "waylight.nearest": "الأقرب",
+  "waylight.recent": "الأحدث"
 }

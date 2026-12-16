@@ -1,10 +1,11 @@
 # Waylight
 
-`v0.3.0` · Client-only · Starling v0.9.2 / Java 26.3
+`v0.4.0` · Client-only · Starling v0.9.2 / Java 26.3
 
 Keep a small waypoint diamond in sight through terrain when far away. Within 72 blocks it becomes a soft, color-coded beam and a ground ring. Nearby beams are brighter and depth-tested; an occluded beam switches to a brighter, through-wall icon. **Nearby beams** in Mod Settings switches all points to icons. At most three current-dimension markers render, with an explicitly tracked marker taking priority, and distant markers stop beyond 8,192 blocks. No forced camera movement or through-wall block highlighting.
 
 - `/waypoint` opens a touch dashboard. Bind **Open waypoints** in Starling Touch Controls for a one-tap shortcut; the default keyboard shortcut is **K** and you can change it in Controls.
+- Search by name, use **Filter** to switch between all dimensions and this dimension, and use **Sort** to switch between newest and nearest. The header shows the current view and page.
 - Press **New** or **Edit** to open the waypoint designer. Enter a name, tap a color and icon directly, and save. Point the crosshair at a world icon to show the name; the icon remains visible when the nearby beam is on.
 - **Last death marker** saves and tracks your latest death location on respawn, as a red X. Disable it in Mod Settings if you do not want it.
 - `/waypoint add "My base"` creates a named point. `/waypoint rename "New name"` renames the tracked point.

@@ -12,8 +12,7 @@
   "waylight.close": "Close",
   "waylight.failed": "Not saved: check the profile, name or waypoint limit",
   "waylight.saved": "Waypoint updated",
-  "waylight.profile": "%s  ·  page %s",
-  "waylight.empty": "Add a waypoint at your location",
+  "waylight.empty": "No matching waypoints",
   "waylight.muted": "All markers hidden · press Mute to restore",
   "waylight.last_death": "Last death",
   "waylight.other_dim": "Other dimension",
@@ -36,5 +35,13 @@
   "waylight.symbol_gem": "Gem",
   "waylight.symbol_chest": "Loot",
   "waylight.symbol_skull": "Skull",
-  "waylight.symbol_cross": "Cross"
+  "waylight.symbol_cross": "Cross",
+  "waylight.search": "Search waypoints",
+  "waylight.scope": "Filter",
+  "waylight.order": "Sort",
+  "waylight.status": "%s · %s · %s/%s",
+  "waylight.this_dim": "This dimension",
+  "waylight.all_dims": "All dimensions",
+  "waylight.nearest": "Nearest",
+  "waylight.recent": "Recent"
 }

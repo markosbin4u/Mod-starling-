@@ -9,25 +9,27 @@ const DIM: u32 = 0xffaebfd3;
 const ACCENT: u32 = 0xff75f8df;
 
 #[derive(Clone, Copy)]
-enum Action { Add, Edit, Track, Visible, Delete, Mute, Previous, Next, Close }
+enum Action { Add, Edit, Track, Visible, Delete, Mute, Previous, Next, Close, Scope, Sort }
 #[derive(Default)]
-struct View { page: usize, selected: Option<u32>, confirm: Option<u32>, failed: bool }
+struct View { page: usize, selected: Option<u32>, confirm: Option<u32>, failed: bool, query: String, current: bool, nearest: bool }
 
-struct Layout { panel: Rect, list: Rect, buttons: [Rect; 9], rows: usize }
+struct Layout { panel: Rect, list: Rect, buttons: [Rect; 11], search: Rect, rows: usize }
 impl Layout {
     fn new([width, height]: [f32; 2]) -> Option<Self> {
         let w = (width - 16.0).min(352.0);
         let room = height - 10.0;
-        if w < 132.0 || room < 87.0 { return None; }
-        let rows = (((room - 66.0) / ROW).floor() as usize).clamp(1, 6);
-        let h = 66.0 + rows as f32 * ROW;
+        if w < 144.0 || room < 107.0 { return None; }
+        let rows = (((room - 86.0) / ROW).floor() as usize).clamp(1, 6);
+        let h = 86.0 + rows as f32 * ROW;
         let (x, y) = ((width-w)*0.5, (height-h)*0.5);
         let buttons = std::array::from_fn(|i| {
             if i == 8 { return [x+w-57.0,y+4.0,50.0,17.0]; }
+            if i == 9 { return [x+w-113.0,y+24.0,54.0,16.0]; }
+            if i == 10 { return [x+w-55.0,y+24.0,48.0,16.0]; }
             let col = (w-26.0)/4.0;
             [x+7.0+(i%4) as f32*(col+4.0), y+h-42.0+(i/4) as f32*21.0,col,18.0]
         });
-        Some(Self { panel: [x,y,w,h], list: [x+7.0,y+23.0,w-14.0,rows as f32*ROW], buttons, rows })
+        Some(Self { panel: [x,y,w,h], list: [x+7.0,y+43.0,w-14.0,rows as f32*ROW], buttons, search: [x+7.0,y+24.0,w-124.0,16.0], rows })
     }
 }
 
@@ -37,13 +39,24 @@ pub fn mount(state: Arc<Mutex<State>>, size: [f32; 2], widgets: &mut dyn ScreenW
     let view = Arc::new(Mutex::new(View { selected: initial, ..View::default() }));
     let buttons = layout.buttons;
     let rows = layout.rows;
+    let search = layout.search;
     widgets.add_widget(Box::new(Panel { layout, state: Arc::clone(&state), view: Arc::clone(&view) }));
+    let input = Arc::clone(&view);
+    widgets.add_text_field(TextField::new(search, 48).hint(words("search", "Search waypoints"))
+        .on_change(move |value, _| {
+            let mut view = lock(&input);
+            view.query = value.trim().to_lowercase();
+            view.page = 0;
+            view.selected = None;
+            view.confirm = None;
+        }));
     let actions = [
         (Action::Add, words("new", "New")), (Action::Edit, words("edit", "Edit")),
         (Action::Track, words("track", "Track")), (Action::Visible, words("visibility", "Show/hide")),
         (Action::Mute, words("mute", "Mute")), (Action::Delete, words("delete", "Delete")),
         (Action::Previous, words("previous", "‹")), (Action::Next, words("next", "›")),
         (Action::Close, words("close", "Close")),
+        (Action::Scope, words("scope", "Filter")), (Action::Sort, words("order", "Sort")),
     ];
     for (i, (action, label)) in actions.into_iter().enumerate() {
         let s = Arc::clone(&state);
@@ -62,7 +75,9 @@ fn apply(action: Action, state: &Mutex<State>, view: &Mutex<View>, rows: usize, 
     match action {
         Action::Close => {}
         Action::Previous => v.page = v.page.saturating_sub(1),
-        Action::Next => v.page = (v.page+1).min(s.marks.len().div_ceil(rows).saturating_sub(1)),
+        Action::Next => v.page = (v.page+1).min(filtered(&s, &v, host).len().div_ceil(rows).saturating_sub(1)),
+        Action::Scope => { v.current = !v.current; v.page = 0; v.selected = None; }
+        Action::Sort => { v.nearest = !v.nearest; v.page = 0; }
         Action::Mute => s.muted = !s.muted,
         Action::Add | Action::Edit => {
             if matches!(action, Action::Edit) && v.selected.is_none() { return; }
@@ -97,6 +112,21 @@ fn apply(action: Action, state: &Mutex<State>, view: &Mutex<View>, rows: usize, 
     }
 }
 
+fn filtered<'a>(state: &'a State, view: &View, host: &dyn ClientHost) -> Vec<&'a core::Mark> {
+    let dim = host.dimension();
+    let origin = host.local_player().and_then(|p| p.entity().position(host));
+    let death_name = host.text_string(&words("last_death", "Last death")).to_lowercase();
+    let mut marks: Vec<_> = state.marks.iter().rev().filter(|m| {
+        let name = if m.id == DEATH_ID && m.name == "RIP" { death_name.clone() } else { m.name.to_lowercase() };
+        (!view.current || m.dimension == dim) && name.contains(&view.query)
+    }).collect();
+    if view.nearest {
+        let distance = |m: &core::Mark| if m.dimension == dim { origin.map_or(f64::INFINITY, |p| core::distance(p, m.anchor())) } else { f64::INFINITY };
+        marks.sort_by(|a,b| distance(a).total_cmp(&distance(b)));
+    }
+    marks
+}
+
 struct Panel { layout: Layout, state: Arc<Mutex<State>>, view: Arc<Mutex<View>> }
 fn contains([x,y,w,h]: Rect, [a,b]: [f32;2]) -> bool { a >= x && b >= y && a < x+w && b < y+h }
 
@@ -108,21 +138,30 @@ impl ScreenWidget for Panel {
         let v = lock(&self.view);
         let [x,y,w,h] = self.layout.panel;
         let [lx,ly,lw,_] = self.layout.list;
-        let page = v.page.min(s.marks.len().div_ceil(self.layout.rows).saturating_sub(1));
+        let marks = filtered(&s, &v, host);
+        let pages = marks.len().div_ceil(self.layout.rows).max(1);
+        let page = v.page.min(pages - 1);
         let subtitle = if v.failed || s.error { words("failed", "Not saved: check the profile, name or waypoint limit") }
             else if v.confirm.is_some() { words("confirm", "Press Delete again to confirm") }
             else if s.muted { words("muted", "All markers hidden · press Mute to restore") }
-            else { tr("profile", "%s  ·  page %s", vec![Text::literal(s.profile.clone()), Text::literal((page+1).to_string())]) };
+            else { tr("status", "%s · %s · %s/%s", vec![
+                if v.current { words("this_dim", "This dimension") } else { words("all_dims", "All dimensions") },
+                if v.nearest { words("nearest", "Nearest") } else { words("recent", "Recent") },
+                Text::literal((page+1).to_string()), Text::literal(pages.to_string()),
+            ]) };
         let title = words("title", "Waylight");
         let _ = draw.draw_gui(&mut |canvas| {
             let _ = canvas.fill([x-2.0,y-2.0,w+4.0,h+4.0],0xe0081019);
             let _ = canvas.fill_gradient([x,y,w,h],0xff152e38,0xff0a111d);
-            let _ = canvas.fill([x,y,w,22.0],0xff203f4c);
+            let _ = canvas.fill_gradient([x,y,w,22.0],0xff244756,0xff182e3c);
+            let _ = canvas.fill([x,y+22.0,w,19.0],0xff101d2a);
+            let _ = canvas.fill([x+6.0,y+h-45.0,w-12.0,1.0],0xff304b60);
+            let _ = canvas.fill_gradient([x+3.0,y+h-44.0,w-6.0,44.0],0xff172837,0xff101c29);
             let _ = canvas.fill([x,y,2.0,h],ACCENT);
             let _ = canvas.text(&title,[x+8.0,y+7.0],ACCENT,true);
             let _ = canvas.scope(&[], Some([x+65.0,y+5.0,(w-125.0).max(0.0),16.0]), &mut |canvas| canvas.text(&subtitle,[x+67.0,y+7.0],DIM,false));
-            if s.marks.is_empty() { let _ = canvas.text(&words("empty", "Add a waypoint at your location"),[lx+4.0,ly+6.0],DIM,false); }
-            for (i,m) in s.marks.iter().skip(page*self.layout.rows).take(self.layout.rows).enumerate() {
+            if marks.is_empty() { let _ = canvas.text(&words("empty", "No matching waypoints"),[lx+4.0,ly+6.0],DIM,false); }
+            for (i,m) in marks.iter().skip(page*self.layout.rows).take(self.layout.rows).enumerate() {
                 let by = ly + i as f32*ROW;
                 let rect = [lx,by,lw,ROW-2.0];
                 let color = if m.visible { 0xff000000 | COLORS[if m.id == DEATH_ID { 6 } else { m.color }] } else { DIM };
@@ -130,7 +169,8 @@ impl ScreenWidget for Panel {
                 let bg = if selected { 0xff285968 } else if contains(rect, mouse) { 0xff32475b } else { 0xff1a2b3b };
                 let _ = canvas.fill(rect,bg);
                 let _ = canvas.fill([lx,by,2.0,ROW-2.0],color);
-                if let Ok(id) = Identifier::parse(ICONS[if m.id == DEATH_ID { 6 } else { m.icon }].1)
+                if m.id == DEATH_ID { let _ = canvas.text(&Text::literal("✕"),[lx+8.0,by+5.0], color,true); }
+                else if let Ok(id) = Identifier::parse(ICONS[m.icon].1)
                     && let Some(key) = ItemIdLookup::item_key_of(host, &id)
                 { let _ = canvas.item(&ItemStack::of(key), [lx+5.0,by+1.0], 0); }
                 let label = if m.id == DEATH_ID && m.name == "RIP" { words("last_death", "Last death") } else { Text::literal(&m.name) };
@@ -140,18 +180,22 @@ impl ScreenWidget for Panel {
                     tr("meters", "%s m", vec![Text::literal(format!("{d:.0}"))])
                 } else { words("other_dim", "Other dimension") };
                 let _ = canvas.scope(&[], Some([lx+lw-82.0,by,70.0,ROW-2.0]), &mut |canvas| canvas.text(&info,[lx+lw-80.0,by+5.0],color,false));
-                if s.tracked == Some(m.id) { let _ = canvas.text(&Text::literal("◆"),[lx+lw-11.0,by+5.0],ACCENT,false); }
+                if s.tracked == Some(m.id) || !m.visible {
+                    let (symbol, tint) = if !m.visible { ("–", DIM) } else { ("◆", ACCENT) };
+                    let _ = canvas.text(&Text::literal(symbol),[lx+lw-11.0,by+5.0],tint,false);
+                }
             }
             Ok(())
         });
     }
-    fn mouse_clicked(&mut self, _: &mut dyn ClientHost, at: [f32;2], button: i32, _: u32, _: bool) -> bool {
+    fn mouse_clicked(&mut self, host: &mut dyn ClientHost, at: [f32;2], button: i32, _: u32, _: bool) -> bool {
         if button != 0 || !contains(self.layout.list,at) { return false; }
         let state = lock(&self.state);
         let mut view = lock(&self.view);
-        let page = view.page.min(state.marks.len().div_ceil(self.layout.rows).saturating_sub(1));
+        let marks = filtered(&state, &view, host);
+        let page = view.page.min(marks.len().div_ceil(self.layout.rows).saturating_sub(1));
         let index = ((at[1]-self.layout.list[1])/ROW).floor() as usize;
-        let Some(mark) = state.marks.get(page*self.layout.rows+index) else { return false };
+        let Some(mark) = marks.get(page*self.layout.rows+index) else { return false };
         view.selected = Some(mark.id);
         view.confirm = None;
         view.failed = false;
@@ -238,10 +282,10 @@ mod tests {
     use super::*;
     #[test]
     fn native_targets_are_inside_compact_panel_and_outside_list() {
-        for size in [[320.0,130.0],[440.0,200.0],[160.0,116.0]] {
+        for size in [[320.0,130.0],[440.0,200.0],[160.0,123.0]] {
             let layout = Layout::new(size).unwrap();
             let [x,y,w,h] = layout.panel;
-            for [a,b,c,d] in layout.buttons {
+            for [a,b,c,d] in layout.buttons.into_iter().chain([layout.search]) {
                 assert!(a>=x && b>=y && a+c<=x+w+0.01 && b+d<=y+h+0.01);
                 assert!(!contains(layout.list,[a+c*0.5,b+d*0.5]));
             }
