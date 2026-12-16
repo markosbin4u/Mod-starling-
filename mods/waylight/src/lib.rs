@@ -150,12 +150,12 @@ impl Hooks for Waylight {
             if let Some(pos) = player.entity().position(host).filter(|p| p.iter().all(|v| v.is_finite() && v.abs() < 30_000_000.0)) {
                 state.last_player = Some((player.uuid(), dim.into(), pos.map(|v| v.floor() as i32)));
             }
-            let eye = host.camera_entity().and_then(|entity| host.entity_eye_position(entity));
+            let eye = host.camera_entity().and_then(|entity| entity.eye_position(host));
             let clear = if state.beams && !state.muted {
                 if let (Some(eye), Some(level)) = (eye, host.level(dim)) {
                     core::choose(&state.marks, dim, eye, state.tracked).into_iter().filter(|c| c.near).filter_map(|c| {
                         let [x, y, z] = c.mark.anchor();
-                        matches!(host.level_clip(level, eye, [x, y + 1.25, z], ClipBlock::Visual, ClipFluid::None, CollisionContext::Empty), Ok(ClipOutcome::Miss)).then_some((c.mark.id, c.mark.pos))
+                        matches!(level.clip(host, eye, [x, y + 1.25, z], ClipBlock::Visual, ClipFluid::None, CollisionContext::Empty), Ok(ClipOutcome::Miss)).then_some((c.mark.id, c.mark.pos))
                     }).collect()
                 } else { vec![] }
             } else { vec![] };

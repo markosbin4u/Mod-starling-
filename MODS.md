@@ -132,7 +132,7 @@ Local waypoints with soft beacon beams nearby, tiny distant markers and a touch 
 | --- | --- |
 | **Status** | 🧪 Experimental · Host SDK tests; phone rendering and touch require an in-game check. |
 | **Tags** | — |
-| **Package** | [`dist/waylight.smod`](dist/waylight.smod) (15,856 bytes) |
+| **Package** | [`dist/waylight.smod`](dist/waylight.smod) (15,853 bytes) |
 | **Direct download** | [⬇️ `waylight.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/waylight.smod) |
-| **SHA-256** | `e497b3f61080b9899ee1034f5b8cdc0c0b7a8a058d007446005b7dd79d7275ae` |
+| **SHA-256** | `dc93b7fc824a93f470c7d5835ed6dfc8588fc9a9c362f470896fd08b8f893100` |
 | **Guide & source** | [`mods/waylight/README.md`](mods/waylight/README.md) · [`mods/waylight/`](mods/waylight/) |
