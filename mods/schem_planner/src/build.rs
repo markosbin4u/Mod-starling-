@@ -110,6 +110,14 @@ pub fn command(shared: &crate::Shared, host: &mut dyn ClientHost, cancel: bool) 
     1
 }
 
+/// Explicit corner selection for input devices that do not emit a Use press.
+pub fn pick_corner(shared: &crate::Shared, host: &mut dyn ClientHost) -> i32 {
+    let Some(player) = host.local_player() else { return 0 };
+    let Some(CrosshairTarget::Block { pos, .. }) = host.crosshair_target() else { return 0 };
+    shared.builds.take_corner(host, player, [pos.x, pos.y, pos.z]);
+    1
+}
+
 /// The data version a freshly made file is stamped with.
 ///
 /// It is the pack format the game is running, so a file saved on this phone records the version
@@ -437,7 +445,12 @@ fn save(host: &dyn ClientHost, scan: Scan) -> Result<(String, u64, u64), String>
         .open(&path)
         .map_err(|e| format!("{file}: {e}"))?;
     use std::io::Write as _;
-    handle.write_all(&bytes).map_err(|e| e.to_string())?;
+    if let Err(error) = handle.write_all(&bytes) {
+        drop(handle);
+        // Do not leave a truncated schematic visible in the picker after a failed save.
+        let _ = fs::remove_file(&path);
+        return Err(format!("{file}: {error}"));
+    }
     Ok((file, blocks, missing))
 }
 

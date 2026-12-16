@@ -133,7 +133,7 @@ impl Panel {
 }
 
 /// What a press does on the real host: close, then send.
-struct Send;
+struct Send(std::sync::Arc<crate::Shared>);
 
 impl DashboardActions for Send {
     fn run(&mut self, host: &mut dyn ClientHost, row: ui_core::Row) {
@@ -145,6 +145,21 @@ impl DashboardActions for Send {
             host.close_screen();
             host.mod_screen_open(screen);
             return;
+        }
+        if matches!(row.command, "schem create" | "schem create cancel") {
+            crate::build::command(&self.0, host, row.command.ends_with(" cancel"));
+            return;
+        }
+        if !host.has_channel(&crate::holo::payload_id()) && self.0.holo.with_client(|st| st.local_want.is_some()) {
+            let local = match row.command {
+                "schem layer step 1" => Some("/schemlocal layer next"),
+                "schem layer step -1" => Some("/schemlocal layer prev"),
+                _ => None,
+            };
+            if let Some(line) = local {
+                let _ = host.send_chat(line);
+                return;
+            }
         }
         if let Some(line) = ui_core::line_for(row) {
             let _ = host.send_chat(&line);
@@ -162,7 +177,7 @@ impl DashboardActions for Send {
 /// The widget covers the whole window, so it is mounted once: `screen_init_post` runs again after
 /// a resize, which rebuilds the layout from the new rect.
 pub fn mount(
-    shared: &crate::Shared,
+    shared: &std::sync::Arc<crate::Shared>,
     screen: &ScreenView<'_>,
     widgets: &mut dyn ScreenWidgets,
 ) {
@@ -174,7 +189,7 @@ pub fn mount(
     let layout = panel.layout(screen.rect[2], screen.rect[3]);
     widgets.add_widget(Box::new(Dashboard::new(
         layout,
-        Box::new(Send),
+        Box::new(Send(std::sync::Arc::clone(shared))),
         panel.title,
         panel.subtitle,
         // The whole label set, so a tab press can re-label the page it rebuilds.

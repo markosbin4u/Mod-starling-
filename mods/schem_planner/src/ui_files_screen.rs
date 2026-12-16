@@ -75,11 +75,15 @@ struct FilesSend;
 
 impl FileActions for FilesSend {
     fn open(&mut self, host: &mut dyn ClientHost, name: &str) {
-        // `schemlocal` works on a server that has never heard of this mod, so the picker keeps
-        // working there: the row loads a client-side ghost and sends nothing.
+        // A local preview is not rendered while a server owns hologram sync.
+        let command = if host.has_channel(&crate::holo::payload_id()) {
+            "/schem load"
+        } else {
+            "/schemlocal load"
+        };
         let quoted = quote_arg(name);
         host.close_screen();
-        let _ = host.send_chat(&format!("/schemlocal load {quoted}"));
+        let _ = host.send_chat(&format!("{command} {quoted}"));
     }
 
     fn close(&mut self, host: &mut dyn ClientHost) {
@@ -177,6 +181,7 @@ impl Layout {
 }
 
 /// The page actually on show, clamped against the list as it is right now.
+#[cfg(test)]
 pub fn shown_page(len: usize, page: usize) -> usize {
     let pages = len.div_ceil(PER_PAGE).max(1);
     page.min(pages - 1)
@@ -207,10 +212,21 @@ impl FilesScreen {
     }
 
     /// The files on the page on show.
+    fn page_size(&self) -> usize {
+        self.layout.rows.len().max(1)
+    }
+
+    fn page_count(&self) -> usize {
+        self.files.len().div_ceil(self.page_size()).max(1)
+    }
+
+    fn current_page(&self) -> usize {
+        self.page.min(self.page_count() - 1)
+    }
+
     fn page_slice(&self) -> &[FileEntry] {
-        let page = shown_page(self.files.len(), self.page);
-        let start = (page * PER_PAGE).min(self.files.len());
-        let end = (start + PER_PAGE).min(self.files.len());
+        let start = self.current_page() * self.page_size();
+        let end = (start + self.page_size()).min(self.files.len());
         &self.files[start..end]
     }
 
@@ -332,8 +348,8 @@ impl FilesScreen {
                 "%s file(s), page %s of %s",
                 vec![
                     s(self.files.len()),
-                    s(shown_page(self.files.len(), self.page) + 1),
-                    s(self.files.len().div_ceil(PER_PAGE).max(1)),
+                    s(self.current_page() + 1),
+                    s(self.page_count()),
                 ],
             )
         };
@@ -473,8 +489,8 @@ impl ScreenWidget for FilesScreen {
         }
         match self.layout.hit(mouse) {
             Some(Hit::Material(index)) => {
-                let page = shown_page(self.files.len(), self.page);
-                let start = (page * PER_PAGE).min(self.files.len());
+                let page = self.current_page();
+                let start = page * self.page_size();
                 let Some(file) = self.files.get(start + index) else {
                     return false;
                 };
@@ -483,8 +499,8 @@ impl ScreenWidget for FilesScreen {
                 true
             }
             Some(Hit::Page(next)) => {
-                let pages = self.files.len().div_ceil(PER_PAGE).max(1);
-                let current = shown_page(self.files.len(), self.page);
+                let pages = self.page_count();
+                let current = self.current_page();
                 self.page = if next {
                     (current + 1).min(pages - 1)
                 } else {

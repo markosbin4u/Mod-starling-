@@ -288,6 +288,12 @@ impl HoloHub {
                 }));
             }
         }
+        {
+            let shared = Arc::clone(shared);
+            ev.commands.push(Command::new("schem create corner").executes_client(move |host, _| {
+                Some(crate::build::pick_corner(&shared, host))
+            }));
+        }
         // The panel's Load row opens the picker; this is what its chat button falls back to.
         ev.commands.push(Command::new("schem files").executes_client(|host, _| {
             let _ = host.mod_screen_open(crate::ui_files_screen::SCREEN_ID);
@@ -398,7 +404,11 @@ impl LocalWant {
             layer_kind: self.layer_kind,
             layer_a: self.layer_a,
             layer_b: self.layer_b,
-            holo_mode: prefs.holo_mode as u8,
+            holo_mode: if self.layer_kind != 0 && prefs.holo_mode == HoloMode::All {
+                HoloMode::Layer as u8
+            } else {
+                prefs.holo_mode as u8
+            },
             placed_mode: prefs.holo_placed as u8,
             tint_mode: prefs.holo_tint as u8,
             frame_mode: prefs.holo_frame as u8,
@@ -1770,8 +1780,8 @@ fn client_local(
                     rotation: 0,
                     mirror: 0,
                     layer_kind: 0,
-                    layer_a: lowest,
-                    layer_b: lowest,
+                    layer_a: feet[1],
+                    layer_b: feet[1],
                     revision: 1,
                     stamp: None,
                     source_hash: fnv1a64(&bytes),
@@ -1806,7 +1816,15 @@ fn client_local(
                 let _ = host.chat_line(colored(line, YELLOW));
                 return Some(0);
             };
-            let y = if raw == "here" || raw == "~" {
+            let delta = match raw {
+                "next" => Some(1),
+                "prev" => Some(-1),
+                _ => None,
+            };
+            let anchor = lock(client).local_want.as_ref().map(|w| w.layer_a);
+            let y = if let (Some(delta), Some(anchor)) = (delta, anchor) {
+                anchor.saturating_add(delta)
+            } else if raw == "here" || raw == "~" {
                 host.local_player()
                     .and_then(|p| p.entity().position(host))
                     .map_or(0, |p| p[1].floor() as i32)

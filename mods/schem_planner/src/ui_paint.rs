@@ -168,13 +168,14 @@ impl Layout {
         let room_w = (width - PAD * 2.0).max(0.0);
         // Everything except the cards: the header, the padding, the tab row and the Done bar. The
         // card band gets what is left, so a card can never be drawn under the tabs or the Done bar
-        // on a short window, and the number of lines follows the room instead of a constant.
+        // on a short window. Compact the rows rather than losing actions from a fixed tab.
         let chrome = HEADER_H + PAD + TAB_GAP + TAB_H + PAD + FOOTER_H;
         let room_h = (height - PAD).max(0.0);
         let band = (room_h - chrome).max(0.0);
-        let fit = (((band + ROW_GAP) / (ROW_H + ROW_GAP)).floor() as usize).max(1);
-        let lines = ROWS_PER_PAGE.div_ceil(COLUMNS).min(fit);
-        let body = lines as f32 * ROW_H + (lines.saturating_sub(1)) as f32 * ROW_GAP;
+        let lines = ROWS_PER_PAGE.div_ceil(COLUMNS);
+        let row_gap = ROW_GAP.min(band / 8.0);
+        let row_h = ROW_H.min((band - row_gap * (lines - 1) as f32) / lines as f32);
+        let body = lines as f32 * row_h + (lines - 1) as f32 * row_gap;
         let natural = chrome + body;
         let panel_h = natural.min(room_h);
         let panel_w = room_w.clamp(MIN_PANEL_W.min(room_w), MAX_PANEL_W).min(width);
@@ -195,9 +196,9 @@ impl Layout {
             cards.push(Card {
                 rect: [
                     panel[0] + PAD + column as f32 * (column_w + COL_GAP),
-                    panel[1] + HEADER_H + PAD + line as f32 * (ROW_H + ROW_GAP),
+                    panel[1] + HEADER_H + PAD + line as f32 * (row_h + row_gap),
                     column_w,
-                    ROW_H,
+                    row_h,
                 ],
                 row: *row,
                 label: Text::literal(""),
@@ -206,7 +207,8 @@ impl Layout {
         }
 
         let tab_y = panel[1] + HEADER_H + PAD + body + TAB_GAP;
-        let tab_w = (panel[2] - PAD * 2.0 - COL_GAP) / ui_core::PAGES as f32;
+        let tab_w = ((panel[2] - PAD * 2.0 - COL_GAP * (ui_core::PAGES - 1) as f32)
+            / ui_core::PAGES as f32).max(0.0);
         let tabs: Vec<Rect> = (0..ui_core::PAGES)
             .map(|slot| {
                 [
@@ -515,7 +517,9 @@ pub enum Hit {
 
 /// Whether `at` is inside `rect`, with `rect` as `[x, y, width, height]`.
 pub fn inside(rect: Rect, at: [f32; 2]) -> bool {
-    at[0] >= rect[0] && at[0] <= rect[0] + rect[2] && at[1] >= rect[1] && at[1] <= rect[1] + rect[3]
+    rect[2] > 0.0 && rect[3] > 0.0
+        && at[0] >= rect[0] && at[0] <= rect[0] + rect[2]
+        && at[1] >= rect[1] && at[1] <= rect[1] + rect[3]
 }
 
 /// Paint a display list into the game's own canvas.
@@ -859,6 +863,9 @@ mod tests {
         let layout = Layout::page(0, 360.0, 120.0);
         assert!(layout.panel[3] <= 120.0 + 0.01);
         assert!(layout.panel[1] >= 0.0);
+        assert_eq!(layout.cards.len(), ROWS_PER_PAGE);
+        assert!(layout.cards.iter().all(|card| card.rect[3] > 0.0));
+        assert!(layout.tabs.iter().all(|tab| tab[0] + tab[2] <= layout.panel[0] + layout.panel[2]));
     }
 
     #[test]

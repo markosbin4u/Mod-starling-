@@ -4,6 +4,13 @@ Notable releases and workshop changes are recorded here, loosely following [Keep
 
 ## [Unreleased]
 
+- `schem_planner`: the file picker selects the server loader when hologram sync is available;
+  otherwise it uses a client preview and dashboard layer buttons control that preview. Short
+  file pickers paginate by the number of rows on screen. Dashboard tabs retain their actions
+  on compact screens. Create opens selection directly from the dashboard, with
+  `/schem create corner` as an alternative to pressing Use on each corner.
+
+
 ### Fixed
 - `schem_planner` (quick bar): the pill that was painted and the pill a click tested were laid out
   with two different text measurements - the paint with the font's unrounded width, the tap with

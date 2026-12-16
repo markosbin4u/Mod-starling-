@@ -1825,18 +1825,10 @@ fn layer_set(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvoc
             &session.plan,
         )
         .map_err(|_| fail(layer_bad(&raw)))?;
-        // `next` / `prev` here are steps by another name, and `/schem layer next` is what the
-        // panel's `[Next >]` button taps. A step leaves `All` so it is visible, exactly as
-        // `/schem layer step` and the Controls buttons now do; the named display modes
-        // (`all`, `range`, ...) are left alone.
-        let is_step = matches!(
-            raw.trim().to_ascii_lowercase().as_str(),
-            "next" | "prev" | "previous"
-        );
-        let leave_all = if is_step {
-            leave_all_for_step(session.effective_holo_mode(prefs))
-        } else {
+        let leave_all = if next == LayerMode::All {
             None
+        } else {
+            leave_all_for_step(session.effective_holo_mode(prefs))
         };
         Ok((next, leave_all))
     })
@@ -1845,8 +1837,8 @@ fn layer_set(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvoc
 fn layer_at(shared: &Arc<Shared>, host: &mut dyn ServerHost, cmd: &CommandInvocation) -> CmdResult {
     let (player, prefs) = player_guard(shared, host, cmd)?;
     let y = arg_int(cmd, "y").ok_or_else(|| fail(tr1("msg.bad_arg", "Invalid value: %s", s("y"))))?;
-    apply_layer(shared, host, player, prefs, |_, _, _| {
-        Ok((LayerMode::Single(y), None))
+    apply_layer(shared, host, player, prefs, |session, _, prefs| {
+        Ok((LayerMode::Single(y), leave_all_for_step(session.effective_holo_mode(prefs))))
     })
 }
 
