@@ -3,9 +3,10 @@ use std::collections::BTreeSet;
 pub const COLORS: [u32; 7] = [0x65efe5, 0xa594ff, 0xffa779, 0x86e69c, 0xff83b9, 0xffda77, 0xff333f];
 pub const MAX_MARKS: usize = 96;
 pub const DEATH_ID: u32 = 97;
-pub const ICONS: [(&str, &str); 7] = [
+pub const ICONS: [(&str, &str); 9] = [
     ("◆", "minecraft:compass"), ("⌂", "minecraft:oak_door"), ("⚑", "minecraft:white_banner"),
     ("✦", "minecraft:diamond"), ("✚", "minecraft:chest"), ("☠", "minecraft:skeleton_skull"), ("✕", "minecraft:barrier"),
+    ("▲", "minecraft:iron_pickaxe"), ("◎", "minecraft:ender_eye"),
 ];
 const ENTRIES_ON_SCREEN: usize = 3;
 const NEAR: f64 = 72.0;
@@ -20,6 +21,7 @@ pub struct Mark {
     pub color: usize,
     pub visible: bool,
     pub icon: usize,
+    pub favorite: bool,
 }
 
 impl Mark {
@@ -38,33 +40,35 @@ pub fn profile_ok(value: &str) -> bool {
 }
 
 pub fn encode(marks: &[Mark]) -> String {
-    let mut out = String::from("WAYLIGHT2\n");
+    let mut out = String::from("WAYLIGHT3\n");
     for m in marks {
         let [x, y, z] = m.pos;
-        out.push_str(&format!("{}\t{}\t{x}\t{y}\t{z}\t{}\t{}\t{}\t{}\n", m.id, m.dimension, m.color, u8::from(m.visible), m.icon, m.name));
+        out.push_str(&format!("{}\t{}\t{x}\t{y}\t{z}\t{}\t{}\t{}\t{}\t{}\n", m.id, m.dimension, m.color, u8::from(m.visible), m.icon, u8::from(m.favorite), m.name));
     }
     out
 }
 
 pub fn decode(value: &str) -> Option<Vec<Mark>> {
     let mut lines = value.lines();
-    let old = match lines.next()? { "WAYLIGHT1" => true, "WAYLIGHT2" => false, _ => return None };
+    let version = match lines.next()? { "WAYLIGHT1" => 1, "WAYLIGHT2" => 2, "WAYLIGHT3" => 3, _ => return None };
     let mut ids = BTreeSet::new();
     let mut marks = Vec::new();
     for line in lines {
         let mut fields: Vec<_> = line.split('\t').collect();
-        if old && fields.len() == 8 { fields.insert(7, "0"); }
-        let [id, dim, x, y, z, color, visible, icon, name]: [&str; 9] = fields.try_into().ok()?;
+        if version == 1 && fields.len() == 8 { fields.insert(7, "0"); }
+        if version < 3 && fields.len() == 9 { fields.insert(8, "0"); }
+        let [id, dim, x, y, z, color, visible, icon, favorite, name]: [&str; 10] = fields.try_into().ok()?;
         let icon: usize = icon.parse().ok()?;
         let id: u32 = id.parse().ok()?;
         let color: usize = color.parse().ok()?;
         let pos = [x.parse::<i32>().ok()?, y.parse::<i32>().ok()?, z.parse::<i32>().ok()?];
+        let favorite = match favorite { "0" => false, "1" => true, _ => return None };
         let visible = match visible { "0" => false, "1" => true, _ => return None };
         if marks.len() > MAX_MARKS || id == 0 || id > DEATH_ID || !ids.insert(id) || color >= COLORS.len() || icon >= ICONS.len()
             || dim.is_empty() || dim.len() > 128 || dim.chars().any(char::is_control)
             || name.is_empty() || name != clean_name(name) || pos.iter().any(|p| p.unsigned_abs() > 30_000_000)
         { return None; }
-        marks.push(Mark { id, dimension: dim.into(), name: name.into(), pos, color, visible, icon });
+        marks.push(Mark { id, dimension: dim.into(), name: name.into(), pos, color, visible, icon, favorite });
     }
     Some(marks)
 }
@@ -110,11 +114,13 @@ pub fn icon_anchor(camera: [f64; 3], mut target: [f64; 3]) -> [f64; 3] {
 mod tests {
     use super::*;
     fn mark(id: u32, x: i32) -> Mark {
-        Mark { id, dimension: "overworld".into(), name: "البيت".into(), pos: [x, 64, 0], color: 0, visible: true, icon: 0 }
+        Mark { id, dimension: "overworld".into(), name: "البيت".into(), pos: [x, 64, 0], color: 0, visible: true, icon: 0, favorite: false }
     }
     #[test]
     fn profiles_and_files_are_bounded_and_round_trip() {
-        let marks = vec![mark(1, 10), mark(2, -20)];
+        let mut marks = vec![mark(1, 10), mark(2, -20)];
+        marks[1].favorite = true;
+        assert_eq!(decode("WAYLIGHT2\n1\toverworld\t10\t64\t0\t0\t1\t0\tالبيت\n"), Some(vec![mark(1, 10)]));
         assert_eq!(decode(&encode(&marks)), Some(marks));
         assert!(decode(&encode(&[mark(1, 10), mark(1, 20)])).is_none());
         assert_eq!(decode("WAYLIGHT1\n1\toverworld\t10\t64\t0\t0\t1\tالبيت\n"), Some(vec![mark(1, 10)]));

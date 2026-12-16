@@ -26,6 +26,9 @@ struct State {
     error: bool,
     beams: bool,
     death_enabled: bool,
+    compact: bool,
+    aim_distance: bool,
+    tracked_only: bool,
     last_player: Option<(u128, String, [i32; 3])>,
     clear: Vec<(u32, [i32; 3])>,
     clear_dim: String,
@@ -33,7 +36,7 @@ struct State {
 }
 impl Default for State {
     fn default() -> Self {
-        Self { profile: "default".into(), path: None, marks: vec![], tracked: None, muted: false, error: false, beams: true, death_enabled: true, last_player: None, clear: vec![], clear_dim: String::new(), editing: None }
+        Self { profile: "default".into(), path: None, marks: vec![], tracked: None, muted: false, error: false, beams: true, death_enabled: true, compact: true, aim_distance: false, tracked_only: false, last_player: None, clear: vec![], clear_dim: String::new(), editing: None }
     }
 }
 impl State {
@@ -75,7 +78,7 @@ impl State {
     fn add(&mut self, host: &dyn ClientHost, name: Option<&str>) -> Option<u32> {
         self.add_styled(host, name, None)
     }
-    fn add_styled(&mut self, host: &dyn ClientHost, name: Option<&str>, style: Option<(usize, usize)>) -> Option<u32> {
+    fn add_styled(&mut self, host: &dyn ClientHost, name: Option<&str>, style: Option<(usize, usize, bool)>) -> Option<u32> {
         self.ensure(host);
         let pos = host.local_player()?.entity().position(host)?;
         if pos.iter().any(|v| !v.is_finite() || v.abs() >= 30_000_000.0) { return None; }
@@ -87,8 +90,8 @@ impl State {
             Some(value) => { let name = core::clean_name(value); if name.is_empty() { return None; } name }
             None => format!("#{id}"),
         };
-        let (color, icon) = style.unwrap_or(((id as usize - 1) % 6, 0));
-        if self.change(|marks| { marks.push(Mark { id, dimension, name, pos, color, visible: true, icon }); true }) {
+        let (color, icon, favorite) = style.unwrap_or(((id as usize - 1) % 6, 0, false));
+        if self.change(|marks| { marks.push(Mark { id, dimension, name, pos, color, visible: true, icon, favorite }); true }) {
             self.tracked = Some(id);
             Some(id)
         } else { None }
@@ -115,18 +118,21 @@ fn write_marks(path: &Path, marks: &[Mark]) -> io::Result<()> {
 }
 
 #[derive(Default)]
-pub struct Waylight { state: Arc<Mutex<State>>, beams: OnceLock<SettingKey>, death: OnceLock<SettingKey> }
+pub struct Waylight { state: Arc<Mutex<State>>, beams: OnceLock<SettingKey>, death: OnceLock<SettingKey>, compact: OnceLock<SettingKey>, aim_distance: OnceLock<SettingKey>, tracked_only: OnceLock<SettingKey> }
 
 #[mod_api::sunrise_mod]
 impl Hooks for Waylight {
     fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
         r.register_key_mapping(KeyRegistration::new("panel", "key.keyboard.k")
             .label("waylight.key.panel").category("waylight.key.category").context(KeyConflictContext::InGame));
-        for (slot, id, label, tooltip) in [
-            (&self.beams, "beams", "waylight.settings.beams", "waylight.settings.beams.tip"),
-            (&self.death, "death", "waylight.settings.death", "waylight.settings.death.tip"),
+        for (slot, id, label, tooltip, default) in [
+            (&self.beams, "beams", "waylight.settings.beams", "waylight.settings.beams.tip", true),
+            (&self.death, "death", "waylight.settings.death", "waylight.settings.death.tip", true),
+            (&self.compact, "compact", "waylight.settings.compact", "waylight.settings.compact.tip", true),
+            (&self.aim_distance, "aim_distance", "waylight.settings.aim_distance", "waylight.settings.aim_distance.tip", false),
+            (&self.tracked_only, "tracked_only", "waylight.settings.tracked_only", "waylight.settings.tracked_only.tip", false),
         ] {
-            if let Ok(key) = r.register_setting(SettingSpec::toggle(id, label, true).tooltip(tooltip)) {
+            if let Ok(key) = r.register_setting(SettingSpec::toggle(id, label, default).tooltip(tooltip)) {
                 let _ = slot.set(key);
             }
         }
@@ -152,6 +158,9 @@ impl Hooks for Waylight {
             state.ensure(host);
             state.beams = self.beams.get().and_then(|&key| host.setting_bool(key).ok()).unwrap_or(true);
             state.death_enabled = self.death.get().and_then(|&key| host.setting_bool(key).ok()).unwrap_or(true);
+            state.compact = self.compact.get().and_then(|&key| host.setting_bool(key).ok()).unwrap_or(true);
+            state.aim_distance = self.aim_distance.get().and_then(|&key| host.setting_bool(key).ok()).unwrap_or(false);
+            state.tracked_only = self.tracked_only.get().and_then(|&key| host.setting_bool(key).ok()).unwrap_or(false);
             let dim = host.dimension();
             if let Some(pos) = player.entity().position(host).filter(|p| p.iter().all(|v| v.is_finite() && v.abs() < 30_000_000.0)) {
                 state.last_player = Some((player.uuid(), dim.into(), pos.map(|v| v.floor() as i32)));
@@ -159,7 +168,7 @@ impl Hooks for Waylight {
             let eye = host.camera_entity().and_then(|entity| entity.eye_position(host));
             let clear = if state.beams && !state.muted {
                 if let (Some(eye), Some(level)) = (eye, host.level(dim)) {
-                    core::choose(&state.marks, dim, eye, state.tracked).into_iter().filter(|c| c.near).filter_map(|c| {
+                    core::choose(&state.marks, dim, eye, state.tracked).into_iter().filter(|c| c.near && (!state.tracked_only || state.tracked == Some(c.mark.id))).filter_map(|c| {
                         let [x, y, z] = c.mark.anchor();
                         matches!(level.clip(host, eye, [x, y + 1.25, z], ClipBlock::Visual, ClipFluid::None, CollisionContext::Empty), Ok(ClipOutcome::Miss)).then_some((c.mark.id, c.mark.pos))
                     }).collect()
@@ -179,7 +188,7 @@ impl Hooks for Waylight {
         if !state.death_enabled || uuid != ev.uuid { return; }
         if state.change(|marks| {
             marks.retain(|mark| mark.id != DEATH_ID);
-            marks.push(Mark { id: DEATH_ID, dimension, pos, name: "RIP".into(), color: 6, visible: true, icon: 6 });
+            marks.push(Mark { id: DEATH_ID, dimension, pos, name: "RIP".into(), color: 6, visible: true, icon: 6, favorite: false });
             true
         }) { state.tracked = Some(DEATH_ID); }
     }
@@ -195,7 +204,8 @@ impl Hooks for Waylight {
         if state.muted { return; }
         let camera = ev.view.camera_position();
         let forward = ev.view.camera_forward();
-        let chosen = core::choose(&state.marks, host.dimension(), camera, state.tracked);
+        let mut chosen = core::choose(&state.marks, host.dimension(), camera, state.tracked);
+        if state.tracked_only { chosen.retain(|c| state.tracked == Some(c.mark.id)); }
         let aimed = chosen.iter().map(|c| (c.mark.id, core::aim_score(camera, forward, core::icon_anchor(camera, c.mark.anchor()))))
             .filter(|(_, score)| *score > 0.99965).max_by(|a,b| a.1.total_cmp(&b.1)).map(|(id,_)| id);
         for chosen in chosen {
@@ -208,15 +218,28 @@ impl Hooks for Waylight {
             }
             let point = core::icon_anchor(camera, anchor);
             let symbol = if mark.id == DEATH_ID { "✕" } else { ICONS[mark.icon].0 };
-            let mut icon = if aimed == Some(mark.id) {
-                let name = if mark.id == DEATH_ID && mark.name == "RIP" { words("last_death", "Last death") } else { Text::literal(&mark.name) };
-                tr("aim_label", "%s  %s", vec![Text::literal(symbol), name])
-            } else { Text::literal(symbol) };
-            icon.style.color = Some(format!("#{rgb:06x}"));
-            let scale = (chosen.distance.clamp(4.0, 48.0) * 0.0105) as f32;
+            let name = (aimed == Some(mark.id)).then(|| mark_name(mark));
+            let meters = (name.is_some() && state.aim_distance).then_some(chosen.distance);
+            let icon = marker_label(symbol, name, meters, rgb);
+            let size = if state.compact { 0.0093 } else { 0.0105 };
+            let scale = (chosen.distance.clamp(4.0, 48.0) * size) as f32;
             let _ = ev.draw.name_tag(point, &icon, NameTagOptions::new(true, false, 255).with_scale(scale).with_faded_alpha(235));
         }
     }
+}
+
+fn mark_name(mark: &Mark) -> Text {
+    if mark.id == DEATH_ID && mark.name == "RIP" { words("last_death", "Last death") } else { Text::literal(&mark.name) }
+}
+
+fn marker_label(symbol: &str, name: Option<Text>, distance: Option<f64>, rgb: u32) -> Text {
+    let mut label = match (name, distance) {
+        (Some(name), Some(d)) => tr("aim_distance", "%s  %s · %s m", vec![Text::literal(symbol), name, Text::literal(format!("{d:.0}"))]),
+        (Some(name), None) => tr("aim_label", "%s  %s", vec![Text::literal(symbol), name]),
+        _ => Text::literal(symbol),
+    };
+    label.style.color = Some(format!("#{rgb:06x}"));
+    label
 }
 
 fn run_command(state: &Mutex<State>, host: &mut dyn ClientHost, cmd: &CommandInvocation, action: &str) -> i32 {
