@@ -827,7 +827,7 @@ class NativeSdkCheckTests(unittest.TestCase):
 
     def test_real_mods_stage_without_mutating_sources(self) -> None:
         mods = nsdk.discover_native_mods(ROOT, self.pin)
-        self.assertEqual([m.mod_id for m in mods], ["frame_doctor", "infinite_trades", "schem_planner"])
+        self.assertEqual([m.mod_id for m in mods], ["colossus", "frame_doctor", "infinite_trades", "schem_planner"])
         out = self.tmp / "out"
         for mod in mods:
             manifest = mod.mod_dir / "Cargo.toml"
@@ -1303,6 +1303,21 @@ class NativeSdkCheckTests(unittest.TestCase):
         self.assertNotIn("PAUSE_CHAT_INTERVAL", auto_core)
         self.assertIn('("schem easy hold [state:word]", easy_hold_cmd)', commands)
         self.assertIn("loaded_quick_lines", commands)
+
+
+class ColossusGateTests(unittest.TestCase):
+    def test_bilingual_settings_and_source_boundary(self) -> None:
+        mod = ROOT / "mods" / "colossus"
+        lang = mod / "assets" / "colossus" / "lang"
+        en, ar = [json.loads((lang / f"{name}.json").read_text(encoding="utf-8"))
+                  for name in ("en_us", "ar_sa")]
+        rust = "\n".join(file.read_text(encoding="utf-8") for file in sorted((mod / "src").glob("*.rs")))
+        self.assertEqual(en.keys(), ar.keys())
+        self.assertEqual(set(en) - {"colossus.name"}, set(re.findall(r'"(colossus\.settings\.[^"]+)"', rust)))
+        self.assertTrue(all(value.strip() for table in (en, ar) for value in table.values()))
+        self.assertIn("#![deny(unsafe_code)]", rust)
+        self.assertNotRegex(rust.replace("#![deny(unsafe_code)]", ""),
+                            r"\bunsafe\b|std::(?:net|process|fs)|Command::new|dlopen|libc::|env!|include_bytes|File::|OpenOptions|write_all")
 
 
 if __name__ == "__main__":

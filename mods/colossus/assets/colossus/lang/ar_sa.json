@@ -1,0 +1,14 @@
+{
+  "colossus.name": "كولوسوس",
+  "colossus.settings.category": "سياسة البنى — غير مطبّقة في هذه النسخة",
+  "colossus.settings.size": "الحد الأقصى لحجم البنية",
+  "colossus.settings.size.tooltip": "128 هو الافتراضي للهاتف. الأحجام الكبيرة قد تعطّل اللعبة؛ مكعب بطول 512 يتجاوز 134 مليون كتلة. هذه النسخة لا تطبّق الإعداد.",
+  "colossus.settings.render": "مسافة عرض الإطار",
+  "colossus.settings.render.tooltip": "المسافة بالكتل؛ القيمة المستهدفة 256. هذه النسخة لا تطبّق الإعداد.",
+  "colossus.settings.corner": "نصف قطر البحث عن الزوايا",
+  "colossus.settings.corner.tooltip": "القيمة 0 تتبع الحد الأقصى للحجم. هذه النسخة لا تطبّق الإعداد.",
+  "colossus.settings.warn": "حجم التحذير من عملية كبيرة",
+  "colossus.settings.warn.tooltip": "يعرض تحذيراً عند تجاوز هذا العدد من الكتل قبل الحفظ أو التحميل. هذه النسخة لا تطبّق الإعداد.",
+  "colossus.settings.cap": "الحد الصارم لحجم البنية",
+  "colossus.settings.cap.tooltip": "يرفض العمليات فوق هذا العدد من الكتل. هذه النسخة لا تطبّق الإعداد."
+}

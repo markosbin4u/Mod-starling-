@@ -9,8 +9,33 @@
     "package_format": ".smod (Sunrise API)",
     "upstream": "https://github.com/starling-client/starling"
   },
-  "count": 3,
+  "count": 4,
   "mods": [
+    {
+      "id": "colossus",
+      "name": "Colossus",
+      "version": "0.1.0",
+      "kind": "native",
+      "side": "both",
+      "license": "LGPL-3.0-or-later",
+      "authors": [
+        "markosbin4u"
+      ],
+      "summary_en": "SDK-limited preview: bilingual structure settings; vanilla limits are unchanged.",
+      "features": [
+        "Five bilingual policy settings, inactive on the current SDK.",
+        "No replacement UI, custom payloads, or world changes."
+      ],
+      "tags": [],
+      "status": "experimental",
+      "tested_on": "Not tested on a device.",
+      "source": "mods/colossus",
+      "readme": "mods/colossus/README.md",
+      "package": "dist/colossus.smod",
+      "size": 23197,
+      "sha256": "673b29986f340b0eea7b6c14e4fbd33cf9e77c41384fb77fcf4f7cb5d0addc2c",
+      "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/colossus.smod"
+    },
     {
       "id": "frame_doctor",
       "name": "Frame Doctor",

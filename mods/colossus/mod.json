@@ -1,0 +1,9 @@
+{
+  "summary_en": "SDK-limited preview: bilingual structure settings; vanilla limits are unchanged.",
+  "summary_ar": "نسخة معاينة بإعدادات ثنائية اللغة؛ حدود البنية الأصلية لا تتغير.",
+  "features_en": ["Five bilingual policy settings, inactive on the current SDK.", "No replacement UI, custom payloads, or world changes."],
+  "features_ar": ["خمسة إعدادات ثنائية اللغة، غير مفعّلة في نسخة الواجهة الحالية.", "لا تستبدل واجهة اللعبة ولا ترسل حزماً خاصة ولا تعدّل العالم."],
+  "status": "experimental",
+  "tested_on": "Not tested on a device.",
+  "require_bilingual": true
+}
