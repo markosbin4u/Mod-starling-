@@ -1,157 +1,167 @@
 use std::sync::{Arc, Mutex};
-use mod_api::{ClientHost, DrawContext, Text, client::widgets::ScreenWidget};
-use crate::{COLORS, State, core, lock, tr, words};
+use mod_api::{ClientHost, DrawContext, Identifier, ItemIdLookup, ItemStack, Text, client::widgets::{Button, ScreenWidget, ScreenWidgets, TextField}};
+use crate::{COLORS, DEATH_ID, ICONS, State, core, lock, tr, words};
 
 type Rect = [f32; 4];
-const H: f32 = 18.0;
-const ROW: f32 = 23.0;
-const LIGHT: u32 = 0xffe9f5ff;
-const DIM: u32 = 0xffa8bccd;
-const ACCENT: u32 = 0xff65efe5;
+const ROW: f32 = 21.0;
+const LIGHT: u32 = 0xfff3f7ff;
+const DIM: u32 = 0xffaebfd3;
+const ACCENT: u32 = 0xff75f8df;
 
 #[derive(Clone, Copy)]
-enum Action { Add, Track, Visible, Color, Delete, Mute, Previous, Next, Close, Select(u32) }
-struct Cell { rect: Rect, label: Text, action: Action, color: u32, selected: bool }
+enum Action { Add, Rename, Track, Visible, Icon, Color, Delete, Mute, Previous, Next, Close }
+#[derive(Default)]
+struct View { page: usize, selected: Option<u32>, confirm: Option<u32>, failed: bool, name: String }
 
-pub struct Panel {
-    state: Arc<Mutex<State>>,
-    size: [f32; 2],
-    page: usize,
-    selected: Option<u32>,
-    confirm: Option<u32>,
-    failed: bool,
-}
-
-impl Panel {
-    pub fn new(state: Arc<Mutex<State>>, size: [f32; 2]) -> Self {
-        Self { state, size, page: 0, selected: None, confirm: None, failed: false }
-    }
-    fn geometry(&self) -> (Rect, usize) {
-        let [w, h] = self.size;
-        let width = (w - 16.0).clamp(0.0, 320.0);
-        let available = (h - 16.0).max(0.0);
-        let rows = (((available - 82.0) / ROW).floor() as usize).clamp(1, 5);
-        let height = (82.0 + rows as f32 * ROW).min(available);
-        ([(w - width) * 0.5, (h - height) * 0.5, width, height], rows)
-    }
-    fn cells(&self, s: &State) -> Vec<Cell> {
-        let ([x, y, w, h], count) = self.geometry();
-        if h < 105.0 || w < 100.0 { return vec![]; }
-        let pages = s.marks.len().div_ceil(count).max(1);
-        let page = self.page.min(pages - 1);
-        let col = (w - 28.0) / 4.0;
-        let mut cells = Vec::with_capacity(13);
-        for (i, mark) in s.marks.iter().skip(page * count).take(count).enumerate() {
-            let label = if s.tracked == Some(mark.id) { format!("◆  {}", mark.name) } else { mark.name.clone() };
-            cells.push(Cell { rect: [x+8.0,y+31.0+i as f32*ROW,w-16.0,H], label: Text::literal(label), action: Action::Select(mark.id), color: if mark.visible { 0xff000000 | COLORS[mark.color] } else { DIM }, selected: self.selected == Some(mark.id) });
-        }
-        let bottom = y + h - 47.0;
-        let buttons = [
-            (Action::Add, words("add", "Add here")), (Action::Track, words("track", "Track")),
-            (Action::Visible, words("visibility", "Show/hide")), (Action::Color, words("color", "Color")),
-            (Action::Delete, if self.confirm.is_some() { words("confirm", "Confirm") } else { words("delete", "Delete") }),
-            (Action::Mute, if s.muted { words("unmute", "Show all") } else { words("mute", "Mute") }),
-            (Action::Previous, words("previous", "‹")), (Action::Next, words("next", "›")),
-        ];
-        for (i, (action, label)) in buttons.into_iter().enumerate() {
-            cells.push(Cell { rect: [x+8.0+(i%4) as f32*(col+4.0),bottom+(i/4) as f32*22.0,col,H], label, action, color: LIGHT, selected: false });
-        }
-        cells.push(Cell { rect: [x+w-54.0,y+6.0,46.0,H], label: words("close", "Close"), action: Action::Close, color: LIGHT, selected: false });
-        cells
+struct Layout { panel: Rect, list: Rect, field: Rect, buttons: [Rect; 11], rows: usize }
+impl Layout {
+    fn new([width, height]: [f32; 2]) -> Option<Self> {
+        let w = (width - 16.0).min(352.0);
+        let room = height - 10.0;
+        if w < 132.0 || room < 106.0 { return None; }
+        let rows = (((room - 85.0) / ROW).floor() as usize).clamp(1, 6);
+        let h = 85.0 + rows as f32 * ROW;
+        let (x, y) = ((width-w)*0.5, (height-h)*0.5);
+        let buttons = std::array::from_fn(|i| {
+            if i == 10 { return [x+w-57.0,y+4.0,50.0,17.0]; }
+            let col = (w-30.0)/5.0;
+            [x+7.0+(i%5) as f32*(col+4.0), y+h-42.0+(i/5) as f32*21.0,col,18.0]
+        });
+        Some(Self { panel: [x,y,w,h], list: [x+7.0,y+23.0,w-14.0,rows as f32*ROW], field: [x+7.0,y+h-63.0,w-14.0,17.0], buttons, rows })
     }
 }
 
-fn contains([x,y,w,h]: Rect, [px,py]: [f32;2]) -> bool { px >= x && py >= y && px < x+w && py < y+h }
+pub fn mount(state: Arc<Mutex<State>>, size: [f32; 2], widgets: &mut dyn ScreenWidgets) {
+    let Some(layout) = Layout::new(size) else { return; };
+    let initial = lock(&state).tracked;
+    let view = Arc::new(Mutex::new(View { selected: initial, ..View::default() }));
+    let field = layout.field;
+    let buttons = layout.buttons;
+    let rows = layout.rows;
+    widgets.add_widget(Box::new(Panel { layout, state: Arc::clone(&state), view: Arc::clone(&view) }));
+    let input = Arc::clone(&view);
+    widgets.add_text_field(TextField::new(field, 48).hint(words("hint", "Type a name, then Add or Rename"))
+        .on_change(move |value, _| lock(&input).name = core::clean_name(value)));
+    let actions = [
+        (Action::Add, words("add", "Add here")), (Action::Rename, words("rename", "Rename")),
+        (Action::Icon, words("icon", "Icon")), (Action::Color, words("color", "Color")), (Action::Track, words("track", "Track")),
+        (Action::Visible, words("visibility", "Show/hide")), (Action::Mute, words("mute", "Mute")),
+        (Action::Delete, words("delete", "Delete")), (Action::Previous, words("previous", "‹")),
+        (Action::Next, words("next", "›")), (Action::Close, words("close", "Close")),
+    ];
+    for (i, (action, label)) in actions.into_iter().enumerate() {
+        let s = Arc::clone(&state);
+        let v = Arc::clone(&view);
+        widgets.add_button(Button::new(buttons[i], label, move |_, host| apply(action, &s, &v, rows, host)));
+    }
+}
 
-impl ScreenWidget for Panel {
-    fn bounds(&self) -> Rect { [0.0, 0.0, self.size[0], self.size[1]] }
-    fn active(&self) -> bool { true }
-    fn render(&mut self, host: &dyn ClientHost, draw: &mut dyn DrawContext, mouse: [f32;2], _: bool, _: bool, _: f32) {
-        self.size = draw.size();
-        let s = lock(&self.state);
-        let ([x,y,w,h], count) = self.geometry();
-        if h < 105.0 || w < 100.0 { return; }
-        let cells = self.cells(&s);
-        let page = self.page.min(s.marks.len().div_ceil(count).max(1) - 1);
-        let subtitle = if self.failed || s.error { words("failed", "Not saved: check the profile, name or waypoint limit") }
-            else if let Some(mark) = s.marks.iter().find(|m| Some(m.id) == self.selected) {
-                let [a,b,c] = mark.pos;
-                let coords = Text::literal(format!("{a}, {b}, {c}"));
-                if host.dimension() == mark.dimension {
-                    let distance = host.local_player().and_then(|p| p.entity().position(host)).map_or(0.0, |p| core::distance(p, mark.anchor()));
-                    tr("detail", "%s  ·  %s m", vec![coords, Text::literal(format!("{distance:.0}"))])
-                } else { tr("other", "%s  ·  other dimension", vec![coords]) }
-            } else { tr("profile", "%s  ·  page %s", vec![Text::literal(s.profile.clone()), Text::literal((page+1).to_string())]) };
-        let title = words("title", "Waylight");
-        let empty = s.marks.is_empty();
-        drop(s);
-        let _ = draw.draw_gui(&mut |canvas| {
-            let _ = canvas.fill([x-2.0,y-2.0,w+4.0,h+4.0],0xc007121c);
-            let _ = canvas.fill_gradient([x,y,w,h],0xff142638,0xff0a1421);
-            let _ = canvas.fill([x,y,2.0,h],ACCENT);
-            let _ = canvas.text(&title,[x+9.0,y+7.0],ACCENT,true);
-            if w >= 180.0 {
-                let _ = canvas.scope(&[], Some([x+8.0,y+18.0,w-63.0,12.0]), &mut |canvas| {
-                    canvas.text(&subtitle,[x+9.0,y+19.0],DIM,false)
+fn apply(action: Action, state: &Mutex<State>, view: &Mutex<View>, rows: usize, host: &mut dyn ClientHost) {
+    if matches!(action, Action::Close) { host.close_screen(); return; }
+    let mut s = lock(state);
+    let mut v = lock(view);
+    s.ensure(host);
+    v.failed = false;
+    if !matches!(action, Action::Delete) { v.confirm = None; }
+    match action {
+        Action::Close => {}
+        Action::Previous => v.page = v.page.saturating_sub(1),
+        Action::Next => v.page = (v.page+1).min(s.marks.len().div_ceil(rows).saturating_sub(1)),
+        Action::Mute => s.muted = !s.muted,
+        Action::Add => {
+            let name = (!v.name.is_empty()).then_some(v.name.as_str());
+            if let Some(id) = s.add(host, name) { v.selected = Some(id); v.page = (s.marks.len()-1) / rows; }
+            else { v.failed = true; }
+        }
+        Action::Track => {
+            if let Some(id) = v.selected.filter(|id| s.marks.iter().any(|m| m.id == *id && m.visible)) {
+                s.tracked = if s.tracked == Some(id) { None } else { Some(id) };
+            }
+        }
+        Action::Delete => {
+            if let Some(id) = v.selected {
+                if v.confirm == Some(id) {
+                    v.failed = !s.change(|marks| { marks.retain(|m| m.id != id); true });
+                    if !v.failed { v.selected = None; }
+                    v.confirm = None;
+                } else { v.confirm = Some(id); }
+            }
+        }
+        Action::Rename | Action::Visible | Action::Color | Action::Icon => {
+            if let Some(id) = v.selected {
+                v.failed = !s.change(|marks| {
+                    let Some(m) = marks.iter_mut().find(|m| m.id == id) else { return false };
+                    match action {
+                        Action::Rename if !v.name.is_empty() => m.name.clone_from(&v.name),
+                        Action::Visible => m.visible = !m.visible,
+                        Action::Color => m.color = (m.color+1) % COLORS.len(),
+                        Action::Icon => m.icon = (m.icon+1) % ICONS.len(),
+                        _ => return false,
+                    }
+                    true
                 });
             }
-            if empty { let _ = canvas.text(&words("empty", "Add a waypoint at your location"),[x+9.0,y+36.0],DIM,false); }
-            for c in &cells {
-                let [bx,by,bw,bh] = c.rect;
-                let fill = if c.selected { 0xff255365 } else if contains(c.rect,mouse) { 0xff294052 } else { 0xff182b3b };
-                let _ = canvas.fill(c.rect,fill);
-                let _ = canvas.fill([bx, by, 2.0, bh], c.color);
-                // Scissor labels inside their own cards, including custom Arabic names.
-                let _ = canvas.scope(&[], Some([bx+3.0,by,bw-4.0,bh]), &mut |canvas| {
-                    canvas.text(&c.label,[bx+5.0,by+5.0],c.color,false)
-                });
+        }
+    }
+}
+
+struct Panel { layout: Layout, state: Arc<Mutex<State>>, view: Arc<Mutex<View>> }
+fn contains([x,y,w,h]: Rect, [a,b]: [f32;2]) -> bool { a >= x && b >= y && a < x+w && b < y+h }
+
+impl ScreenWidget for Panel {
+    fn bounds(&self) -> Rect { self.layout.list }
+    fn active(&self) -> bool { true }
+    fn render(&mut self, host: &dyn ClientHost, draw: &mut dyn DrawContext, mouse: [f32;2], _: bool, _: bool, _: f32) {
+        let s = lock(&self.state);
+        let v = lock(&self.view);
+        let [x,y,w,h] = self.layout.panel;
+        let [lx,ly,lw,_] = self.layout.list;
+        let page = v.page.min(s.marks.len().div_ceil(self.layout.rows).saturating_sub(1));
+        let subtitle = if v.failed || s.error { words("failed", "Not saved: check the profile, name or waypoint limit") }
+            else if v.confirm.is_some() { words("confirm", "Press Delete again to confirm") }
+            else if s.muted { words("muted", "All markers hidden · press Mute to restore") }
+            else { tr("profile", "%s  ·  page %s", vec![Text::literal(s.profile.clone()), Text::literal((page+1).to_string())]) };
+        let title = words("title", "Waylight");
+        let _ = draw.draw_gui(&mut |canvas| {
+            let _ = canvas.fill([x-2.0,y-2.0,w+4.0,h+4.0],0xe0081019);
+            let _ = canvas.fill_gradient([x,y,w,h],0xff243448,0xff101925);
+            let _ = canvas.fill([x,y,2.0,h],ACCENT);
+            let _ = canvas.text(&title,[x+8.0,y+7.0],ACCENT,true);
+            let _ = canvas.scope(&[], Some([x+65.0,y+5.0,(w-125.0).max(0.0),16.0]), &mut |canvas| canvas.text(&subtitle,[x+67.0,y+7.0],DIM,false));
+            if s.marks.is_empty() { let _ = canvas.text(&words("empty", "Add a waypoint at your location"),[lx+4.0,ly+6.0],DIM,false); }
+            for (i,m) in s.marks.iter().skip(page*self.layout.rows).take(self.layout.rows).enumerate() {
+                let by = ly + i as f32*ROW;
+                let rect = [lx,by,lw,ROW-2.0];
+                let color = if m.visible { 0xff000000 | COLORS[m.color] } else { DIM };
+                let selected = v.selected == Some(m.id);
+                let bg = if selected { 0xff285968 } else if contains(rect, mouse) { 0xff32475b } else { 0xff1a2b3b };
+                let _ = canvas.fill(rect,bg);
+                let _ = canvas.fill([lx,by,2.0,ROW-2.0],color);
+                if let Ok(id) = Identifier::parse(ICONS[m.icon].1)
+                    && let Some(key) = ItemIdLookup::item_key_of(host, &id)
+                { let _ = canvas.item(&ItemStack::of(key), [lx+5.0,by+1.0], 0); }
+                let label = if m.id == DEATH_ID && m.name == "RIP" { words("last_death", "Last death") } else { Text::literal(&m.name) };
+                let _ = canvas.scope(&[], Some([lx+25.0,by,(lw-110.0).max(0.0),ROW-2.0]), &mut |canvas| canvas.text(&label,[lx+25.0,by+5.0],if m.visible { LIGHT } else { DIM },false));
+                let info = if m.dimension == host.dimension() {
+                    let d = host.local_player().and_then(|p| p.entity().position(host)).map_or(0.0, |p| core::distance(p,m.anchor()));
+                    tr("meters", "%s m", vec![Text::literal(format!("{d:.0}"))])
+                } else { words("other_dim", "Other dimension") };
+                let _ = canvas.scope(&[], Some([lx+lw-82.0,by,70.0,ROW-2.0]), &mut |canvas| canvas.text(&info,[lx+lw-80.0,by+5.0],color,false));
+                if s.tracked == Some(m.id) { let _ = canvas.text(&Text::literal("◆"),[lx+lw-11.0,by+5.0],ACCENT,false); }
             }
             Ok(())
         });
     }
-    fn mouse_clicked(&mut self, host: &mut dyn ClientHost, at: [f32;2], button: i32, _: u32, _: bool) -> bool {
-        if button != 0 { return false; }
-        let mut state = lock(&self.state);
-        state.ensure(host);
-        let Some(action) = self.cells(&state).into_iter().find(|cell| contains(cell.rect,at)).map(|c|c.action) else { return false };
-        self.failed = false;
-        if !matches!(action, Action::Delete) { self.confirm = None; }
-        match action {
-            Action::Close => { drop(state); host.close_screen(); }
-            Action::Select(id) => self.selected = Some(id),
-            Action::Previous => self.page = self.page.saturating_sub(1),
-            Action::Next => self.page = (self.page + 1).min(state.marks.len().div_ceil(self.geometry().1).max(1)-1),
-            Action::Mute => state.muted = !state.muted,
-            Action::Add => {
-                self.selected = state.add(host, None);
-                if self.selected.is_some() { self.page = (state.marks.len()-1) / self.geometry().1; }
-                self.failed = self.selected.is_none();
-            }
-            Action::Track => {
-                if let Some(id) = self.selected.filter(|id| state.marks.iter().any(|m| m.id == *id && m.visible)) {
-                    state.tracked = if state.tracked == Some(id) { None } else { Some(id) };
-                }
-            }
-            Action::Visible | Action::Color => {
-                let selected = self.selected;
-                if selected.is_some() {
-                    self.failed = !state.change(|marks| {
-                        let Some(m) = marks.iter_mut().find(|m| Some(m.id) == selected) else { return false };
-                        if matches!(action, Action::Visible) { m.visible = !m.visible; } else { m.color = (m.color+1) % COLORS.len(); }
-                        true
-                    });
-                }
-            }
-            Action::Delete => {
-                if let Some(id) = self.selected {
-                    if self.confirm == Some(id) {
-                        self.failed = !state.change(|marks| { marks.retain(|m| m.id != id); true });
-                        if !self.failed { self.selected = None; }
-                        self.confirm = None;
-                    } else { self.confirm = Some(id); }
-                }
-            }
-        }
+    fn mouse_clicked(&mut self, _: &mut dyn ClientHost, at: [f32;2], button: i32, _: u32, _: bool) -> bool {
+        if button != 0 || !contains(self.layout.list,at) { return false; }
+        let state = lock(&self.state);
+        let mut view = lock(&self.view);
+        let page = view.page.min(state.marks.len().div_ceil(self.layout.rows).saturating_sub(1));
+        let index = ((at[1]-self.layout.list[1])/ROW).floor() as usize;
+        let Some(mark) = state.marks.get(page*self.layout.rows+index) else { return false };
+        view.selected = Some(mark.id);
+        view.confirm = None;
+        view.failed = false;
         true
     }
 }
@@ -159,20 +169,15 @@ impl ScreenWidget for Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
-
     #[test]
-    fn touch_targets_fit_compact_landscape_and_page_controls_do_not_overlap() {
-        let panel = Panel::new(Arc::new(Mutex::new(State::default())), [320.0, 130.0]);
-        let (bounds, count) = panel.geometry();
-        assert_eq!(count, 1);
-        let cells = panel.cells(&State::default());
-        assert_eq!(cells.len(), 9);
-        for (i, cell) in cells.iter().enumerate() {
-            let [x,y,w,h] = cell.rect;
-            assert!(x >= bounds[0] && y >= bounds[1]);
-            assert!(x+w <= bounds[0]+bounds[2] && y+h <= bounds[1]+bounds[3]);
-            let point = [x+w*0.5,y+h*0.5];
-            assert!(cells.iter().enumerate().all(|(j, other)| contains(other.rect, point) == (i == j)));
+    fn native_targets_are_inside_compact_panel_and_outside_list() {
+        for size in [[320.0,130.0],[440.0,200.0],[160.0,116.0]] {
+            let layout = Layout::new(size).unwrap();
+            let [x,y,w,h] = layout.panel;
+            for [a,b,c,d] in layout.buttons.into_iter().chain([layout.field]) {
+                assert!(a>=x && b>=y && a+c<=x+w+0.01 && b+d<=y+h+0.01);
+                assert!(!contains(layout.list,[a+c*0.5,b+d*0.5]));
+            }
         }
     }
 }
