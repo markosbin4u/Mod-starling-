@@ -8,6 +8,7 @@ mod core;
 mod panel;
 use core::{COLORS, DEATH_ID, ICONS, Mark};
 const ID: &str = "waylight";
+const EDITOR: &str = "waylight_editor";
 const LIMIT: u64 = 64 * 1024;
 
 fn tr(key: &str, fallback: &str, args: Vec<Text>) -> Text {
@@ -28,10 +29,11 @@ struct State {
     last_player: Option<(u128, String, [i32; 3])>,
     clear: Vec<(u32, [i32; 3])>,
     clear_dim: String,
+    editing: Option<u32>,
 }
 impl Default for State {
     fn default() -> Self {
-        Self { profile: "default".into(), path: None, marks: vec![], tracked: None, muted: false, error: false, beams: true, death_enabled: true, last_player: None, clear: vec![], clear_dim: String::new() }
+        Self { profile: "default".into(), path: None, marks: vec![], tracked: None, muted: false, error: false, beams: true, death_enabled: true, last_player: None, clear: vec![], clear_dim: String::new(), editing: None }
     }
 }
 impl State {
@@ -71,6 +73,9 @@ impl State {
         true
     }
     fn add(&mut self, host: &dyn ClientHost, name: Option<&str>) -> Option<u32> {
+        self.add_styled(host, name, None)
+    }
+    fn add_styled(&mut self, host: &dyn ClientHost, name: Option<&str>, style: Option<(usize, usize)>) -> Option<u32> {
         self.ensure(host);
         let pos = host.local_player()?.entity().position(host)?;
         if pos.iter().any(|v| !v.is_finite() || v.abs() >= 30_000_000.0) { return None; }
@@ -82,7 +87,8 @@ impl State {
             Some(value) => { let name = core::clean_name(value); if name.is_empty() { return None; } name }
             None => format!("#{id}"),
         };
-        if self.change(|marks| { marks.push(Mark { id, dimension, name, pos, color: (id as usize - 1) % COLORS.len(), visible: true, icon: 0 }); true }) {
+        let (color, icon) = style.unwrap_or(((id as usize - 1) % 6, 0));
+        if self.change(|marks| { marks.push(Mark { id, dimension, name, pos, color, visible: true, icon }); true }) {
             self.tracked = Some(id);
             Some(id)
         } else { None }
@@ -173,33 +179,42 @@ impl Hooks for Waylight {
         if !state.death_enabled || uuid != ev.uuid { return; }
         if state.change(|marks| {
             marks.retain(|mark| mark.id != DEATH_ID);
-            marks.push(Mark { id: DEATH_ID, dimension, pos, name: "RIP".into(), color: 4, visible: true, icon: 5 });
+            marks.push(Mark { id: DEATH_ID, dimension, pos, name: "RIP".into(), color: 6, visible: true, icon: 6 });
             true
         }) { state.tracked = Some(DEATH_ID); }
     }
     fn screen_init_post(&self, _: &dyn ClientHost, ev: &mut ScreenInitPostEvent<'_>) {
         if ev.screen.mod_screen == Some(ID) {
             panel::mount(Arc::clone(&self.state), [ev.screen.rect[2], ev.screen.rect[3]], ev.widgets);
+        } else if ev.screen.mod_screen == Some(EDITOR) {
+            panel::mount_editor(Arc::clone(&self.state), [ev.screen.rect[2], ev.screen.rect[3]], ev.widgets);
         }
     }
     fn submit_custom_geometry(&self, host: &dyn ClientHost, ev: &mut SubmitCustomGeometryEvent<'_>) {
         let state = lock(&self.state);
         if state.muted { return; }
         let camera = ev.view.camera_position();
-        for chosen in core::choose(&state.marks, host.dimension(), camera, state.tracked) {
+        let forward = ev.view.camera_forward();
+        let chosen = core::choose(&state.marks, host.dimension(), camera, state.tracked);
+        let aimed = chosen.iter().map(|c| (c.mark.id, core::aim_score(camera, forward, core::icon_anchor(camera, c.mark.anchor()))))
+            .filter(|(_, score)| *score > 0.99965).max_by(|a,b| a.1.total_cmp(&b.1)).map(|(id,_)| id);
+        for chosen in chosen {
             let mark = chosen.mark;
             let anchor = mark.anchor();
-            let rgb = COLORS[mark.color];
+            let rgb = COLORS[if mark.id == DEATH_ID { 6 } else { mark.color }];
             let clear = state.clear_dim == host.dimension() && state.clear.contains(&(mark.id, mark.pos));
             if core::show_beam(chosen.near, state.beams, clear) {
                 draw_beacon(ev, anchor, rgb);
-            } else {
-                let mut icon = Text::literal(ICONS[mark.icon].0);
-                icon.style.color = Some(format!("#{rgb:06x}"));
-                let alpha = if chosen.distance <= 512.0 { 235 } else { 195 };
-                let scale = (chosen.distance.clamp(4.0, 48.0) * 0.0075) as f32;
-                let _ = ev.draw.name_tag(core::icon_anchor(camera, anchor), &icon, NameTagOptions::new(true, false, 255).with_scale(scale).with_faded_alpha(alpha));
             }
+            let point = core::icon_anchor(camera, anchor);
+            let symbol = if mark.id == DEATH_ID { "✕" } else { ICONS[mark.icon].0 };
+            let mut icon = if aimed == Some(mark.id) {
+                let name = if mark.id == DEATH_ID && mark.name == "RIP" { words("last_death", "Last death") } else { Text::literal(&mark.name) };
+                tr("aim_label", "%s  %s", vec![Text::literal(symbol), name])
+            } else { Text::literal(symbol) };
+            icon.style.color = Some(format!("#{rgb:06x}"));
+            let scale = (chosen.distance.clamp(4.0, 48.0) * 0.0105) as f32;
+            let _ = ev.draw.name_tag(point, &icon, NameTagOptions::new(true, false, 255).with_scale(scale).with_faded_alpha(235));
         }
     }
 }
@@ -227,11 +242,13 @@ fn run_command(state: &Mutex<State>, host: &mut dyn ClientHost, cmd: &CommandInv
 }
 
 fn draw_beacon(ev: &mut SubmitCustomGeometryEvent<'_>, [x, y, z]: [f64; 3], rgb: u32) {
-    let mut quads = Vec::with_capacity(10);
-    for (bottom, top, alpha) in [(0.10, 3.0, 120u32), (3.0, 7.0, 86), (7.0, 12.0, 55), (12.0, 18.0, 26)] {
-        let w = 0.27;
-        quads.push(WorldQuad::new([[x-w,y+top,z],[x-w,y+bottom,z],[x+w,y+bottom,z],[x+w,y+top,z]], alpha << 24 | rgb, WorldDepth::Tested));
-        quads.push(WorldQuad::new([[x,y+top,z-w],[x,y+bottom,z-w],[x,y+bottom,z+w],[x,y+top,z+w]], alpha << 24 | rgb, WorldDepth::Tested));
+    let mut quads = Vec::with_capacity(24);
+    for (w, opacity) in [(0.26, 1.0), (0.13, 1.55), (0.055, 2.25)] {
+        for (bottom, top, alpha) in [(0.1, 4.0, 110.0), (4.0, 8.0, 85.0), (8.0, 13.0, 58.0), (13.0, 19.0, 31.0)] {
+            let color = ((alpha * opacity) as u32) << 24 | rgb;
+            quads.push(WorldQuad::new([[x-w,y+top,z],[x-w,y+bottom,z],[x+w,y+bottom,z],[x+w,y+top,z]], color, WorldDepth::Tested));
+            quads.push(WorldQuad::new([[x,y+top,z-w],[x,y+bottom,z-w],[x,y+bottom,z+w],[x,y+top,z+w]], color, WorldDepth::Tested));
+        }
     }
     let ring: [[f64; 3]; 8] = std::array::from_fn(|i| {
         let a = (i as f64) * std::f64::consts::TAU / 8.0;

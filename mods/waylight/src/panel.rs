@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 use mod_api::{ClientHost, DrawContext, Identifier, ItemIdLookup, ItemStack, Text, client::widgets::{Button, ScreenWidget, ScreenWidgets, TextField}};
-use crate::{COLORS, DEATH_ID, ICONS, State, core, lock, tr, words};
+use crate::{COLORS, DEATH_ID, EDITOR, ICONS, ID, State, core, lock, tr, words};
 
 type Rect = [f32; 4];
 const ROW: f32 = 21.0;
@@ -9,25 +9,25 @@ const DIM: u32 = 0xffaebfd3;
 const ACCENT: u32 = 0xff75f8df;
 
 #[derive(Clone, Copy)]
-enum Action { Add, Rename, Track, Visible, Icon, Color, Delete, Mute, Previous, Next, Close }
+enum Action { Add, Edit, Track, Visible, Delete, Mute, Previous, Next, Close }
 #[derive(Default)]
-struct View { page: usize, selected: Option<u32>, confirm: Option<u32>, failed: bool, name: String }
+struct View { page: usize, selected: Option<u32>, confirm: Option<u32>, failed: bool }
 
-struct Layout { panel: Rect, list: Rect, field: Rect, buttons: [Rect; 11], rows: usize }
+struct Layout { panel: Rect, list: Rect, buttons: [Rect; 9], rows: usize }
 impl Layout {
     fn new([width, height]: [f32; 2]) -> Option<Self> {
         let w = (width - 16.0).min(352.0);
         let room = height - 10.0;
-        if w < 132.0 || room < 106.0 { return None; }
-        let rows = (((room - 85.0) / ROW).floor() as usize).clamp(1, 6);
-        let h = 85.0 + rows as f32 * ROW;
+        if w < 132.0 || room < 87.0 { return None; }
+        let rows = (((room - 66.0) / ROW).floor() as usize).clamp(1, 6);
+        let h = 66.0 + rows as f32 * ROW;
         let (x, y) = ((width-w)*0.5, (height-h)*0.5);
         let buttons = std::array::from_fn(|i| {
-            if i == 10 { return [x+w-57.0,y+4.0,50.0,17.0]; }
-            let col = (w-30.0)/5.0;
-            [x+7.0+(i%5) as f32*(col+4.0), y+h-42.0+(i/5) as f32*21.0,col,18.0]
+            if i == 8 { return [x+w-57.0,y+4.0,50.0,17.0]; }
+            let col = (w-26.0)/4.0;
+            [x+7.0+(i%4) as f32*(col+4.0), y+h-42.0+(i/4) as f32*21.0,col,18.0]
         });
-        Some(Self { panel: [x,y,w,h], list: [x+7.0,y+23.0,w-14.0,rows as f32*ROW], field: [x+7.0,y+h-63.0,w-14.0,17.0], buttons, rows })
+        Some(Self { panel: [x,y,w,h], list: [x+7.0,y+23.0,w-14.0,rows as f32*ROW], buttons, rows })
     }
 }
 
@@ -35,19 +35,15 @@ pub fn mount(state: Arc<Mutex<State>>, size: [f32; 2], widgets: &mut dyn ScreenW
     let Some(layout) = Layout::new(size) else { return; };
     let initial = lock(&state).tracked;
     let view = Arc::new(Mutex::new(View { selected: initial, ..View::default() }));
-    let field = layout.field;
     let buttons = layout.buttons;
     let rows = layout.rows;
     widgets.add_widget(Box::new(Panel { layout, state: Arc::clone(&state), view: Arc::clone(&view) }));
-    let input = Arc::clone(&view);
-    widgets.add_text_field(TextField::new(field, 48).hint(words("hint", "Type a name, then Add or Rename"))
-        .on_change(move |value, _| lock(&input).name = core::clean_name(value)));
     let actions = [
-        (Action::Add, words("add", "Add here")), (Action::Rename, words("rename", "Rename")),
-        (Action::Icon, words("icon", "Icon")), (Action::Color, words("color", "Color")), (Action::Track, words("track", "Track")),
-        (Action::Visible, words("visibility", "Show/hide")), (Action::Mute, words("mute", "Mute")),
-        (Action::Delete, words("delete", "Delete")), (Action::Previous, words("previous", "‹")),
-        (Action::Next, words("next", "›")), (Action::Close, words("close", "Close")),
+        (Action::Add, words("new", "New")), (Action::Edit, words("edit", "Edit")),
+        (Action::Track, words("track", "Track")), (Action::Visible, words("visibility", "Show/hide")),
+        (Action::Mute, words("mute", "Mute")), (Action::Delete, words("delete", "Delete")),
+        (Action::Previous, words("previous", "‹")), (Action::Next, words("next", "›")),
+        (Action::Close, words("close", "Close")),
     ];
     for (i, (action, label)) in actions.into_iter().enumerate() {
         let s = Arc::clone(&state);
@@ -68,10 +64,12 @@ fn apply(action: Action, state: &Mutex<State>, view: &Mutex<View>, rows: usize, 
         Action::Previous => v.page = v.page.saturating_sub(1),
         Action::Next => v.page = (v.page+1).min(s.marks.len().div_ceil(rows).saturating_sub(1)),
         Action::Mute => s.muted = !s.muted,
-        Action::Add => {
-            let name = (!v.name.is_empty()).then_some(v.name.as_str());
-            if let Some(id) = s.add(host, name) { v.selected = Some(id); v.page = (s.marks.len()-1) / rows; }
-            else { v.failed = true; }
+        Action::Add | Action::Edit => {
+            if matches!(action, Action::Edit) && v.selected.is_none() { return; }
+            s.editing = if matches!(action, Action::Edit) { v.selected } else { None };
+            drop(v);
+            drop(s);
+            let _ = host.mod_screen_open(EDITOR);
         }
         Action::Track => {
             if let Some(id) = v.selected.filter(|id| s.marks.iter().any(|m| m.id == *id && m.visible)) {
@@ -87,17 +85,11 @@ fn apply(action: Action, state: &Mutex<State>, view: &Mutex<View>, rows: usize, 
                 } else { v.confirm = Some(id); }
             }
         }
-        Action::Rename | Action::Visible | Action::Color | Action::Icon => {
+        Action::Visible => {
             if let Some(id) = v.selected {
                 v.failed = !s.change(|marks| {
-                    let Some(m) = marks.iter_mut().find(|m| m.id == id) else { return false };
-                    match action {
-                        Action::Rename if !v.name.is_empty() => m.name.clone_from(&v.name),
-                        Action::Visible => m.visible = !m.visible,
-                        Action::Color => m.color = (m.color+1) % COLORS.len(),
-                        Action::Icon => m.icon = (m.icon+1) % ICONS.len(),
-                        _ => return false,
-                    }
+                    let Some(mark) = marks.iter_mut().find(|m| m.id == id) else { return false };
+                    mark.visible = !mark.visible;
                     true
                 });
             }
@@ -124,7 +116,8 @@ impl ScreenWidget for Panel {
         let title = words("title", "Waylight");
         let _ = draw.draw_gui(&mut |canvas| {
             let _ = canvas.fill([x-2.0,y-2.0,w+4.0,h+4.0],0xe0081019);
-            let _ = canvas.fill_gradient([x,y,w,h],0xff243448,0xff101925);
+            let _ = canvas.fill_gradient([x,y,w,h],0xff152e38,0xff0a111d);
+            let _ = canvas.fill([x,y,w,22.0],0xff203f4c);
             let _ = canvas.fill([x,y,2.0,h],ACCENT);
             let _ = canvas.text(&title,[x+8.0,y+7.0],ACCENT,true);
             let _ = canvas.scope(&[], Some([x+65.0,y+5.0,(w-125.0).max(0.0),16.0]), &mut |canvas| canvas.text(&subtitle,[x+67.0,y+7.0],DIM,false));
@@ -132,12 +125,12 @@ impl ScreenWidget for Panel {
             for (i,m) in s.marks.iter().skip(page*self.layout.rows).take(self.layout.rows).enumerate() {
                 let by = ly + i as f32*ROW;
                 let rect = [lx,by,lw,ROW-2.0];
-                let color = if m.visible { 0xff000000 | COLORS[m.color] } else { DIM };
+                let color = if m.visible { 0xff000000 | COLORS[if m.id == DEATH_ID { 6 } else { m.color }] } else { DIM };
                 let selected = v.selected == Some(m.id);
                 let bg = if selected { 0xff285968 } else if contains(rect, mouse) { 0xff32475b } else { 0xff1a2b3b };
                 let _ = canvas.fill(rect,bg);
                 let _ = canvas.fill([lx,by,2.0,ROW-2.0],color);
-                if let Ok(id) = Identifier::parse(ICONS[m.icon].1)
+                if let Ok(id) = Identifier::parse(ICONS[if m.id == DEATH_ID { 6 } else { m.icon }].1)
                     && let Some(key) = ItemIdLookup::item_key_of(host, &id)
                 { let _ = canvas.item(&ItemStack::of(key), [lx+5.0,by+1.0], 0); }
                 let label = if m.id == DEATH_ID && m.name == "RIP" { words("last_death", "Last death") } else { Text::literal(&m.name) };
@@ -174,10 +167,84 @@ mod tests {
         for size in [[320.0,130.0],[440.0,200.0],[160.0,116.0]] {
             let layout = Layout::new(size).unwrap();
             let [x,y,w,h] = layout.panel;
-            for [a,b,c,d] in layout.buttons.into_iter().chain([layout.field]) {
+            for [a,b,c,d] in layout.buttons {
                 assert!(a>=x && b>=y && a+c<=x+w+0.01 && b+d<=y+h+0.01);
                 assert!(!contains(layout.list,[a+c*0.5,b+d*0.5]));
             }
         }
+    }
+}
+
+struct Draft { name: String, color: usize, icon: usize, failed: bool }
+const ICON_LABELS: [(&str, &str); 7] = [
+    ("symbol_diamond", "Pin"), ("symbol_home", "Home"), ("symbol_flag", "Flag"),
+    ("symbol_gem", "Gem"), ("symbol_chest", "Loot"), ("symbol_skull", "Skull"), ("symbol_cross", "Cross"),
+];
+
+pub fn mount_editor(state: Arc<Mutex<State>>, [width,height]: [f32; 2], widgets: &mut dyn ScreenWidgets) {
+    let w = (width - 12.0).min(360.0);
+    if w < 148.0 || height < 108.0 { return; }
+    let x = (width-w)*0.5;
+    let y = (height-100.0)*0.5;
+    let (target, draft) = {
+        let s = lock(&state);
+        let target = s.editing;
+        let mark = target.and_then(|id| s.marks.iter().find(|m| m.id == id));
+        (target, Draft { name: mark.map_or_else(String::new, |m| m.name.clone()), color: mark.map_or(0, |m| m.color), icon: mark.map_or(0, |m| m.icon), failed: false })
+    };
+    let initial = draft.name.clone();
+    let draft = Arc::new(Mutex::new(draft));
+    widgets.add_widget(Box::new(Editor { rect: [x,y,w,100.0], draft: Arc::clone(&draft) }));
+    let field = Arc::clone(&draft);
+    widgets.add_text_field(TextField::new([x+7.0,y+19.0,w-14.0,16.0], 48).value(initial)
+        .hint(words("name_hint", "Waypoint name" )).on_change(move |name,_| lock(&field).name = core::clean_name(name)));
+    let cell = (w-14.0)/7.0;
+    for (i, rgb) in COLORS.into_iter().enumerate() {
+        let d = Arc::clone(&draft);
+        widgets.add_button(Button::new([x+7.0+i as f32*cell,y+38.0,cell-2.0,16.0],Text::literal("■"),move |_,_| lock(&d).color=i).label_text_color(0xff000000 | rgb));
+    }
+    for (i, ((symbol,_),(key,fallback))) in ICONS.into_iter().zip(ICON_LABELS).enumerate() {
+        let d = Arc::clone(&draft);
+        let label = if cell >= 43.0 { words(key, fallback) } else { Text::literal(symbol) };
+        widgets.add_button(Button::new([x+7.0+i as f32*cell,y+56.0,cell-2.0,17.0],label,move |_,_| lock(&d).icon=i));
+    }
+    widgets.add_button(Button::new([x+w-62.0,y+78.0,55.0,17.0],words("cancel", "Cancel"),move |_,host| { let _ = host.mod_screen_open(ID); }));
+    widgets.add_button(Button::new([x+7.0,y+78.0,52.0,17.0],words("save", "Save"),move |_,host| {
+        let mut s = lock(&state);
+        let mut d = lock(&draft);
+        let ok = if let Some(id) = target {
+            s.change(|marks| {
+                let Some(mark) = marks.iter_mut().find(|m| m.id==id) else { return false };
+                if !d.name.is_empty() { mark.name.clone_from(&d.name); }
+                mark.color=d.color;
+                mark.icon=d.icon;
+                true
+            })
+        } else {
+            s.add_styled(host, (!d.name.is_empty()).then_some(d.name.as_str()), Some((d.color,d.icon))).is_some()
+        };
+        d.failed = !ok;
+        if ok { drop(d); drop(s); let _ = host.mod_screen_open(ID); }
+    }));
+}
+
+struct Editor { rect: Rect, draft: Arc<Mutex<Draft>> }
+impl ScreenWidget for Editor {
+    fn bounds(&self) -> Rect { self.rect }
+    fn active(&self) -> bool { false }
+    fn render(&mut self, _: &dyn ClientHost, draw: &mut dyn DrawContext, _: [f32;2], _: bool, _: bool, _: f32) {
+        let [x,y,w,h] = self.rect;
+        let d = lock(&self.draft);
+        let cell = (w-14.0)/7.0;
+        let header = if d.failed { words("save_failed", "Could not save") } else { words("design", "Design waypoint") };
+        let _ = draw.draw_gui(&mut |canvas| {
+            let _ = canvas.fill_gradient(self.rect,0xff1c3c4b,0xff101727);
+            let _ = canvas.fill([x,y,2.0,h],ACCENT);
+            let _ = canvas.text(&header,[x+7.0,y+5.0],LIGHT,true);
+            let _ = canvas.text(&Text::literal(ICONS[d.icon].0),[x+w-19.0,y+5.0],0xff000000 | COLORS[d.color],true);
+            let _ = canvas.fill([x+7.0+cell*d.color as f32,y+54.0,cell-2.0,2.0],ACCENT);
+            let _ = canvas.fill([x+7.0+cell*d.icon as f32,y+73.0,cell-2.0,2.0],ACCENT);
+            Ok(())
+        });
     }
 }

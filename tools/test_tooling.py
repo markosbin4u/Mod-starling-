@@ -1329,6 +1329,7 @@ class WaylightGateTests(unittest.TestCase):
         self.assertEqual(en.keys(), ar.keys())
         rust = "\n".join(path.read_text(encoding="utf-8") for path in (mod / "src").glob("*.rs"))
         referenced = {"waylight." + key for key in re.findall(r'\b(?:words|tr)\("([a-z_]+)"', rust)}
+        referenced.update("waylight." + key for key in re.findall(r'"(symbol_[a-z_]+)"', rust))
         self.assertEqual(set(en), referenced | set(re.findall(r'"(waylight\.(?:key|settings)\.[^"]+)"', rust)))
         for key in en:
             self.assertEqual(en[key].count("%s"), ar[key].count("%s"), key)

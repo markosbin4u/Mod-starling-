@@ -1,11 +1,11 @@
 use std::collections::BTreeSet;
 
-pub const COLORS: [u32; 6] = [0x65efe5, 0xa594ff, 0xffa779, 0x86e69c, 0xff83b9, 0xffda77];
+pub const COLORS: [u32; 7] = [0x65efe5, 0xa594ff, 0xffa779, 0x86e69c, 0xff83b9, 0xffda77, 0xff333f];
 pub const MAX_MARKS: usize = 96;
 pub const DEATH_ID: u32 = 97;
-pub const ICONS: [(&str, &str); 6] = [
+pub const ICONS: [(&str, &str); 7] = [
     ("◆", "minecraft:compass"), ("⌂", "minecraft:oak_door"), ("⚑", "minecraft:white_banner"),
-    ("✦", "minecraft:diamond"), ("✚", "minecraft:chest"), ("☠", "minecraft:skeleton_skull"),
+    ("✦", "minecraft:diamond"), ("✚", "minecraft:chest"), ("☠", "minecraft:skeleton_skull"), ("✕", "minecraft:barrier"),
 ];
 const ENTRIES_ON_SCREEN: usize = 3;
 const NEAR: f64 = 72.0;
@@ -91,6 +91,13 @@ pub fn choose<'a>(marks: &'a [Mark], dim: &str, camera: [f64; 3], tracking: Opti
 
 pub fn show_beam(near: bool, enabled: bool, clear: bool) -> bool { near && enabled && clear }
 
+pub fn aim_score(camera: [f64; 3], forward: [f32; 3], mut icon: [f64; 3]) -> f64 {
+    icon[1] += 0.5;
+    let length = distance(camera, icon);
+    if length <= 0.001 { return -1.0; }
+    (0..3).map(|i| (icon[i] - camera[i]) / length * f64::from(forward[i])).sum()
+}
+
 pub fn icon_anchor(camera: [f64; 3], mut target: [f64; 3]) -> [f64; 3] {
     target[1] += 2.0;
     let scale = 48.0 / distance(camera, target).max(48.0);
@@ -129,6 +136,13 @@ mod tests {
         for (near, enabled, clear) in [(true, true, false), (false, true, true), (true, false, true)] {
             assert!(!show_beam(near, enabled, clear));
         }
+    }
+    #[test]
+    fn aim_uses_icon_center_and_rejects_targets_behind_camera() {
+        let camera = [0.0; 3];
+        let icon = [0.0, -0.5, 32.0];
+        assert_eq!(aim_score(camera, [0.0, 0.0, 1.0], icon), 1.0);
+        assert_eq!(aim_score(camera, [0.0, 0.0, -1.0], icon), -1.0);
     }
     #[test]
     fn far_icon_stays_inside_render_range_in_the_same_direction() {

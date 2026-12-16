@@ -10,7 +10,7 @@ Every package below targets **Starling v0.9.2** (`v0.9.2`) · Minecraft: Java Ed
 | [Frame Doctor](mods/frame_doctor/README.md) | `frame_doctor` | ⚙️ `Native` | `0.1.0` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/frame_doctor.smod) |
 | [Infinite Villager Trades](mods/infinite_trades/README.md) | `infinite_trades` | ⚙️ `Native` | `0.1.0` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/infinite_trades.smod) |
 | [Litematica](mods/schem_planner/README.md) | `schem_planner` | ⚙️ `Native` | `0.6.1` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
-| [Waylight](mods/waylight/README.md) | `waylight` | ⚙️ `Native` | `0.2.0` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/waylight.smod) |
+| [Waylight](mods/waylight/README.md) | `waylight` | ⚙️ `Native` | `0.3.0` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/waylight.smod) |
 
 ---
 
@@ -118,7 +118,7 @@ Litematica — an unofficial Starling port inspired by the Litematica schematic 
 
 ## <img src="mods/waylight/icon.png" width="48" height="48" alt="Waylight icon"> Waylight
 
-`waylight` · v`0.2.0` · ⚙️ `Native` · `side = "client"` · MIT
+`waylight` · v`0.3.0` · ⚙️ `Native` · `side = "client"` · MIT
 
 Local waypoints with soft beacon beams nearby, tiny distant markers and a touch dashboard.
 
@@ -132,7 +132,7 @@ Local waypoints with soft beacon beams nearby, tiny distant markers and a touch 
 | --- | --- |
 | **Status** | 🧪 Experimental · Host SDK tests; phone rendering and touch require an in-game check. |
 | **Tags** | — |
-| **Package** | [`dist/waylight.smod`](dist/waylight.smod) (15,853 bytes) |
+| **Package** | [`dist/waylight.smod`](dist/waylight.smod) (17,451 bytes) |
 | **Direct download** | [⬇️ `waylight.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/waylight.smod) |
-| **SHA-256** | `dc93b7fc824a93f470c7d5835ed6dfc8588fc9a9c362f470896fd08b8f893100` |
+| **SHA-256** | `9fe6a6fefb20998eb1604e06c6cc9524e126ca06d6be040de54869869d50ef78` |
 | **Guide & source** | [`mods/waylight/README.md`](mods/waylight/README.md) · [`mods/waylight/`](mods/waylight/) |
