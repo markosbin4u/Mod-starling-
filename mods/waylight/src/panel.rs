@@ -277,20 +277,20 @@ impl ScreenWidget for Panel {
         }
         let _=draw.draw_gui(&mut |c| {
             trail::frame(c,[x,y+hh,w,h-hh])?;
-            trail::header(c,[hx,hy,hw,hh],tracked,clock,s.reduce,s.scenery,trail::intro(self.opened.elapsed().as_secs_f32(),s.reduce))?;
+            trail::header(c,[hx,hy,hw,hh],tracked,clock,s.reduce,s.scenery,trail::intro(self.opened.elapsed().as_secs_f32(),s.reduce),rtl)?;
             trail::field(c,self.layout.search,true)?;
             if hw>=125.0 && confirming.is_none() {
-                let pill=54.0;
-                let px=if rtl {hx+31.0}else{hx+hw-pill-4.0};
+                let pill=(host.text_width(&range) as f32+8.0).clamp(46.0,hw*0.46);
+                let px=if rtl {hx+4.0}else{hx+hw-pill-4.0};
                 c.fill([px,hy+5.0,pill,14.0],trail::SHADE)?;
                 trail::text(c,[px+3.0,hy+6.0,pill-6.0,12.0],&range,INFO,rtl.then(||host.text_width(&range) as f32));
-                let tx=if rtl {px+pill+4.0}else{hx+31.0};let tw=if rtl {hx+hw-tx-5.0}else{px-tx-4.0};
+                let tx=if rtl {px+pill+4.0}else{hx+31.0};let tw=if rtl {hx+hw-tx-31.0}else{px-tx-4.0};
                 if tw>18.0 {
                     trail::text(c,[tx,hy+3.0,tw,13.0],&title,LIGHT,rtl.then(||host.text_width(&title) as f32));
                     if hh>=32.0 {trail::text(c,[tx,hy+15.0,tw,13.0],&status,DIM,rtl.then(||host.text_width(&status) as f32));}
                 } else {trail::text(c,[hx+30.0,hy+5.0,hw-35.0,14.0],&title,LIGHT,None);}
             } else {
-                trail::text(c,[hx+30.0,hy+5.0,hw-34.0,15.0],&title,if confirming.is_some(){BAD}else{LIGHT},rtl.then(||host.text_width(&title) as f32));
+                trail::text(c,[hx+if rtl {4.0}else{30.0},hy+5.0,hw-34.0,15.0],&title,if confirming.is_some(){BAD}else{LIGHT},rtl.then(||host.text_width(&title) as f32));
             }
             c.scope(&[],Some(self.layout.list),&mut |c| {
                 if marks.is_empty() {
@@ -305,7 +305,7 @@ impl ScreenWidget for Panel {
                     let same=m.dimension==dim;
                     let a=m.anchor();
                     let distance=origin.filter(|_|same).map(|p|core::distance(p,a));
-                    let arrow=camera.as_ref().filter(|_|same).and_then(|cam| {
+                    let arrow=camera.as_ref().filter(|_|distance.is_some()).and_then(|cam| {
                         let delta:[f64;3]=std::array::from_fn(|i| a[i]-cam.position[i]);
                         let yaw=f64::from(cam.yaw).to_radians();
                         trail::world_bearing(delta[0],delta[2],yaw)

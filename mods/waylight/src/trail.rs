@@ -11,7 +11,7 @@ pub const ROW_END: u32 = 0xff151e40;
 pub const SHADE: u32 = 0xe60e1530;
 pub const WELL: u32 = 0xff0b1130;
 pub const LIGHT: u32 = 0xffffffff;
-pub const DIM: u32 = 0xff97a6d6;
+pub const DIM: u32 = 0xffbfcbeb;
 pub const GOLD: u32 = 0xfff2b24c;
 pub const WARN: u32 = 0xffffd478;
 pub const BAD: u32 = 0xffff6b78;
@@ -63,7 +63,7 @@ pub fn frame(c:&mut dyn GuiCanvas,[x,y,w,h]:Rect) -> Result<(),GuiDrawError> {
     c.fill_gradient([x+1.0,y+1.0,w-2.0,h-2.0],PANEL,PANEL_END)?;
     c.fill([x+1.0,y+1.0,w-2.0,1.0],RIM)
 }
-pub fn header(c:&mut dyn GuiCanvas,[x,y,w,h]:Rect,tint:u32,clock:f32,reduce:bool,scenery:bool,arrival:f32) -> Result<(),GuiDrawError> {
+pub fn header(c:&mut dyn GuiCanvas,[x,y,w,h]:Rect,tint:u32,clock:f32,reduce:bool,scenery:bool,arrival:f32,rtl:bool) -> Result<(),GuiDrawError> {
     c.fill_gradient([x,y,w,h],PANEL,ROW_END)?;
     if scenery {
         c.scope(&[],Some([x,y,w,h]),&mut |c| {
@@ -79,7 +79,9 @@ pub fn header(c:&mut dyn GuiCanvas,[x,y,w,h]:Rect,tint:u32,clock:f32,reduce:bool
         })?;
     }
     let f=flicker(clock,reduce);
-    art(c,LANTERNS[f],[x+3.0,y+1.0,h*0.76,h-2.0],LIGHT);
+    let lantern_w=h*0.76;
+    let lantern_x=if rtl {x+w-lantern_w-3.0}else{x+3.0};
+    art(c,LANTERNS[f],[lantern_x,y+1.0,lantern_w,h-2.0],LIGHT);
     c.fill([x,y+h-1.0,w,1.0],GOLD)
 }
 pub fn field(c:&mut dyn GuiCanvas,[x,y,w,h]:Rect,search:bool) -> Result<(),GuiDrawError> {
@@ -103,6 +105,12 @@ pub struct Stop<'a> {
     pub selected:bool,pub tracked:bool,pub danger:bool,pub hover:bool,pub scenery:bool,
     pub reduce:bool,pub clock:f32,pub pop_age:f32,pub shake_age:f32,
 }
+// Reserve a fixed star slot, a readable distance slot and a separate arrow.
+fn stop_columns(w:f32, has_distance:bool) -> (f32,f32) {
+    let info=if has_distance {(w*0.36).clamp(38.0,58.0)} else {0.0};
+    let info_x=w-20.0-info;
+    (info_x,(info_x-34.0-if has_distance {12.0}else{0.0}).max(0.0))
+}
 pub fn stop(c:&mut dyn GuiCanvas,[x,y,w,h]:Rect,p:&Stop<'_>) -> Result<(),GuiDrawError> {
     let accent=if p.danger {BAD} else if p.selected {GOLD} else {RIM};
     c.fill([x,y,w,h-1.0],accent)?;
@@ -113,16 +121,17 @@ pub fn stop(c:&mut dyn GuiCanvas,[x,y,w,h]:Rect,p:&Stop<'_>) -> Result<(),GuiDra
     let tint=if p.danger {BAD}else{p.tint};
     well(c,[x+3.0+shake,y+1.0,24.0,h-3.0],p.icon,tint,glow(p.distance,p.clock,p.reduce));
     // All captions on illustrated rows are kept over dark wells or shaded strips.
-    let info=w.min(240.0)*0.27;
-    c.fill([x+w-info-22.0,y+4.0,info+1.0,h-9.0],SHADE)?;
-    let label_w=(w-info-54.0).max(0.0);
+    let (info_x,label_w)=stop_columns(w,p.distance.is_some());
+    // Shade the caption area, not the whole landscape, to keep both legible.
+    c.fill([x+29.0,y+1.0,label_w+4.0,h-3.0],0x90101730)?;
+    c.fill([x+info_x-11.0,y+4.0,w-info_x+7.0,h-9.0],SHADE)?;
     text(c,[x+31.0,y+1.0,label_w,11.0],p.name,LIGHT,None);
     if let Some([a,_,z])=p.position {
         let coords=tr("trail_coords","x %s  z %s",vec![Text::literal(a.to_string()),Text::literal(z.to_string())]);
         text(c,[x+31.0,y+11.0,label_w,11.0],&coords,DIM,None);
     }
-    if let Some(i)=p.arrow { art(c,ARROWS[i],[x+w-info-19.0,y+7.0,9.0,9.0],tint); }
-    if let Some(d)=p.distance {text(c,[x+w-info-8.0,y+5.0,info-15.0,14.0],&crate::distance_text(d),LIGHT,None);}
+    if let Some(i)=p.arrow { art(c,ARROWS[i],[x+info_x-10.0,y+7.0,9.0,9.0],INFO); }
+    if let Some(d)=p.distance {text(c,[x+info_x+1.0,y+5.0,w-info_x-21.0,14.0],&crate::distance_text(d),LIGHT,None);}
     let sx=x+w-16.0;let sy=y+6.0;let scale=pop(p.pop_age,p.reduce);
     let star=if p.favorite {"waylight:trail_star_on"}else{"waylight:trail_star_off"};
     let color=if p.favorite {WARN}else{DIM};
@@ -152,6 +161,14 @@ pub fn world_pose(distance:f64) -> (f64,f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn row_slots_keep_distance_and_star_apart() {
+        for w in [120.0,160.0,240.0,420.0] {
+            let (info,label)=stop_columns(w,true);
+            assert!(31.0+label<=info-10.0);
+            assert!(w-info-21.0>=37.0);
+            assert!(stop_columns(w,false).1>label);
+        }
+    }
     #[test] fn sectors_and_wrap() { for i in 0..8 {let a=i as f64*std::f64::consts::FRAC_PI_4;assert_eq!(bearing(a.sin(),a.cos()),Some(i));}assert_eq!(bearing(-0.001,1.0),Some(0));assert_eq!(bearing(0.0,0.0),None);assert_eq!(world_bearing(0.0,1.0,0.0),Some(0));assert_eq!(world_bearing(0.0,1.0,std::f64::consts::FRAC_PI_2),Some(6)); }
     #[test] fn states_and_budget_policies() {
         assert_eq!(glow(Some(60.0),0.0,false),112);assert_eq!(glow(Some(400.0),0.0,false),51);

@@ -1,6 +1,6 @@
 # Waylight
 
-`v0.8.0` · Client-only · **Starling v0.9.2 or v0.9.3 / Java 26.3**
+`v0.8.1` · Client-only · **Starling v0.9.2 or v0.9.3 / Java 26.3**
 
 Waylight keeps personal waypoints visible through terrain, with a soft depth-tested beam nearby when clear. Markers share the same tint and 12 pixel icons in the world, list, and designer: pin, home, flag, gem, loot, skull, cross, mine, portal, bed, sword, and tree. Your latest death is a red cross. A tracked point shows its name and distance by default, and a small arrow points toward it when it leaves the screen. Other names appear when aimed at.
 
