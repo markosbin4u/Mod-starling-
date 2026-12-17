@@ -63,7 +63,7 @@ pub fn frame(c:&mut dyn GuiCanvas,[x,y,w,h]:Rect) -> Result<(),GuiDrawError> {
     c.fill_gradient([x+1.0,y+1.0,w-2.0,h-2.0],PANEL,PANEL_END)?;
     c.fill([x+1.0,y+1.0,w-2.0,1.0],RIM)
 }
-pub fn header(c:&mut dyn GuiCanvas,[x,y,w,h]:Rect,tint:u32,clock:f32,reduce:bool,scenery:bool,arrival:f32,rtl:bool) -> Result<(),GuiDrawError> {
+pub fn header(c:&mut dyn GuiCanvas,[x,y,w,h]:Rect,tint:u32,clock:f32,reduce:bool,scenery:bool,(arrival,rtl):(f32,bool)) -> Result<(),GuiDrawError> {
     c.fill_gradient([x,y,w,h],PANEL,ROW_END)?;
     if scenery {
         c.scope(&[],Some([x,y,w,h]),&mut |c| {

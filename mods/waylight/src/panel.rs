@@ -277,7 +277,7 @@ impl ScreenWidget for Panel {
         }
         let _=draw.draw_gui(&mut |c| {
             trail::frame(c,[x,y+hh,w,h-hh])?;
-            trail::header(c,[hx,hy,hw,hh],tracked,clock,s.reduce,s.scenery,trail::intro(self.opened.elapsed().as_secs_f32(),s.reduce),rtl)?;
+            trail::header(c,[hx,hy,hw,hh],tracked,clock,s.reduce,s.scenery,(trail::intro(self.opened.elapsed().as_secs_f32(),s.reduce),rtl))?;
             trail::field(c,self.layout.search,true)?;
             if hw>=125.0 && confirming.is_none() {
                 let pill=(host.text_width(&range) as f32+8.0).clamp(46.0,hw*0.46);
