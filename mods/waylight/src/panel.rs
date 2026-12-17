@@ -157,7 +157,7 @@ fn apply(action: Action, state: &Mutex<State>, view: &Mutex<View>, rows: usize, 
         }
         Action::Delete => {
             if let Some(id) = v.selected {
-                if v.confirm.is_some_and(|(pending,start)| pending==id && !expired(start)) {
+                if core::confirm_delete(v.confirm.map(|(pending,start)| (pending,start.elapsed().as_secs_f32())),id) {
                     v.failed = !s.change(|marks| { marks.retain(|m| m.id != id); true });
                     if !v.failed { v.selected = None; }
                     v.confirm = None;
@@ -269,10 +269,11 @@ impl ScreenWidget for Panel {
         let selected=v.selected.and_then(|id| s.marks.iter().find(|m| m.id==id));
         let confirming=v.confirm.filter(|(_,t)| !expired(*t)).and_then(|(id,_)| marks.iter().find(|m| m.id==id));
         let title=if let Some(m)=confirming { tr("confirm_named","Delete %s?",vec![mark_name(m)]) } else { words("title","Waylight") };
+        let range=tr("range","%s–%s of %s",vec![Text::literal(if marks.is_empty() {0} else {first+1}.to_string()),Text::literal((first+self.layout.rows).min(marks.len()).to_string()),Text::literal(marks.len().to_string())]);
         let status=if v.failed || s.error { words("failed","Not saved: check the profile, name or waypoint limit") }
             else if s.muted { words("muted","All markers hidden · press Mute to restore") }
             else if selected.is_none() { words("pick_row","Select a waypoint") }
-            else { tr("range","%s–%s of %s",vec![Text::literal(if marks.is_empty() {0} else {first+1}.to_string()),Text::literal((first+self.layout.rows).min(marks.len()).to_string()),Text::literal(marks.len().to_string())]) };
+            else { range.clone() };
         let tracked=s.tracked.and_then(|id| s.marks.iter().find(|m| m.id==id)).map_or(ACCENT,|m| 0xff000000|mark_rgb(m));
         self.painted.fill(None);
         for (i,m) in marks.iter().skip(first).take(self.layout.rows+1).enumerate() {
@@ -290,6 +291,9 @@ impl ScreenWidget for Panel {
                 if let Some(m)=selected && hw>=220.0 {
                     let _=sprite(c,mark_icon(m),[hx+hw-19.0,hy+4.0,14.0,14.0],0xff000000|mark_rgb(m));
                 }
+            }
+            if hw >= 228.0 && selected.is_none() && !s.muted && !s.error && !v.failed {
+                clipped_text(c,[hx+hw-58.0,hy+5.0,56.0,14.0],&range,DIM);
             }
             let _=c.blit_sprite("waylight:moss_left",[x,y+h-18.0,18.0,18.0],None,0xffffffff,Blend::Textured);
             let _=c.blit_sprite("waylight:moss_right",[x+w-18.0,y+h-18.0,18.0,18.0],None,0xffffffff,Blend::Textured);
@@ -343,13 +347,13 @@ impl ScreenWidget for Panel {
     fn mouse_dragged(&mut self, _: &mut dyn ClientHost, at: [f32;2], button: i32, _: [f32;2], _: u32) -> bool {
         let Some(d)=&mut self.drag else {return false};
         if button!=0 {return false}
-        d.moved |= (d.start[0]-at[0]).hypot(d.start[1]-at[1])>=5.0;
+        d.moved |= core::is_drag(d.start,at);
         if d.moved {
             d.step=((d.last-at[1])/ROW).clamp(-1.2,1.2);
             d.last=at[1]; d.time=Instant::now();
             let mut v=lock(&self.view);
-            let max=v.count.saturating_sub(v.rows) as f32;
-            v.offset=(d.offset+(d.start[1]-at[1])/ROW).clamp(0.0,max);
+            let max=v.count.saturating_sub(v.rows);
+            v.offset=core::drag_target(d.offset,(d.start[1]-at[1])/ROW,max);
             v.confirm=None;
         }
         true
@@ -359,11 +363,11 @@ impl ScreenWidget for Panel {
         let Some(d)=self.drag.take() else { return false; };
         let mut s=lock(&self.state);
         let mut v=lock(&self.view);
-        let moved=d.moved || (d.start[0]-at[0]).hypot(d.start[1]-at[1])>=5.0;
+        let moved=d.moved || core::is_drag(d.start,at);
         if moved {
             if !s.reduce && d.time.elapsed()<Duration::from_millis(120) {
-                let max=v.count.saturating_sub(v.rows) as f32;
-                v.offset=(v.offset+d.step*1.6).clamp(0.0,max);
+                let max=v.count.saturating_sub(v.rows);
+                v.offset=core::drag_target(v.offset,d.step*1.6,max);
             }
             v.confirm=None;
         } else if contains(self.layout.list,at) && let Some(&(id,_))=self.painted.iter().flatten().find(|(_,y)| at[1]>=*y && at[1]<*y+ROW) {
@@ -419,11 +423,11 @@ pub fn mount_editor(host: &dyn ClientHost, state: Arc<Mutex<State>>, [width,heig
     let draft=Arc::new(Mutex::new(draft));
     widgets.add_widget(Box::new(Editor {rect,draft:Arc::clone(&draft)}));
     let field=Arc::clone(&draft);
-    let field_id=widgets.add_text_field(TextField::new([x+7.0,y+24.0,w-14.0,15.0],48).value(initial)
+    let field_id=widgets.add_text_field(TextField::new([x+7.0,y+24.0,w-14.0,15.0],24).value(initial)
         .hint(words("name_hint","Waypoint name")).on_change(move |name,host| {
             let (id,valid)={
                 let mut d=lock(&field);
-                d.name=core::clean_name(name);
+                d.name=core::valid_name(name).unwrap_or_default();
                 d.failed=false;
                 (d.save,!d.name.is_empty())
             };
@@ -522,7 +526,7 @@ mod tests {
                 assert!(!overlaps(r,[size[0]-70.0,0.0,70.0,16.0]));
             }
             for r in l.buttons.into_iter().chain([l.search]) {assert!(!overlaps(r,l.list));}
-            assert!(ROW >= 22.0);
+            assert!(l.list[3] / l.rows as f32 >= 22.0);
         }
     }
 }

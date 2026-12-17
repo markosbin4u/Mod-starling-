@@ -18,6 +18,7 @@ import tempfile
 import tomllib
 import unittest
 import zipfile
+import zlib
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -1321,6 +1322,53 @@ class ColossusGateTests(unittest.TestCase):
 
 
 class WaylightGateTests(unittest.TestCase):
+    def test_icon_pngs_and_bitmap_font_match_rust_stencils(self) -> None:
+        mod = ROOT / "mods" / "waylight"
+        assets = mod / "assets" / "waylight"
+        rust = (mod / "src" / "icons.rs").read_text(encoding="utf-8")
+        names = re.findall(r'"waylight:(icon_[a-z]+)"', rust)
+        rows = re.findall(r'^\s*"([.OHWS]{16})",$', rust, re.M)
+        self.assertEqual(len(names), 12)
+        self.assertEqual(len(rows), 16 * len(names))
+        palette = {".": bytes(4), "O": bytes.fromhex("10141cff"), "H": bytes.fromhex("ffffffff"),
+                   "W": bytes.fromhex("d6dce4ff"), "S": bytes.fromhex("96a0afff")}
+
+        def pixels(path: Path, w: int, h: int) -> list[bytes]:
+            data = path.read_bytes()
+            self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+            pos, packed, done = 8, bytearray(), False
+            while pos < len(data):
+                n, tag = struct.unpack_from(">I4s", data, pos)
+                body = data[pos + 8:pos + 8 + n]
+                self.assertEqual(zlib.crc32(tag + body), struct.unpack_from(">I", data, pos + 8 + n)[0])
+                if tag == b"IHDR":
+                    self.assertEqual(struct.unpack(">IIBBBBB", body), (w, h, 8, 6, 0, 0, 0))
+                elif tag == b"IDAT":
+                    packed.extend(body)
+                elif tag == b"IEND":
+                    done = True
+                pos += n + 12
+            self.assertTrue(done)
+            raw = zlib.decompress(packed)
+            stride = w * 4 + 1
+            self.assertEqual(len(raw), h * stride)
+            self.assertEqual(raw[::stride], bytes(h))
+            return [raw[y * stride + 1:(y + 1) * stride] for y in range(h)]
+
+        font = json.loads((assets / "font" / "icons.json").read_text(encoding="utf-8"))["providers"][0]
+        self.assertEqual((font["type"], font["file"], font["height"], font["ascent"]),
+                         ("bitmap", "waylight:font/icons.png", 16, 15))
+        self.assertEqual([len(row) for row in font["chars"]], [6, 6])
+        self.assertEqual(list(map(ord, "".join(font["chars"]))), list(range(0xE000, 0xE00C)))
+        atlas = pixels(assets / "textures" / "font" / "icons.png", 96, 32)
+        for i, name in enumerate(names):
+            expected = [b"".join(palette[c] for c in row) for row in rows[i * 16:(i + 1) * 16]]
+            image = pixels(assets / "textures" / "gui" / "sprites" / f"{name}.png", 16, 16)
+            self.assertEqual(image, expected, name)
+            self.assertEqual(image, [atlas[i // 6 * 16 + y][i % 6 * 64:(i % 6 + 1) * 64] for y in range(16)], name)
+            self.assertIn(0, b"".join(image)[3::4], name)
+            self.assertIn(255, b"".join(image)[3::4], name)
+
     def test_dialog_locales_cover_labels_and_command_feedback(self) -> None:
         mod = ROOT / "mods" / "waylight"
         lang = mod / "assets" / "waylight" / "lang"

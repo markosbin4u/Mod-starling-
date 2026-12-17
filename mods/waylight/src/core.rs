@@ -29,6 +29,11 @@ pub fn clean_name(value: &str) -> String {
     value.chars().filter(|c| !c.is_control() && !matches!(c, '§' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')).take(24).collect::<String>().trim().to_owned()
 }
 
+pub fn valid_name(value: &str) -> Option<String> {
+    let clean=clean_name(value);
+    (!clean.is_empty() && clean==value.trim()).then_some(clean)
+}
+
 pub fn profile_ok(value: &str) -> bool {
     !value.is_empty() && value.len() <= 32 && value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
@@ -152,6 +157,18 @@ pub fn scroll_step(current: f32, target: f32, max: f32, dt: f32) -> f32 {
     else { (current+(target-current)*(1.0-(-14.0*dt.clamp(0.0,0.1)).exp())).clamp(0.0,max) }
 }
 
+pub fn is_drag(start: [f32;2], end: [f32;2]) -> bool {
+    (start[0]-end[0]).hypot(start[1]-end[1]) >= 5.0
+}
+
+pub fn drag_target(offset: f32, delta_rows: f32, max: usize) -> f32 {
+    (offset+delta_rows).clamp(0.0,max as f32)
+}
+
+pub fn confirm_delete(pending: Option<(u32, f32)>, selected: u32) -> bool {
+    pending.is_some_and(|(id,seconds)| id==selected && (0.0..3.0).contains(&seconds))
+}
+
 pub fn aim_score(camera: [f64; 3], forward: [f32; 3], mut icon: [f64; 3]) -> f64 {
     icon[1] += 0.5;
     let length = distance(camera, icon);
@@ -183,6 +200,9 @@ mod tests {
         assert_eq!(decode("WAYLIGHT1\n1\toverworld\t10\t64\t0\t0\t1\tالبيت\n"), Some(vec![mark(1, 10)]));
         assert!(profile_ok("My-world_2") && !profile_ok("../world"));
         assert_eq!(clean_name("\tالبيت\n"), "البيت");
+        assert_eq!(valid_name(" البيت "),Some("البيت".into()));
+        assert_eq!(valid_name("   "),None);
+        assert_eq!(valid_name("a§b"),None);
     }
     #[test]
     fn roster_holds_close_rivals_then_replaces_after_grace() {
@@ -233,6 +253,13 @@ mod tests {
         let s=scroll_step(0.0,3.0,5.0,0.016);
         assert!(s>0.0 && s<3.0);
         assert_eq!(scroll_step(4.0,9.0,1.0,0.1),1.0);
+        assert!(!is_drag([0.0;2],[3.0,3.0]));
+        assert!(is_drag([0.0;2],[3.0,4.0]));
+        assert_eq!(drag_target(1.0,3.8,4),4.0);
+        assert_eq!(drag_target(1.0,-3.8,4),0.0);
+        assert!(confirm_delete(Some((1,2.99)),1));
+        assert!(!confirm_delete(Some((1,3.0)),1));
+        assert!(!confirm_delete(Some((2,0.1)),1));
     }
     #[test]
     fn aim_uses_icon_center_and_rejects_targets_behind_camera() {

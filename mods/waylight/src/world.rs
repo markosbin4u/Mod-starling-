@@ -49,6 +49,7 @@ impl World {
         if state.muted || self.dimension != host.dimension() { return; }
         let camera = ev.view.camera_position();
         let forward = ev.view.camera_forward();
+        let dimensions = host.window_size().zip(host.gui_scale()).map(|(px,scale)| px.map(|v| v.div_ceil(scale.max(1)) as f32));
         let up = ev.view.camera_up().map(f64::from);
         let left = ev.view.camera_left().map(f64::from);
         let fraction = self.tick.map_or(1.0, |at| at.elapsed().as_secs_f32()*20.0).min(1.0);
@@ -74,7 +75,8 @@ impl World {
             }
             let at = core::icon_anchor(camera,anchor);
             let center = [at[0],at[1]+0.5,at[2]];
-            let centred = host.project(center).is_some_and(|p| p[0].abs()<0.065 && p[1].abs()<0.11);
+            let centred = host.project(center).zip(dimensions).is_some_and(|(p,size)|
+                (p[0]*size[0]*0.5).hypot(p[1]*size[1]*0.5) <= 12.0);
             let pulse = if track && !state.reduce { 1.0+0.035*((host.gui_ticks() as f32+fraction)*0.12).sin() } else { 1.0 };
             let unit = d.clamp(4.0,48.0)*f64::from(state.marker_scale*pulse*if track {1.12} else {1.0});
             let index = crate::mark_icon(m);
@@ -105,7 +107,7 @@ fn draw_stamp(ev: &mut SubmitCustomGeometryEvent<'_>, index: usize, p: &Stamp) {
     let mut quads = [WorldQuad::new([[0.0;3];4],0,WorldDepth::ThroughWalls);256];
     for (q,t) in quads.iter_mut().zip(tiles) {
         let [r,g,b,_] = t.rgb.map(u32::from);
-        let color = (r*((p.rgb>>16)&255)/255)<<16 | (g*((p.rgb>>8)&255)/255)<<8 | (b*(p.rgb&255)/255);
+        let color = ((r*((p.rgb>>16)&255)/255)<<16) | ((g*((p.rgb>>8)&255)/255)<<8) | (b*(p.rgb&255)/255);
         *q = WorldQuad::new([vertex(t.x,t.y),vertex(t.x,t.y+t.h),vertex(t.x+t.w,t.y+t.h),vertex(t.x+t.w,t.y)],((p.alpha*255.0) as u32)<<24 | color,WorldDepth::ThroughWalls);
     }
     let _ = ev.draw.quads(&quads[..tiles.len()]);
