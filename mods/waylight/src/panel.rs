@@ -22,7 +22,7 @@ impl Layout {
         let w = (width - if narrow { 8.0 } else { 76.0 }).min(368.0);
         let room = height - 16.0;
         if w < 144.0 || room < 107.0 { return None; }
-        let extra = if height >= 145.0 {14.0} else {0.0};
+        let extra = if height >= 210.0 {14.0} else if height >= 145.0 {11.0} else {0.0};
         let rows = (((room - 84.0 - extra) / ROW).floor() as usize).clamp(1, 6);
         let h = 84.0 + extra + rows as f32 * ROW;
         let x = if narrow { (width-w)*0.5 } else { ((width-w)*0.5).max(70.0) };
@@ -46,12 +46,23 @@ pub fn tick(host: &mut dyn ClientHost, state: &Mutex<State>) {
     if host.mod_screen() != Some(ID) { return; }
     let dashboard = lock(state).dashboard.as_ref().and_then(std::sync::Weak::upgrade);
     if let Some(view) = dashboard {
+        let s=lock(state);
+        let reduce=s.reduce;
+        let empty=s.marks.is_empty();
+        drop(s);
         let mut v = lock(&view);
+        let new_button=v.controls.iter().find_map(|(a,id)|matches!(a,Action::Add).then_some(*id));
         if v.confirm.is_some_and(|(_,at)| expired(at)) {
             v.confirm = None;
             drop(v);
             sync_controls(host,state,&view);
+        } else {
+            drop(v);
         }
+        let pulse=trail::new_pulse(host.gui_ticks(),empty,reduce);
+        if let (Some(id),Some(w))=(new_button,host.screen_widgets())
+            && w.child(id).is_some_and(|child|(child.alpha-pulse).abs()>0.02)
+        {w.set_alpha(id,pulse); }
     }
 }
 
@@ -180,20 +191,32 @@ fn apply(action: Action, state: &Mutex<State>, view: &Mutex<View>, rows: usize, 
     sync_controls(host, state, view);
 }
 
-fn filtered<'a>(state: &'a State, view: &View, host: &dyn ClientHost) -> Vec<&'a core::Mark> {
-    let dim = host.dimension();
-    let origin = host.local_player().and_then(|p| p.entity().position(host));
-    let death_name = host.text_string(&words("last_death", "Last death")).to_lowercase();
-    let mut marks: Vec<_> = state.marks.iter().rev().filter(|m| {
-        let name = if m.id == DEATH_ID && m.name == "RIP" { death_name.clone() } else { m.name.to_lowercase() };
-        (view.scope != 1 || m.dimension == dim) && (view.scope != 2 || m.favorite) && name.contains(&view.query)
-    }).collect();
-    if view.order == 1 {
-        let distance = |m: &core::Mark| if m.dimension == dim { origin.map_or(f64::INFINITY, |p| core::distance(p, m.anchor())) } else { f64::INFINITY };
-        marks.sort_by(|a,b| distance(a).total_cmp(&distance(b)));
+struct Filtered<'a> { rows: [Option<&'a core::Mark>;core::MAX_MARKS+1], count:usize }
+impl<'a> Filtered<'a> {
+    fn len(&self)->usize {self.count}
+    fn is_empty(&self)->bool {self.count==0}
+    fn iter(&self)->impl Iterator<Item=&'a core::Mark>+'_ {self.rows[..self.count].iter().flatten().copied()}
+}
+fn filtered<'a>(state: &'a State, view: &View, host: &dyn ClientHost) -> Filtered<'a> {
+    let dim=host.dimension();
+    let mut out=Filtered {rows:[None;core::MAX_MARKS+1],count:0};
+    let death_name=(!view.query.is_empty()).then(||host.text_string(&words("last_death","Last death")));
+    for m in state.marks.iter().rev() {
+        if (view.scope==1 && m.dimension!=dim) || (view.scope==2 && !m.favorite) {continue;}
+        let name=if m.id==DEATH_ID && m.name=="RIP" {death_name.as_deref().unwrap_or(&m.name)} else {&m.name};
+        if !trail::contains_folded(name,&view.query) {continue;}
+        out.rows[out.count]=Some(m);out.count+=1;
     }
-    if view.order == 2 { marks.sort_by_cached_key(|m| m.name.to_lowercase()); }
-    marks
+    if view.order!=0 {
+        let origin=host.local_player().and_then(|p|p.entity().position(host));
+        let rank=|m:&core::Mark| if m.dimension==dim {origin.map_or(f64::INFINITY,|p|core::distance(p,m.anchor()))}else{f64::INFINITY};
+        out.rows[..out.count].sort_unstable_by(|a,b| match (a,b) {
+            (Some(a),Some(b)) if view.order==1 =>rank(a).total_cmp(&rank(b)).then(a.id.cmp(&b.id)),
+            (Some(a),Some(b))=>a.name.chars().flat_map(char::to_lowercase).cmp(b.name.chars().flat_map(char::to_lowercase)).then(a.id.cmp(&b.id)),
+            _=>std::cmp::Ordering::Equal,
+        });
+    }
+    out
 }
 
 struct Panel {
@@ -254,7 +277,7 @@ impl ScreenWidget for Panel {
         }
         let _=draw.draw_gui(&mut |c| {
             trail::frame(c,[x,y+hh,w,h-hh])?;
-            trail::header(c,[hx,hy,hw,hh],tracked,clock,s.reduce,s.scenery)?;
+            trail::header(c,[hx,hy,hw,hh],tracked,clock,s.reduce,s.scenery,trail::intro(self.opened.elapsed().as_secs_f32(),s.reduce))?;
             trail::field(c,self.layout.search,true)?;
             if hw>=125.0 && confirming.is_none() {
                 let pill=54.0;
@@ -285,7 +308,7 @@ impl ScreenWidget for Panel {
                     let arrow=camera.as_ref().filter(|_|same).and_then(|cam| {
                         let delta:[f64;3]=std::array::from_fn(|i| a[i]-cam.position[i]);
                         let yaw=f64::from(cam.yaw).to_radians();
-                        trail::bearing(-delta[0]*yaw.cos()-delta[2]*yaw.sin(),-delta[0]*yaw.sin()+delta[2]*yaw.cos())
+                        trail::world_bearing(delta[0],delta[2],yaw)
                     });
                     let name=mark_name(m);
                     trail::stop(c,[lx,*by,lw,ROW],&trail::Stop {

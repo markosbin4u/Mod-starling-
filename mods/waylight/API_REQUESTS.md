@@ -1,13 +1,15 @@
-# Sunrise Mod API requests
+# Sunrise API requests — Waylight Lantern Trail
 
-No required item is wholly blocked on this pin: the HUD hook, projection, font styling and through-wall world quads are available. The following issue covers the remaining partial fade behavior; the implementation does not try to bypass it.
+## Mod API: expose a mounted button's held-pressed visual state
 
-## Mod API: allow a uniform opacity on both passes of a world name tag
+Starling 0.9.2, Sunrise API 0.2. `ButtonSprites` provides normal, highlighted and disabled art. A mod cannot supply a distinct held-pressed sprite while retaining the native touch, keyboard, controller and narration behavior. Waylight keeps native buttons and uses the three supported visual states.
 
-**Starling:** v0.9.2, game 26.3, Sunrise `4dd63858a1eba1ab8d52d0f5d8912eeff2ea14ef`.
+Please add an optional `pressed` sprite (or a read-only control state) with the visual state active only while a pointer/key is held on an enabled button. Default to the existing highlighted/normal sprite when it is omitted. Verify touch down/up, cancellation after dragging outside, keyboard/controller activation, and that disabled controls never show the pressed sprite.
 
-**Problem:** `WorldDrawContext::name_tag` with `see_through=true` emits a front copy with hard-coded alpha `0xFF`, and a second through-wall copy controlled by `NameTagOptions::with_faded_alpha`. Reducing `faded_alpha` does not fade a label on a visible surface. With a backdrop, its opacity is also independent. A through-wall custom-font marker therefore has to swap to rectangle geometry when dimming. A text label cannot make the same swap without reimplementing text shaping and layout.
+## Mod API: animate a screen widget group without misaligning its hit targets
 
-**Request:** Add a backward-compatible `NameTagOptions::with_opacity(alpha: u8)` or equivalent global multiplier. Apply it to both text passes and the backdrop, while preserving the player's usual background opacity and the existing faded-copy behavior at the default value. At zero, skip submission without emitting visible geometry. Keep current callers unchanged unless they opt in.
+Allow a screen-owned group of native mounted controls and custom paint to share a small entrance translation and opacity. The group should share clipping with its visual bounds and automatically inverse-transform pointer hit testing. Absent that capability, Waylight animates header art without moving native controls.
 
-**Acceptance test:** Draw a see-through name tag and custom-font glyph in front of and behind a wall. At opacity 255 both match current output, at 128 both passes and the backdrop visibly dim, and at 0 neither pass appears. Include custom font and localized text in the test.
+## Mod API: support a uniform opacity on both name-tag passes
+
+The through-wall name-tag path has an opaque depth-tested copy and a separately faded copy. Please expose an optional opacity affecting both copies, plus the backdrop when enabled, preserving defaults. Waylight uses one through-wall quad stamp at all opacities to avoid a glyph-to-stamp pop, and separately draws readable names with a light shadow.

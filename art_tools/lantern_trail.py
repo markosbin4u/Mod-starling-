@@ -82,6 +82,9 @@ for kind,colors in {'overworld':['323c68','51547c','b7796e','ffc281'], 'nether':
  if kind=='overworld':
   for x,y in [(27,16),(57,14),(111,16)]:
    for k in range(5):box(a,x-k//2,y-7+k,k//2*2+1,1,rgba('182d42'))
+ if kind=='nether':
+  for x,h in [(42,12),(70,15),(106,11)]:
+   box(a,x,0,7,h-3,rgba('24162d'));box(a,x+1,h-3,5,3,rgba('24162d'));put(a,x+3,h,rgba('24162d'))
  if kind=='end':
   for x in [64,96]:box(a,x,6-(x%3),3,10,rgba('1a1832'))
  if kind in ('nether','end'):

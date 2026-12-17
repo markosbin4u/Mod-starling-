@@ -27,6 +27,21 @@ pub fn bearing(right:f64, ahead:f64) -> Option<usize> {
     if !right.is_finite() || !ahead.is_finite() || right.hypot(ahead)<0.01 { return None; }
     Some(((right.atan2(ahead)/std::f64::consts::FRAC_PI_4).round() as i32).rem_euclid(8) as usize)
 }
+pub fn world_bearing(x:f64,z:f64,yaw:f64)->Option<usize> {
+    bearing(-x*yaw.cos()-z*yaw.sin(),-x*yaw.sin()+z*yaw.cos())
+}
+pub fn contains_folded(label:&str,needle:&str)->bool {
+    needle.is_empty() || label.char_indices().any(|(i,_)| {
+        let mut rest=label[i..].chars().flat_map(char::to_lowercase);
+        needle.chars().all(|c|rest.next()==Some(c))
+    })
+}
+pub fn intro(seconds:f32,reduce:bool)->f32 {
+    if reduce {1.0}else{core::smoothstep(seconds/0.20)}
+}
+pub fn new_pulse(tick:i32,empty:bool,reduce:bool)->f32 {
+    if empty && !reduce {0.93+0.07*(tick as f32*0.12).sin()}else{1.0}
+}
 pub fn glow(distance:Option<f64>, clock:f32, reduce:bool) -> u8 {
     match distance { Some(d) if d<60.0 => if reduce {178} else {(188.0+34.0*(clock*0.18).sin()) as u8}, Some(d) if d<400.0 => 112, _=>51 }
 }
@@ -48,16 +63,21 @@ pub fn frame(c:&mut dyn GuiCanvas,[x,y,w,h]:Rect) -> Result<(),GuiDrawError> {
     c.fill_gradient([x+1.0,y+1.0,w-2.0,h-2.0],PANEL,PANEL_END)?;
     c.fill([x+1.0,y+1.0,w-2.0,1.0],RIM)
 }
-pub fn header(c:&mut dyn GuiCanvas,[x,y,w,h]:Rect,tint:u32,clock:f32,reduce:bool,scenery:bool) -> Result<(),GuiDrawError> {
+pub fn header(c:&mut dyn GuiCanvas,[x,y,w,h]:Rect,tint:u32,clock:f32,reduce:bool,scenery:bool,arrival:f32) -> Result<(),GuiDrawError> {
+    c.fill_gradient([x,y,w,h],PANEL,ROW_END)?;
     if scenery {
-        art(c,"waylight:trail_header",[x,y,w,h],LIGHT);
-        art(c,"waylight:trail_path",[x,y,w,h],tint);
+        c.scope(&[],Some([x,y,w,h]),&mut |c| {
+        let shifted=y+((1.0-arrival)*2.0).round();
+        art(c,"waylight:trail_header",[x,shifted,w,h],alpha(LIGHT,(arrival*255.0) as u8));
+        art(c,"waylight:trail_path",[x,shifted,w,h],alpha(tint,(arrival*255.0) as u8));
         for (i,(fx,fy)) in [(0.17,0.23),(0.58,0.23),(0.72,0.50)].into_iter().enumerate() {
             let phase=if reduce {0.0} else {clock*0.045+i as f32};
             let xx=(x+w*fx+3.0*phase.sin()).round();let yy=(y+h*fy+2.0*phase.cos()).round();
             c.fill([xx,yy,1.0,1.0],alpha(WARN,if reduce {149} else {(151.0+84.0*phase.sin()) as u8}))?;
         }
-    } else { c.fill_gradient([x,y,w,h],PANEL,ROW_END)?; }
+        Ok(())
+        })?;
+    }
     let f=flicker(clock,reduce);
     art(c,LANTERNS[f],[x+3.0,y+1.0,h*0.76,h-2.0],LIGHT);
     c.fill([x,y+h-1.0,w,1.0],GOLD)
@@ -115,7 +135,7 @@ pub fn stop(c:&mut dyn GuiCanvas,[x,y,w,h]:Rect,p:&Stop<'_>) -> Result<(),GuiDra
         for i in 0..8 {c.fill([x+31.0+(i as f32*5.0)+phase,y+h-2.0,2.0,1.0],tint)?;}
     }
     if p.selected && !p.reduce {
-        let glint=if flicker(p.clock,false)%2==0 {LIGHT}else{WARN};
+        let glint=if flicker(p.clock,false).is_multiple_of(2) {LIGHT}else{WARN};
         c.fill([x+28.0,y+1.0,1.0,1.0],glint)?;c.fill([x+w-3.0,y+h-3.0,1.0,1.0],glint)?;
     }
     Ok(())
@@ -132,12 +152,15 @@ pub fn world_pose(distance:f64) -> (f64,f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test] fn sectors_and_wrap() { for i in 0..8 {let a=i as f64*std::f64::consts::FRAC_PI_4;assert_eq!(bearing(a.sin(),a.cos()),Some(i));}assert_eq!(bearing(-0.001,1.0),Some(0));assert_eq!(bearing(0.0,0.0),None); }
+    #[test] fn sectors_and_wrap() { for i in 0..8 {let a=i as f64*std::f64::consts::FRAC_PI_4;assert_eq!(bearing(a.sin(),a.cos()),Some(i));}assert_eq!(bearing(-0.001,1.0),Some(0));assert_eq!(bearing(0.0,0.0),None);assert_eq!(world_bearing(0.0,1.0,0.0),Some(0));assert_eq!(world_bearing(0.0,1.0,std::f64::consts::FRAC_PI_2),Some(6)); }
     #[test] fn states_and_budget_policies() {
         assert_eq!(glow(Some(60.0),0.0,false),112);assert_eq!(glow(Some(400.0),0.0,false),51);
         assert_eq!(glow(Some(1.0),42.0,true),178);assert_eq!(flicker(12.0,true),0);
         assert_eq!(pop(3.0,false),1.3);assert_eq!(pop(6.0,false),1.0);assert_eq!(pop(3.0,true),1.0);
         assert_eq!(shake(6.0,false),0.0);assert_eq!(shake(1.0,true),0.0);
+        assert!(contains_folded("Garden البيت","den ال"));assert!(!contains_folded("Garden","denx"));
+        assert_eq!(intro(0.0,false),0.0);assert_eq!(intro(0.0,true),1.0);
+        assert!(new_pulse(0,true,false)<1.0);assert_eq!(new_pulse(0,true,true),1.0);
         assert!(!pager(4,4));assert!(pager(5,4));
         assert_eq!(world_pose(48.0),world_pose(300.0));assert_eq!(world_pose(0.3).1,0.0);assert_eq!(world_pose(3.0),(3.0,1.0));
         assert!(world_pose(1.0).0<1.0);
