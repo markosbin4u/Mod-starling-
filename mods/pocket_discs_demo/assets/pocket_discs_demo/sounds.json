@@ -1,0 +1,10 @@
+{
+  "track": {
+    "sounds": [
+      {
+        "name": "pocket_discs_demo:track",
+        "stream": true
+      }
+    ]
+  }
+}

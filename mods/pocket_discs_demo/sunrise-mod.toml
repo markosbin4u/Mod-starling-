@@ -1,0 +1,8 @@
+id = "pocket_discs_demo"
+name = "Pocket Discs"
+version = "0.1.0"
+api = "0.2"
+description = "A custom music disc for Starling 0.9.3 jukeboxes."
+authors = ["markosbin4u"]
+side = "both"
+capabilities = ["registries"]

@@ -9,7 +9,7 @@
     "package_format": ".smod (Sunrise API)",
     "upstream": "https://github.com/starling-client/starling"
   },
-  "count": 6,
+  "count": 7,
   "mods": [
     {
       "id": "colossus",
@@ -101,6 +101,31 @@
       "size": 8037,
       "sha256": "363533722bbb20289cfafa199da23e657d66f0e9f2cdd21ee357f57d37e2be9d",
       "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/infinite_trades.smod"
+    },
+    {
+      "id": "pocket_discs_demo",
+      "name": "Pocket Discs",
+      "version": "0.1.0",
+      "kind": "content",
+      "side": "both",
+      "license": "MIT",
+      "authors": [
+        "markosbin4u"
+      ],
+      "summary_en": "A custom music disc for Starling 0.9.3 jukeboxes.",
+      "features": [
+        "A custom track in the vanilla Jukebox",
+        "Starling 0.9.3 content package; no native Compile"
+      ],
+      "tags": [],
+      "status": "experimental",
+      "tested_on": "",
+      "source": "mods/pocket_discs_demo",
+      "readme": "mods/pocket_discs_demo/README.md",
+      "package": "dist/pocket_discs_demo.smod",
+      "size": 22824,
+      "sha256": "a3e57afec1b368db4d258a4ee01fab9647d23c180c57ea108f3b3d745fa99088",
+      "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/pocket_discs_demo.smod"
     },
     {
       "id": "schem_planner",

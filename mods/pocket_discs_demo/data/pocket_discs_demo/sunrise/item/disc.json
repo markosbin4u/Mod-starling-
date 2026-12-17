@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:music_disc_13",
+  "components": {
+    "minecraft:item_name": {
+      "text": "Pocket Chimes"
+    },
+    "minecraft:jukebox_playable": "pocket_discs_demo:track"
+  }
+}

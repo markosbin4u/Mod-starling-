@@ -9,6 +9,7 @@ Unless noted in the mod description, packages target **Starling v0.9.2** (`v0.9.
 | [Colossus](mods/colossus/README.md) | `colossus` | ⚙️ `Native` | `0.1.0` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/colossus.smod) |
 | [Frame Doctor](mods/frame_doctor/README.md) | `frame_doctor` | ⚙️ `Native` | `0.1.0` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/frame_doctor.smod) |
 | [Infinite Villager Trades](mods/infinite_trades/README.md) | `infinite_trades` | ⚙️ `Native` | `0.1.0` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/infinite_trades.smod) |
+| [Pocket Discs](mods/pocket_discs_demo/README.md) | `pocket_discs_demo` | 📦 `Content` | `0.1.0` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/pocket_discs_demo.smod) |
 | [Litematica](mods/schem_planner/README.md) | `schem_planner` | ⚙️ `Native` | `0.6.1` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
 | [Starling Essentials](mods/starling_essentials/README.md) | `starling_essentials` | ⚙️ `Native` | `0.1.0` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/starling_essentials.smod) |
 | [Waylight](mods/waylight/README.md) | `waylight` | ⚙️ `Native` | `0.8.3` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/waylight.smod) |
@@ -83,6 +84,28 @@ Unlimited villager and wandering trader trades: never out of stock, no demand pr
 | **Direct download** | [⬇️ `infinite_trades.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/infinite_trades.smod) |
 | **SHA-256** | `363533722bbb20289cfafa199da23e657d66f0e9f2cdd21ee357f57d37e2be9d` |
 | **Guide & source** | [`mods/infinite_trades/README.md`](mods/infinite_trades/README.md) · [`mods/infinite_trades/`](mods/infinite_trades/) |
+
+---
+
+## <img src="mods/pocket_discs_demo/icon.png" width="48" height="48" alt="Pocket Discs icon"> Pocket Discs
+
+`pocket_discs_demo` · v`0.1.0` · 📦 `Content` · `side = "both"` · MIT
+
+A custom music disc for Starling 0.9.3 jukeboxes.
+
+**Highlights**
+
+- A custom track in the vanilla Jukebox
+- Starling 0.9.3 content package; no native Compile
+
+| Field | Details |
+| --- | --- |
+| **Status** | 🧪 Experimental |
+| **Tags** | — |
+| **Package** | [`dist/pocket_discs_demo.smod`](dist/pocket_discs_demo.smod) (22,824 bytes) |
+| **Direct download** | [⬇️ `pocket_discs_demo.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/pocket_discs_demo.smod) |
+| **SHA-256** | `a3e57afec1b368db4d258a4ee01fab9647d23c180c57ea108f3b3d745fa99088` |
+| **Guide & source** | [`mods/pocket_discs_demo/README.md`](mods/pocket_discs_demo/README.md) · [`mods/pocket_discs_demo/`](mods/pocket_discs_demo/) |
 
 ---
 
