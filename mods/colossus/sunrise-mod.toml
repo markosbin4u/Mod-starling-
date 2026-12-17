@@ -1,0 +1,13 @@
+id = "colossus"
+name = "Colossus"
+version = "0.1.0"
+api = "0.2"
+description = "Structure blocks, scaled up for big builds, with phone-safe limits. Inspired by Huge Structure Blocks by SamB440 (LGPL-3.0) and Structure Block Unlimiter; an independent implementation for Starling, not affiliated with either. Settings and tested policy only on this SDK; vanilla limits are unchanged."
+authors = ["markosbin4u"]
+license = "LGPL-3.0-or-later"
+homepage = "https://example.com/colossus"
+side = "both"
+
+[native]
+game = "26.3"
+sunrise = "4dd63858a1eba1ab8d52d0f5d8912eeff2ea14ef"

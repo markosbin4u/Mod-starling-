@@ -1,0 +1,14 @@
+{
+  "providers": [
+    {
+      "type": "bitmap",
+      "file": "waylight:font/icons.png",
+      "height": 16,
+      "ascent": 15,
+      "chars": [
+        "\ue000\ue001\ue002\ue003\ue004\ue005",
+        "\ue006\ue007\ue008\ue009\ue00a\ue00b"
+      ]
+    }
+  ]
+}

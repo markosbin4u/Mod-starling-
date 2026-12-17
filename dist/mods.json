@@ -9,8 +9,33 @@
     "package_format": ".smod (Sunrise API)",
     "upstream": "https://github.com/starling-client/starling"
   },
-  "count": 3,
+  "count": 5,
   "mods": [
+    {
+      "id": "colossus",
+      "name": "Colossus",
+      "version": "0.1.0",
+      "kind": "native",
+      "side": "both",
+      "license": "LGPL-3.0-or-later",
+      "authors": [
+        "markosbin4u"
+      ],
+      "summary_en": "SDK-limited preview: bilingual structure settings; vanilla limits are unchanged.",
+      "features": [
+        "Five bilingual policy settings, inactive on the current SDK.",
+        "No replacement UI, custom payloads, or world changes."
+      ],
+      "tags": [],
+      "status": "experimental",
+      "tested_on": "Not tested on a device.",
+      "source": "mods/colossus",
+      "readme": "mods/colossus/README.md",
+      "package": "dist/colossus.smod",
+      "size": 23197,
+      "sha256": "673b29986f340b0eea7b6c14e4fbd33cf9e77c41384fb77fcf4f7cb5d0addc2c",
+      "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/colossus.smod"
+    },
     {
       "id": "frame_doctor",
       "name": "Frame Doctor",
@@ -117,6 +142,32 @@
       "size": 399430,
       "sha256": "4ea2be2acd43dd2dddd4f3d8ede8acfc4fd4fc30527a9170b122115308b67356",
       "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod"
+    },
+    {
+      "id": "waylight",
+      "name": "Waylight",
+      "version": "0.8.0",
+      "kind": "native",
+      "side": "client",
+      "license": "MIT",
+      "authors": [
+        "markosbin4u"
+      ],
+      "summary_en": "Local waypoints with soft beacon beams nearby, tiny distant markers and a touch dashboard.",
+      "features": [
+        "Soft color-coded beams within 72 blocks; small see-through diamonds at a distance.",
+        "Touch controls for adding, tracking, showing, coloring and deleting waypoints.",
+        "Local saves and manually named profiles; no payloads or server mod required."
+      ],
+      "tags": [],
+      "status": "experimental",
+      "tested_on": "Host SDK tests; phone rendering and touch require an in-game check.",
+      "source": "mods/waylight",
+      "readme": "mods/waylight/README.md",
+      "package": "dist/waylight.smod",
+      "size": 63848,
+      "sha256": "38c621b7ac65a1fbfa8c7f45b1278b9ad06ac275a5c14da1c35b4d7ab6e4e2f2",
+      "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/waylight.smod"
     }
   ]
 }

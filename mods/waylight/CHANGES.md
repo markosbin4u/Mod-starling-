@@ -1,0 +1,16 @@
+# Waylight 0.8.0 — Lantern Trail
+
+The branch's verified 0.7.1 source was used: neither the named concept nor the source archive was present in the attachment directory. The written brief guided the artwork. No Starling overlay coordinates were changed; header height adapts to available space.
+
+| Item | Status | Implementation and limits |
+|---|---|---|
+| 1. Illustrated header | DONE | `src/trail.rs:66–87`, `src/panel.rs:277–310`, `art_tools/lantern_trail.py`: dithered dusk, moon, hills, stars, tinted trail and signpost, four lantern frames, fireflies and shadowed bilingual header. Full-size at 214 px, abbreviated on compact screens. |
+| 2. Trail stops | DONE | `src/trail.rs:26–52,96–142`, `src/panel.rs:316–341`: tinted lantern wells, stepped distance glow, breathing, x/z, eight relative bearings, metric distance and illustrated favorite. No bearing or distance for another dimension. |
+| 3. Dimension scenery | DONE | `src/trail.rs:49–59,107–121`: four illustrated strips, ordered alpha fade, shaded captions. The separate List scenery toggle can turn them and the illustrated sky off. Reduce effects retains static art. |
+| 4. Animated states | PARTIAL | `src/trail.rs:36–47,66–87,106–142`, `src/panel.rs:363–382`: selected sparkle, tracked dotted trail, favorite pop, delete lantern shake and unchanged scroll physics. Only header art fades/rises; native controls and row hitboxes appear immediately so taps cannot be shifted or swallowed. |
+| 5. Flat controls | PARTIAL | `src/panel.rs:77–100,124–147,228–243`, `src/trail.rs:88–93`: flat pixel backgrounds for native normal, focus/hover and disabled states, icon labels on sufficiently wide buttons, unbordered search, and pager hidden for one page. Native ButtonSprites has no separate held-pressed sprite; preserved native input instead of replacing it. Close and Sort stay put when pager slots hide. |
+| 6. Campsite | DONE | `src/trail.rs:143–148`, `src/panel.rs:45–68,305–317`: starry campsite, four flame frames and reduced-motion-aware New pulse. Very short viewports have the text-only empty hint. |
+| 7. Editor | DONE | `src/panel.rs:396–500`, `src/trail.rs:91–142`: 2×6 lantern grid, gold selection borders, color orbs, flat search-style name field and buttons. The preview calls the same stop renderer as the list. |
+| 8. World polish | PARTIAL | `src/trail.rs:148–153`, `src/world.rs:71–117`: shrinks and fades below 3 m, lighter shadowed label, no font/quad transition. Chose one premerged through-wall stamp at every opacity to avoid the old size/baseline switch rather than claim exact parity for the engine font path. Font assets remain packaged. |
+| Art and budget | PARTIAL | `art_tools/lantern_trail.py`, `dist/ART_PREVIEW.png`, `src/trail.rs`, `src/panel.rs:194–223`: seeded, 16 colors per image, nearest-neighbor 6× review, small PNGs, bounded paint operations; fixed-size filtered row storage. Text formatting and SDK text objects still allocate visible strings. Layers stretch instead of UV tiling; no per-pixel fill loops. |
+| Build/save | DONE | `Cargo.toml`, `sunrise-mod.toml`, `src/lib.rs`, `src/core.rs`: version 0.8.0, same client pin and WAYLIGHT3 compatibility; no new mod-side dependency, I/O, or process. Separate 0.9.3 package built from the same source. |

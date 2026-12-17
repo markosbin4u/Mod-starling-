@@ -1,0 +1,9 @@
+# Waylight 0.8.0 verification
+
+No local Rust toolchain or game was available. Changed Rust was reviewed against the pinned SDK, then checked for trait signatures, imports, types and borrows. GitHub host CI supplies the actual Cargo builds, tests and strict Clippy. It is not a substitute for Android Compile or for the renderer/device check.
+
+- Pure tests: all eight bearing sectors and wrap, yaw-relative rotation, distance glow breakpoints, static effects, popup/shake/entrance endpoints, localized case folding, pager and near/far marker pose. Existing tests cover m/km boundaries, storage, scrolling, and all four requested viewport sizes.
+- Every generated sprite uses at most 16 RGBA colors. The seeded generator produces a nearest-neighbor 6× `dist/ART_PREVIEW.png` and asserts the palette budget. The existing pixel-parity test checks the preserved waypoint icon/atlas data and both locales have exactly the same keys and format arity.
+- The Nether strip was least convincing on the first review: the cave ceiling read as a red sky. Added three dark hanging columns and kept the bright lava strip out from under the captions. The final compact view still treats it as a silhouette rather than pushing more detail.
+- Per-frame budget from call sites, not a phone profile: at most seven submitted row bands including one clipped row, six sprite blits per row; header, empty state and search remain within the roughly 60-blit budget. The list filter uses fixed-capacity storage and no sort heap; text and formatting still allocate small values for visible rows. No per-pixel fill loops in the mod.
+- Phone checklist: dusk header and Arabic mirror; Overworld, Nether, End and fallback scenery; arrows as you turn; visible near/mid/far glow; star pop; selected and tracked row; empty campsite; editor and valid-name input; Arabic and English; swipe, wheel and pager; Reduce effects and List scenery independently on/off; near-world marker and its outline shadow.

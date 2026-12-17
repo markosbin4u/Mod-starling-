@@ -1,0 +1,9 @@
+[package]
+name = "mod-colossus"
+version = "0.1.0"
+edition = "2024"
+license = "LGPL-3.0-or-later"
+
+[dependencies]
+# Compile v2 stages this dependency against the SDK installed with Starling.
+sunrise-mod-api = { path = ".sunrise/sdk/api/crates/sunrise-mod-api" }

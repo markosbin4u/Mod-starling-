@@ -1,0 +1,12 @@
+Inspired by Huge Structure Blocks by SamB440 (LGPL-3.0) and Structure Block Unlimiter; an independent implementation for Starling, not affiliated with either.
+
+Huge Structure Blocks — copyright its original author SamB440 and contributors.
+https://github.com/SamB440/huge-structure-blocks
+Structure Block Unlimiter — KantraCity and contributors.
+https://github.com/KantraCity/Structure-Block-Unlimiter
+
+The Rust implementation was independently written from documented behavior;
+no upstream mod source is included or translated. This project is distributed
+under LGPL-3.0-or-later. LICENSE and LICENSE-GPL-3 contain the license texts.
+The included placeholder icon is reused from Frame Doctor in this repository
+(MIT; copyright markosbin4u); its original license is in LICENSE-ICON.

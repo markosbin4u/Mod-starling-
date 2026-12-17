@@ -1,0 +1,14 @@
+{
+  "colossus.name": "Colossus",
+  "colossus.settings.category": "Structure policy — not applied by this SDK",
+  "colossus.settings.size": "Maximum structure size",
+  "colossus.settings.size.tooltip": "128 is the phone default. Larger sizes may crash a phone; 512 cubed is over 134 million blocks. This SDK does not apply this setting.",
+  "colossus.settings.render": "Outline render distance",
+  "colossus.settings.render.tooltip": "Distance in blocks; target default 256. This SDK does not apply this setting.",
+  "colossus.settings.corner": "Corner search radius",
+  "colossus.settings.corner.tooltip": "0 follows the maximum structure size. This SDK does not apply this setting.",
+  "colossus.settings.warn": "Large-operation warning volume",
+  "colossus.settings.warn.tooltip": "Warn above this many blocks before saving or loading. This SDK does not apply this setting.",
+  "colossus.settings.cap": "Hard structure volume cap",
+  "colossus.settings.cap.tooltip": "Refuse operations above this many blocks. This SDK does not apply this setting."
+}
