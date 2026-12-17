@@ -271,8 +271,9 @@ fn run_command(state: &Mutex<State>, host: &mut dyn ClientHost, cmd: &CommandInv
         }
         _ => false,
     };
+    let needs_profile = state.path.is_none();
     drop(state);
-    let msg = if !ok && state.path.is_none() { profile_hint() } else if ok { words("saved", "Waypoint updated") } else { words("failed", "Not saved: check the profile, name or waypoint limit") };
+    let msg = if !ok && needs_profile { profile_hint() } else if ok { words("saved", "Waypoint updated") } else { words("failed", "Not saved: check the profile, name or waypoint limit") };
     let _ = host.chat_line(msg);
     i32::from(ok)
 }
