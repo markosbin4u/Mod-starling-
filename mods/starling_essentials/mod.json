@@ -1,0 +1,4 @@
+{
+  "status": "experimental",
+  "features": ["Homes, warps, spawn and teleport requests", "World-local saves and per-player kit cooldowns", "Eight-tab touch menu for Starling 0.9.3"]
+}

@@ -101,3 +101,16 @@ jobs:
         run: |
           python3 tools/build_waylight_093.py --check-sdk
           git diff --exit-code -- dist/starling-0.9.3/waylight.smod
+
+  essentials-starling-093:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: Check Essentials on the released Starling 0.9.3 SDK
+        run: python3 tools/check_essentials_093.py

@@ -1,0 +1,12 @@
+id = "starling_essentials"
+name = "Starling Essentials"
+version = "0.1.0"
+api = "0.2"
+description = "Starling 0.9.3 only: server-side travel, kits, player tools and a Starling touch command menu."
+authors = ["markosbin4u"]
+license = "MIT"
+side = "both"
+
+[native]
+game = "26.3"
+sunrise = "e8f7d1528fd3384287110e52b62f770e0bae0df6"

@@ -9,7 +9,7 @@
     "package_format": ".smod (Sunrise API)",
     "upstream": "https://github.com/starling-client/starling"
   },
-  "count": 5,
+  "count": 6,
   "mods": [
     {
       "id": "colossus",
@@ -142,6 +142,32 @@
       "size": 399430,
       "sha256": "4ea2be2acd43dd2dddd4f3d8ede8acfc4fd4fc30527a9170b122115308b67356",
       "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod"
+    },
+    {
+      "id": "starling_essentials",
+      "name": "Starling Essentials",
+      "version": "0.1.0",
+      "kind": "native",
+      "side": "both",
+      "license": "MIT",
+      "authors": [
+        "markosbin4u"
+      ],
+      "summary_en": "Starling 0.9.3 only: server-side travel, kits, player tools and a Starling touch command menu.",
+      "features": [
+        "Homes, warps, spawn and teleport requests",
+        "World-local saves and per-player kit cooldowns",
+        "Eight-tab touch menu for Starling 0.9.3"
+      ],
+      "tags": [],
+      "status": "experimental",
+      "tested_on": "",
+      "source": "mods/starling_essentials",
+      "readme": "mods/starling_essentials/README.md",
+      "package": "dist/starling_essentials.smod",
+      "size": 16431,
+      "sha256": "76a021dba7a62bb5ae1bc0855ec5454e7070cb07de5ede6ab01ca42e7a2f362e",
+      "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/starling_essentials.smod"
     },
     {
       "id": "waylight",

@@ -1,0 +1,5 @@
+{
+  "starling_essentials.settings.timeout": "Request timeout (seconds)",
+  "starling_essentials.settings.kit_wait": "Kit cooldown (seconds)",
+  "starling_essentials.settings.home_limit": "Homes per player"
+}

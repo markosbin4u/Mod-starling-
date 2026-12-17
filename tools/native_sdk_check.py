@@ -132,6 +132,7 @@ def discover_native_mods(root: Path = ROOT, pin: Pin | None = None, only: list[s
     mods_root = root / "mods"
     wanted = set(only or [])
     found: list[NativeMod] = []
+    overrides = json.loads((root / "starling.json").read_text(encoding="utf-8")).get("mod_targets", {})
     for manifest_path in sorted(mods_root.glob("*/sunrise-mod.toml")):
         mod_dir = manifest_path.parent
         manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
@@ -141,6 +142,10 @@ def discover_native_mods(root: Path = ROOT, pin: Pin | None = None, only: list[s
         mod_id = str(manifest.get("id", ""))
         if mod_id != mod_dir.name:
             raise CheckError(f"{manifest_path}: id {mod_id!r} does not match folder {mod_dir.name!r}")
+        if mod_id in overrides and overrides[mod_id]["commit"] != pin.commit and mod_id not in wanted:
+            if native.get("sunrise") != overrides[mod_id]["commit"] or native.get("game") != overrides[mod_id]["game"]:
+                raise CheckError(f"mods/{mod_id}: native pin does not match its explicit alternate target")
+            continue  # Checked by that target's workflow job.
         if str(native.get("sunrise", "")).lower() != pin.commit:
             raise CheckError(
                 f"mods/{mod_id}/sunrise-mod.toml pins sunrise {native.get('sunrise')!r}, "
