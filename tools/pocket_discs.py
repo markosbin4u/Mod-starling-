@@ -111,6 +111,19 @@ def convert(source: Path, work: Path, ffmpeg: str) -> tuple[bytes, float]:
     return ogg.read_bytes(), length
 
 
+def build_package(source: Path, work: Path, slug: str, title: str, color: str, ffmpeg: str) -> tuple[bytes, float]:
+    ns, title = track_id(slug), title_text(title)
+    if color not in COLORS:
+        raise ValueError("Invalid disc color")
+    ogg, duration = convert(source, work, ffmpeg)
+    project = work / ns
+    write_project(project, title, color, ogg, duration)
+    files, _, _, _ = smod.validate(project, smod.load_config())
+    data = smod.pack_bytes(files)
+    smod.verify_archive(data)
+    return data, duration
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("audio", type=Path)
@@ -126,13 +139,7 @@ def main() -> None:
         if out.exists():
             raise ValueError(f"Output already exists: {out}")
         with tempfile.TemporaryDirectory(prefix="pocket-discs-") as directory:
-            work = Path(directory)
-            ogg, duration = convert(args.audio, work, args.ffmpeg)
-            project = work / ns
-            write_project(project, title, args.color, ogg, duration)
-            files, _, _, _ = smod.validate(project, smod.load_config())
-            data = smod.pack_bytes(files)
-            smod.verify_archive(data)
+            data, duration = build_package(args.audio, Path(directory), args.id, title, args.color, args.ffmpeg)
             out.parent.mkdir(parents=True, exist_ok=True)
             with out.open("xb") as output:
                 output.write(data)

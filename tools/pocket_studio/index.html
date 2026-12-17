@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#100e16"><title>Pocket Discs Studio</title><link rel="stylesheet" href="studio.css"><script src="studio.js" defer></script></head>
+<body>
+<div class="shell">
+<header class="top"><a class="brand" href="./"><span class="brand-icon" aria-hidden="true">◉</span><span>Pocket Discs <b>STUDIO</b></span></a><div class="top-right"><span class="badge"><i></i> Starling 0.9.3</span><button class="lang" type="button" id="language" aria-label="Change language">العربية</button></div></header>
+<main>
+<section class="intro"><div class="eyebrow"><span></span><span data-k="eyebrow">THE JUKEBOX WORKSHOP</span></div><h1 data-k="headline">Put it on <em>vinyl.</em></h1><p data-k="intro">Turn a track from your phone into a Minecraft music disc. Pick a label, make it yours, then drop it into a jukebox.</p></section>
+<div class="workbench">
+<section class="deck" aria-label="Disc preview">
+  <div class="deck-head"><span>PD<span class="dot">.</span> / <span data-k="preview">DISC PREVIEW</span></span><button class="listen" id="play" type="button" disabled><span id="playmark" aria-hidden="true">▶</span> <span id="listenText" data-k="listen">Preview audio</span></button></div>
+  <div class="record-stage"><div class="orbit orbit-a"></div><div class="orbit orbit-b"></div><div class="orbit orbit-c"></div><span class="spark one">✦</span><span class="spark two">✧</span><div class="record" id="record"><div class="label"><span>PD</span><div class="hole"></div><span>SIDE A</span></div></div></div>
+  <div class="deck-foot"><div><div class="caption" data-k="side">SIDE A / PERSONAL CUT</div><strong id="previewTitle" data-k="untitled">Untitled disc</strong></div><div class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+  <audio id="audio" preload="none"></audio>
+</section>
+<section class="controls" aria-labelledby="makeHeading">
+  <div class="form-head"><div><div class="caption" data-k="new">NEW RECORD</div><h2 id="makeHeading" data-k="make">Make a disc</h2></div><span class="mini">01 / .SMOD</span></div>
+  <form id="form">
+  <label class="drop" id="drop" for="file"><div class="drop-icon" aria-hidden="true">↑</div><div class="drop-copy"><strong id="fileLabel" data-k="choose">Choose an audio file</strong><small id="fileDetails" data-k="formats">MP3 · WAV · M4A · OGG · FLAC</small></div><span class="file-cap" data-k="browse">Browse</span></label>
+  <input id="file" class="sr" type="file" accept="audio/*,.ogg,.mp3,.wav,.flac,.m4a,.aac,.webm,.aiff">
+  <div class="fields"><label><span data-k="title">DISC TITLE</span><input id="title" type="text" maxlength="80" placeholder="e.g. Midnight Ride" required></label><label><span data-k="id">DISC ID</span><input id="slug" type="text" maxlength="20" pattern="[a-z][a-z0-9_]{0,19}" required placeholder="midnight_ride" dir="ltr" autocapitalize="off" spellcheck="false"></label></div>
+  <fieldset><legend data-k="color">LABEL COLOR</legend><div id="colors" class="swatches"><button title="Amber" aria-label="Amber" aria-pressed="true" type="button" data-color="amber"></button><button title="Green" aria-label="Green" aria-pressed="false" type="button" data-color="green"></button><button title="Blue" aria-label="Blue" aria-pressed="false" type="button" data-color="blue"></button><button title="Red" aria-label="Red" aria-pressed="false" type="button" data-color="red"></button><button title="Purple" aria-label="Purple" aria-pressed="false" type="button" data-color="purple"></button></div></fieldset>
+  <button class="primary" id="convert" type="submit" disabled><span data-k="convert">Create my disc</span><span aria-hidden="true">↗</span></button>
+  <progress id="progress" hidden></progress><p class="status" id="status" role="status" aria-live="polite"></p>
+  </form>
+  <div class="result" id="result" hidden><h3 data-k="ready">Your disc is ready</h3><a id="download" class="primary" download><span data-k="download">Download .smod</span><span aria-hidden="true">↓</span></a><p data-k="install">Open the file with Starling, reopen your world, and find the disc in Creative.</p><button id="copy" class="command" type="button"><code id="command" dir="ltr"></code><span data-k="copy">Copy</span></button></div>
+</section>
+</div>
+<div class="notes"><span>◉ <span data-k="limit">Up to 10 minutes per disc</span></span><span id="privacy" data-k="privacy">Converts on this device in local mode</span></div>
+</main><footer><span>Pocket Discs Studio</span><span data-k="footer">Unofficial Minecraft tool · No native Compile required</span></footer>
+</div></body></html>
