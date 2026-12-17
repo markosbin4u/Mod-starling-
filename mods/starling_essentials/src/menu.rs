@@ -2,7 +2,9 @@ use mod_api::{ClientHost,DrawContext,GuiCanvas,GuiDrawError,Registrar,ScreenWidg
 use std::{sync::Arc,time::Instant};
 use crate::{ID,SETTINGS,Shared,lock};
 const TABS:[&str;8]=["Homes","Warps","Spawn","Kits","Teleport","World","Player","Settings"];
-const ROW:f32=25.;
+const ROW:f32=24.;
+const BODY_Y:f32=63.;
+fn visible_rows(height:f32)->usize{((height-BODY_Y-23.)/ROW).floor().max(0.) as usize}
 const GOLD:u32=0xffffcc79;
 const MUTED:u32=0xffb5c5df;
 const LIGHT:u32=0xfff5f6ff;
@@ -76,18 +78,18 @@ impl Menu {
         }
     }
     fn frame(&self)->[f32;4]{let w=(self.rect[2]-12.).min(520.);[(self.rect[2]-w)*0.5,4.,w,self.rect[3]-8.]}
-    fn capacity(&self)->usize{((self.frame()[3]-101.)/ROW).floor().max(0.) as usize}
+    fn capacity(&self)->usize{visible_rows(self.frame()[3])}
     fn layout(&self,host:&dyn ClientHost)->Vec<([f32;4],String,Action,u32)>{
         let [x,y,w,h]=self.frame();let mut controls=vec![([x+w-58.,y+2.,58.,20.],"Done".into(),Action::Close,BUTTON)];
         let col=(w-6.)/4.;
-        for (i,name) in TABS.into_iter().enumerate(){controls.push(([x+i.rem_euclid(4) as f32*col,y+26.+(i/4) as f32*20.,col-2.,19.],name.into(),Action::Tab(i),if i==self.tab{0xff3c5274}else{BUTTON}));}
+        for (i,name) in TABS.into_iter().enumerate(){controls.push(([x+i.rem_euclid(4) as f32*col,y+22.+(i/4) as f32*19.,col-2.,18.],name.into(),Action::Tab(i),if i==self.tab{0xff3c5274}else{BUTTON}));}
         if let Some(command)=&self.confirm{
-            controls.push(([x,y+75.,w*0.52,23.],format!("Confirm {command}"),Action::Confirm,0xff743843));
-            controls.push(([x+w*0.55,y+75.,w*0.45,23.],"Cancel".into(),Action::Cancel,BUTTON));return controls;
+            controls.push(([x,y+BODY_Y,w*0.52,23.],format!("Delete {}?",command.split_once(' ').map_or("entry",|(_,name)|name)),Action::Confirm,0xff743843));
+            controls.push(([x+w*0.55,y+BODY_Y,w*0.45,23.],"Cancel".into(),Action::Cancel,BUTTON));return controls;
         }
         let rows=self.rows(host);let capacity=self.capacity();let offset=self.offset.min(rows.len().saturating_sub(capacity));
         for (n,r) in rows.into_iter().skip(offset).take(capacity).enumerate(){
-            let yy=y+75.+n as f32*ROW;let cut=if r.right.is_some(){59.}else{0.};
+            let yy=y+BODY_Y+n as f32*ROW;let cut=if r.right.is_some(){59.}else{0.};
             controls.push(([x,yy,w-cut,ROW-2.],r.label,r.main,PANEL));
             if let Some((label,action))=r.right{controls.push(([x+w-56.,yy,56.,ROW-2.],label.into(),action,BUTTON));}
         }
@@ -157,6 +159,10 @@ impl Menu {fn scroll(&mut self,host:&dyn ClientHost,delta:isize){if self.confirm
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]fn compact_phone_still_has_a_row(){
+        for h in [123.,130.,180.,200.] {assert!(visible_rows(h-8.)>=1);}
+        assert_eq!(visible_rows(50.),0);
+    }
     #[test]fn snapshot_rejects_command_text_and_partial_updates(){
         let mut snap=Snapshot::default();snap.update(b"H base\nT Alex_1\nS 30 60 5\n");
         assert_eq!(snap.rows[0],["base"]);assert_eq!(snap.values,Some([30.,60.,5.]));

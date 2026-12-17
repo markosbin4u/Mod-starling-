@@ -120,7 +120,8 @@ fn execute(shared:&Shared,host:&mut dyn ServerHost,source:&CommandSource,cmd:&Co
     };
     if let Some(line)=vanilla {
         let result=player.entity().run_command_with_output(host,line,permission,false);
-        if result.success{return Ok(1);} if result.feedback.is_empty(){return Err(err("The game refused this command"));}return Ok(0);
+        if result.success{return Ok(1);}
+        if result.feedback.is_empty(){return Err(err("The game refused this command"));}return Ok(0);
     }
     if matches!(action,"heal"|"feed"|"fly"|"god"){
         let p=player_arg(cmd).unwrap_or(player);
@@ -128,7 +129,7 @@ fn execute(shared:&Shared,host:&mut dyn ServerHost,source:&CommandSource,cmd:&Co
             "heal"=>{let living=host.living(p.entity()).ok_or_else(||err("Player unavailable"))?;let max=living.max_health(host).ok_or_else(||err("Health unavailable"))?;living.set_health(host,max)},
             "feed"=>p.set_food_level(host,20)&&p.set_saturation(host,20.)&&p.set_exhaustion(host,0.),
             _=>{let mut abilities=p.abilities(host).ok_or_else(||err("Abilities unavailable"))?;
-                if action=="fly" {abilities.may_fly=!abilities.may_fly;if !abilities.may_fly {abilities.flying=false;}}else{abilities.invulnerable=!abilities.invulnerable;} p.set_abilities(host,abilities)},
+                if action=="fly" {abilities.may_fly = !abilities.may_fly;if !abilities.may_fly {abilities.flying=false;}}else{abilities.invulnerable = !abilities.invulnerable;} p.set_abilities(host,abilities)},
         };
         require(success,"Player action refused")?;tell(host,player,"Player updated");return Ok(1);
     }

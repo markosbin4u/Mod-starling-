@@ -165,8 +165,8 @@
       "source": "mods/starling_essentials",
       "readme": "mods/starling_essentials/README.md",
       "package": "dist/starling_essentials.smod",
-      "size": 17128,
-      "sha256": "d4a9783bf3f0eb2896968120470ab5d6b4943104a11a1f34c92bc6a5c23338b7",
+      "size": 18142,
+      "sha256": "93b042faca98a1648082daeb9cd91f1c2cfe164da11ae0c307d0c9bbceaefd9a",
       "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/starling_essentials.smod"
     },
     {

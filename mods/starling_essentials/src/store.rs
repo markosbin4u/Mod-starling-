@@ -72,5 +72,13 @@ mod tests {
     use super::*;
     #[test] fn names_limits(){assert!(name("my-base_2"));assert!(!name("../base"));assert!(!name(&"a".repeat(25)));assert!(!room(5,5,false));assert!(room(5,5,true));}
     #[test] fn round_trip(){let mut d=Data::default();let p=Point::parse("minecraft:overworld","1.25","65","-3").unwrap();d.homes.insert((1,"home".into()),p.clone());d.warps.insert("hub".into(),p.clone());d.spawn=Some(p);d.kits.insert("start".into(),("minecraft:bread".into(),2));d.cooldown.insert((1,"start".into()),100);assert_eq!(Data::decode(&d.encode()),Some(d));assert!(Data::decode("ESSENTIALS1\nS\tminecraft:overworld\tNaN\t0\t0\n").is_none());}
+    #[test] fn file_round_trip_and_bad_data_are_distinct(){
+        let dir=std::env::temp_dir().join(format!("essentials-storage-test-{}",std::process::id()));
+        let path=dir.join("data-v1.txt");
+        let mut d=Data::default();d.kits.insert("starter".into(),("minecraft:bread".into(),8));
+        save(&path,&d).unwrap();assert_eq!(load(&path).unwrap(),d);assert!(!path.with_extension("tmp").exists());
+        fs::write(&path,"invalid header").unwrap();assert_eq!(load(&path).unwrap_err().kind(),io::ErrorKind::InvalidData);
+        assert_eq!(fs::read_to_string(&path).unwrap(),"invalid header");fs::remove_dir_all(dir).unwrap();
+    }
     #[test] fn cooldown(){assert_eq!(remaining(100,109,10),1);assert_eq!(remaining(100,110,10),0);}
 }

@@ -117,7 +117,7 @@ Litematica — an unofficial Starling port inspired by the Litematica schematic 
 
 ---
 
-## Starling Essentials
+## <img src="mods/starling_essentials/icon.png" width="48" height="48" alt="Starling Essentials icon"> Starling Essentials
 
 `starling_essentials` · v`0.1.0` · ⚙️ `Native` · `side = "both"` · MIT
 
@@ -133,9 +133,9 @@ Starling 0.9.3 only: server-side travel, kits, player tools and a Starling touch
 | --- | --- |
 | **Status** | 🧪 Experimental |
 | **Tags** | — |
-| **Package** | [`dist/starling_essentials.smod`](dist/starling_essentials.smod) (17,128 bytes) |
+| **Package** | [`dist/starling_essentials.smod`](dist/starling_essentials.smod) (18,142 bytes) |
 | **Direct download** | [⬇️ `starling_essentials.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/starling_essentials.smod) |
-| **SHA-256** | `d4a9783bf3f0eb2896968120470ab5d6b4943104a11a1f34c92bc6a5c23338b7` |
+| **SHA-256** | `93b042faca98a1648082daeb9cd91f1c2cfe164da11ae0c307d0c9bbceaefd9a` |
 | **Guide & source** | [`mods/starling_essentials/README.md`](mods/starling_essentials/README.md) · [`mods/starling_essentials/`](mods/starling_essentials/) |
 
 ---
