@@ -2,11 +2,13 @@
 #![deny(unsafe_code)]
 
 use std::{fs, io::{self, Read}, path::{Path, PathBuf}, sync::{Arc, Mutex, MutexGuard, OnceLock}};
-use mod_api::{ClipBlock, ClipFluid, ClipOutcome, CollisionContext, ClientPlayerCloneEvent, SettingKey, SettingSpec, ClientHost, ClientTickPreEvent, Command, CommandArgumentValue, CommandInvocation, Hooks, KeyConflictContext, KeyRegistration, NameTagOptions, RegisterClientCommandsEvent, Registrar, RegistrationContext, ScreenInitPostEvent, SubmitCustomGeometryEvent, Text, WorldDepth, WorldLine, WorldQuad};
+use mod_api::{ClientPlayerCloneEvent, SettingKey, SettingSpec, ClientHost, ClientTickPreEvent, Command, CommandArgumentValue, CommandInvocation, Hooks, KeyConflictContext, KeyRegistration, RenderGuiPostEvent, RegisterClientCommandsEvent, Registrar, RegistrationContext, ScreenInitPostEvent, SubmitCustomGeometryEvent, Text};
 
 mod core;
 mod panel;
-use core::{COLORS, DEATH_ID, ICONS, Mark};
+mod icons;
+mod world;
+use core::{COLORS, DEATH_ID, Mark};
 const ID: &str = "waylight";
 const EDITOR: &str = "waylight_editor";
 const LIMIT: u64 = 64 * 1024;
@@ -26,17 +28,20 @@ struct State {
     error: bool,
     beams: bool,
     death_enabled: bool,
-    compact: bool,
+    marker_scale: f32,
+    cap: usize,
+    reduce: bool,
+    always_track: bool,
     aim_distance: bool,
     tracked_only: bool,
     last_player: Option<(u128, String, [i32; 3])>,
-    clear: Vec<(u32, [i32; 3])>,
-    clear_dim: String,
+    world: world::World,
+    dashboard: Option<std::sync::Weak<Mutex<panel::View>>>,
     editing: Option<u32>,
 }
 impl Default for State {
     fn default() -> Self {
-        Self { profile: "default".into(), path: None, marks: vec![], tracked: None, muted: false, error: false, beams: true, death_enabled: true, compact: true, aim_distance: false, tracked_only: false, last_player: None, clear: vec![], clear_dim: String::new(), editing: None }
+        Self { profile: "default".into(), path: None, marks: vec![], tracked: None, muted: false, error: false, beams: true, death_enabled: true, marker_scale: 0.0058, cap: 5, reduce: false, always_track: true, aim_distance: false, tracked_only: false, last_player: None, world: world::World::default(), dashboard: None, editing: None }
     }
 }
 impl State {
@@ -54,7 +59,7 @@ impl State {
             self.profile = profile.into();
             self.marks = marks;
             self.tracked = None;
-            self.clear.clear();
+            self.world = world::World::default();
             self.error = false;
             true
         } else {
@@ -118,7 +123,7 @@ fn write_marks(path: &Path, marks: &[Mark]) -> io::Result<()> {
 }
 
 #[derive(Default)]
-pub struct Waylight { state: Arc<Mutex<State>>, beams: OnceLock<SettingKey>, death: OnceLock<SettingKey>, compact: OnceLock<SettingKey>, aim_distance: OnceLock<SettingKey>, tracked_only: OnceLock<SettingKey> }
+pub struct Waylight { state: Arc<Mutex<State>>, beams: OnceLock<SettingKey>, death: OnceLock<SettingKey>, compact: OnceLock<SettingKey>, aim_distance: OnceLock<SettingKey>, tracked_only: OnceLock<SettingKey>, marker_size: OnceLock<SettingKey>, marker_cap: OnceLock<SettingKey>, reduce: OnceLock<SettingKey>, always_track: OnceLock<SettingKey> }
 
 #[mod_api::sunrise_mod]
 impl Hooks for Waylight {
@@ -128,13 +133,27 @@ impl Hooks for Waylight {
         for (slot, id, label, tooltip, default) in [
             (&self.beams, "beams", "waylight.settings.beams", "waylight.settings.beams.tip", true),
             (&self.death, "death", "waylight.settings.death", "waylight.settings.death.tip", true),
-            (&self.compact, "compact", "waylight.settings.compact", "waylight.settings.compact.tip", true),
+            (&self.reduce, "reduce", "waylight.settings.reduce", "waylight.settings.reduce.tip", false),
+            (&self.always_track, "always_track", "waylight.settings.always_track", "waylight.settings.always_track.tip", true),
             (&self.aim_distance, "aim_distance", "waylight.settings.aim_distance", "waylight.settings.aim_distance.tip", false),
             (&self.tracked_only, "tracked_only", "waylight.settings.tracked_only", "waylight.settings.tracked_only.tip", false),
         ] {
             if let Ok(key) = r.register_setting(SettingSpec::toggle(id, label, default).tooltip(tooltip)) {
                 let _ = slot.set(key);
             }
+        }
+        let sizes = ["waylight.settings.size.auto", "waylight.settings.size.small", "waylight.settings.size.medium", "waylight.settings.size.large"];
+        if let Ok(key) = r.register_setting(SettingSpec::choice("marker_size", "waylight.settings.size", sizes, 0).tooltip("waylight.settings.size.tip")) {
+            let _ = self.marker_size.set(key);
+        }
+        // Read the existing toggle without writing or resetting the player's setting.
+        if let Ok(key) = r.register_setting(SettingSpec::toggle("compact", "waylight.settings.compact", true)) {
+            let _ = self.compact.set(key);
+            let _ = r.show_setting_when_choice("compact", "marker_size", 0);
+        }
+        let caps = ["waylight.settings.cap.three", "waylight.settings.cap.five", "waylight.settings.cap.eight"];
+        if let Ok(key) = r.register_setting(SettingSpec::choice("marker_cap", "waylight.settings.cap", caps, 1).tooltip("waylight.settings.cap.tip")) {
+            let _ = self.marker_cap.set(key);
         }
     }
     fn register_client_commands(&self, _: &mut dyn ClientHost, ev: &mut RegisterClientCommandsEvent<'_>) {
@@ -150,7 +169,7 @@ impl Hooks for Waylight {
         let Some(player) = host.local_player() else {
             let mut state = lock(&self.state);
             state.last_player = None;
-            state.clear.clear();
+            state.world = world::World::default();
             return;
         };
         {
@@ -158,25 +177,25 @@ impl Hooks for Waylight {
             state.ensure(host);
             state.beams = self.beams.get().and_then(|&key| host.setting_bool(key).ok()).unwrap_or(true);
             state.death_enabled = self.death.get().and_then(|&key| host.setting_bool(key).ok()).unwrap_or(true);
-            state.compact = self.compact.get().and_then(|&key| host.setting_bool(key).ok()).unwrap_or(true);
+            let legacy = self.compact.get().and_then(|&key| host.setting_bool(key).ok()).unwrap_or(true);
+            let size = self.marker_size.get().and_then(|&key| host.setting_choice(key).ok()).unwrap_or(0);
+            state.marker_scale = match size { 1 => 0.0058, 2 => 0.0070, 3 => 0.0083, _ if !legacy => 0.0070, _ => 0.0058 };
+            state.cap = match self.marker_cap.get().and_then(|&key| host.setting_choice(key).ok()) { Some(0) => 3, Some(2) => 8, _ => 5 };
+            state.reduce = self.reduce.get().and_then(|&key| host.setting_bool(key).ok()).unwrap_or(false);
+            state.always_track = self.always_track.get().and_then(|&key| host.setting_bool(key).ok()).unwrap_or(true);
             state.aim_distance = self.aim_distance.get().and_then(|&key| host.setting_bool(key).ok()).unwrap_or(false);
             state.tracked_only = self.tracked_only.get().and_then(|&key| host.setting_bool(key).ok()).unwrap_or(false);
             let dim = host.dimension();
             if let Some(pos) = player.entity().position(host).filter(|p| p.iter().all(|v| v.is_finite() && v.abs() < 30_000_000.0)) {
                 state.last_player = Some((player.uuid(), dim.into(), pos.map(|v| v.floor() as i32)));
             }
-            let eye = host.camera_entity().and_then(|entity| entity.eye_position(host));
-            let clear = if state.beams && !state.muted {
-                if let (Some(eye), Some(level)) = (eye, host.level(dim)) {
-                    core::choose(&state.marks, dim, eye, state.tracked).into_iter().filter(|c| c.near && (!state.tracked_only || state.tracked == Some(c.mark.id))).filter_map(|c| {
-                        let [x, y, z] = c.mark.anchor();
-                        matches!(level.clip(host, eye, [x, y + 1.25, z], ClipBlock::Visual, ClipFluid::None, CollisionContext::Empty), Ok(ClipOutcome::Miss)).then_some((c.mark.id, c.mark.pos))
-                    }).collect()
-                } else { vec![] }
-            } else { vec![] };
-            state.clear = clear;
-            if state.clear_dim != dim { state.clear_dim = dim.into(); }
+            if let Some(eye) = host.camera().map(|cam| cam.position).or_else(|| host.camera_entity().and_then(|entity| entity.eye_position(host))) {
+                let mut world = std::mem::take(&mut state.world);
+                world.tick(host,&state,eye);
+                state.world = world;
+            }
         }
+        panel::tick(host,&self.state);
         if let Ok(key) = host.mod_key_mapping(ID, "panel")
             && key.consume_click(host) == Ok(true)
         { let _ = host.mod_screen_open(ID); }
@@ -192,52 +211,38 @@ impl Hooks for Waylight {
             true
         }) { state.tracked = Some(DEATH_ID); }
     }
-    fn screen_init_post(&self, _: &dyn ClientHost, ev: &mut ScreenInitPostEvent<'_>) {
+    fn screen_init_post(&self, host: &dyn ClientHost, ev: &mut ScreenInitPostEvent<'_>) {
         if ev.screen.mod_screen == Some(ID) {
-            panel::mount(Arc::clone(&self.state), [ev.screen.rect[2], ev.screen.rect[3]], ev.widgets);
+            panel::mount(host, Arc::clone(&self.state), [ev.screen.rect[2], ev.screen.rect[3]], ev.widgets);
         } else if ev.screen.mod_screen == Some(EDITOR) {
-            panel::mount_editor(Arc::clone(&self.state), [ev.screen.rect[2], ev.screen.rect[3]], ev.widgets);
+            panel::mount_editor(host, Arc::clone(&self.state), [ev.screen.rect[2], ev.screen.rect[3]], ev.widgets);
         }
     }
     fn submit_custom_geometry(&self, host: &dyn ClientHost, ev: &mut SubmitCustomGeometryEvent<'_>) {
         let state = lock(&self.state);
-        if state.muted { return; }
-        let camera = ev.view.camera_position();
-        let forward = ev.view.camera_forward();
-        let mut chosen = core::choose(&state.marks, host.dimension(), camera, state.tracked);
-        if state.tracked_only { chosen.retain(|c| state.tracked == Some(c.mark.id)); }
-        let aimed = chosen.iter().map(|c| (c.mark.id, core::aim_score(camera, forward, core::icon_anchor(camera, c.mark.anchor()))))
-            .filter(|(_, score)| *score > 0.99965).max_by(|a,b| a.1.total_cmp(&b.1)).map(|(id,_)| id);
-        for chosen in chosen {
-            let mark = chosen.mark;
-            let anchor = mark.anchor();
-            let rgb = COLORS[if mark.id == DEATH_ID { 6 } else { mark.color }];
-            let clear = state.clear_dim == host.dimension() && state.clear.contains(&(mark.id, mark.pos));
-            if core::show_beam(chosen.near, state.beams, clear) {
-                draw_beacon(ev, anchor, rgb);
-            }
-            let point = core::icon_anchor(camera, anchor);
-            let symbol = if mark.id == DEATH_ID { "✕" } else { ICONS[mark.icon].0 };
-            let name = (aimed == Some(mark.id)).then(|| mark_name(mark));
-            let meters = (name.is_some() && state.aim_distance).then_some(chosen.distance);
-            let icon = marker_label(symbol, name, meters, rgb);
-            let size = if state.compact { 0.0093 } else { 0.0105 };
-            let scale = (chosen.distance.clamp(4.0, 48.0) * size) as f32;
-            let _ = ev.draw.name_tag(point, &icon, NameTagOptions::new(true, false, 255).with_scale(scale).with_faded_alpha(235));
-        }
+        state.world.render(&state,host,ev);
     }
+    fn render_gui_post(&self, host: &dyn ClientHost, ev: &mut RenderGuiPostEvent<'_>) {
+        world::edge_guidance(&lock(&self.state),host,ev);
+    }
+}
+
+fn mark_icon(mark: &Mark) -> usize { if mark.id == DEATH_ID { 6 } else { mark.icon } }
+fn mark_rgb(mark: &Mark) -> u32 { COLORS[if mark.id == DEATH_ID { 6 } else { mark.color }] }
+
+fn distance_text(d: f64) -> Text {
+    let (km,value) = core::display_distance(d);
+    if km { tr("kilometers","%s km",vec![Text::literal(value)]) }
+    else { tr("meters","%s m",vec![Text::literal(value)]) }
 }
 
 fn mark_name(mark: &Mark) -> Text {
     if mark.id == DEATH_ID && mark.name == "RIP" { words("last_death", "Last death") } else { Text::literal(&mark.name) }
 }
 
-fn marker_label(symbol: &str, name: Option<Text>, distance: Option<f64>, rgb: u32) -> Text {
-    let mut label = match (name, distance) {
-        (Some(name), Some(d)) => tr("aim_distance", "%s  %s · %s m", vec![Text::literal(symbol), name, Text::literal(format!("{d:.0}"))]),
-        (Some(name), None) => tr("aim_label", "%s  %s", vec![Text::literal(symbol), name]),
-        _ => Text::literal(symbol),
-    };
+fn marker_glyph(icon: usize, rgb: u32) -> Text {
+    let mut label = Text::literal(icons::glyph(icon).to_string());
+    label.style.font = Some("waylight:icons".into());
     label.style.color = Some(format!("#{rgb:06x}"));
     label
 }
@@ -262,25 +267,4 @@ fn run_command(state: &Mutex<State>, host: &mut dyn ClientHost, cmd: &CommandInv
     let msg = if ok { words("saved", "Waypoint updated") } else { words("failed", "Not saved: check the profile, name or waypoint limit") };
     let _ = host.chat_line(msg);
     i32::from(ok)
-}
-
-fn draw_beacon(ev: &mut SubmitCustomGeometryEvent<'_>, [x, y, z]: [f64; 3], rgb: u32) {
-    let mut quads = Vec::with_capacity(24);
-    for (w, opacity) in [(0.26, 1.0), (0.13, 1.55), (0.055, 2.25)] {
-        for (bottom, top, alpha) in [(0.1, 4.0, 110.0), (4.0, 8.0, 85.0), (8.0, 13.0, 58.0), (13.0, 19.0, 31.0)] {
-            let color = ((alpha * opacity) as u32) << 24 | rgb;
-            quads.push(WorldQuad::new([[x-w,y+top,z],[x-w,y+bottom,z],[x+w,y+bottom,z],[x+w,y+top,z]], color, WorldDepth::Tested));
-            quads.push(WorldQuad::new([[x,y+top,z-w],[x,y+bottom,z-w],[x,y+bottom,z+w],[x,y+top,z+w]], color, WorldDepth::Tested));
-        }
-    }
-    let ring: [[f64; 3]; 8] = std::array::from_fn(|i| {
-        let a = (i as f64) * std::f64::consts::TAU / 8.0;
-        [x + 0.72 * a.cos(), y + 0.045, z + 0.72 * a.sin()]
-    });
-    let lines: [WorldLine; 9] = std::array::from_fn(|i| {
-        if i < 8 { WorldLine::new(ring[i], ring[(i + 1) % 8], 0xc0000000 | rgb, 1.4, WorldDepth::Tested) }
-        else { WorldLine::new([x,y+0.14,z],[x,y+8.0,z], 0xe8000000 | rgb, 2.6, WorldDepth::Tested) }
-    });
-    let _ = ev.draw.quads(&quads);
-    let _ = ev.draw.lines(&lines);
 }

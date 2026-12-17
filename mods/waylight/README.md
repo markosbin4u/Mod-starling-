@@ -1,6 +1,6 @@
 # Waylight
 
-`v0.6.0` · Client-only · Starling v0.9.2 / Java 26.3
+`v0.7.0` · Client-only · Starling v0.9.2 / Java 26.3
 
 Keep a small waypoint diamond in sight through terrain when far away. Within 72 blocks it becomes a soft, color-coded beam and a ground ring. Nearby beams are brighter and depth-tested; an occluded beam switches to a brighter, through-wall icon. **Nearby beams** in Mod Settings switches all points to icons. At most three current-dimension markers render, with an explicitly tracked marker taking priority, and distant markers stop beyond 8,192 blocks. No forced camera movement or through-wall block highlighting.
 

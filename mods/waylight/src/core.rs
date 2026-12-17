@@ -3,12 +3,6 @@ use std::collections::BTreeSet;
 pub const COLORS: [u32; 7] = [0x65efe5, 0xa594ff, 0xffa779, 0x86e69c, 0xff83b9, 0xffda77, 0xff333f];
 pub const MAX_MARKS: usize = 96;
 pub const DEATH_ID: u32 = 97;
-pub const ICONS: [(&str, &str); 9] = [
-    ("◆", "minecraft:compass"), ("⌂", "minecraft:oak_door"), ("⚑", "minecraft:white_banner"),
-    ("✦", "minecraft:diamond"), ("✚", "minecraft:chest"), ("☠", "minecraft:skeleton_skull"), ("✕", "minecraft:barrier"),
-    ("▲", "minecraft:iron_pickaxe"), ("◎", "minecraft:ender_eye"),
-];
-const ENTRIES_ON_SCREEN: usize = 3;
 const NEAR: f64 = 72.0;
 const FAR: f64 = 8192.0;
 
@@ -64,7 +58,7 @@ pub fn decode(value: &str) -> Option<Vec<Mark>> {
         let pos = [x.parse::<i32>().ok()?, y.parse::<i32>().ok()?, z.parse::<i32>().ok()?];
         let favorite = match favorite { "0" => false, "1" => true, _ => return None };
         let visible = match visible { "0" => false, "1" => true, _ => return None };
-        if marks.len() > MAX_MARKS || id == 0 || id > DEATH_ID || !ids.insert(id) || color >= COLORS.len() || icon >= ICONS.len()
+        if marks.len() > MAX_MARKS || id == 0 || id > DEATH_ID || !ids.insert(id) || color >= COLORS.len() || icon >= crate::icons::COUNT
             || dim.is_empty() || dim.len() > 128 || dim.chars().any(char::is_control)
             || name.is_empty() || name != clean_name(name) || pos.iter().any(|p| p.unsigned_abs() > 30_000_000)
         { return None; }
@@ -73,27 +67,90 @@ pub fn decode(value: &str) -> Option<Vec<Mark>> {
     Some(marks)
 }
 
-pub struct Chosen<'a> {
-    pub mark: &'a Mark,
-    pub distance: f64,
-    pub near: bool,
-}
-
 pub fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
     (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>().sqrt()
 }
 
-pub fn choose<'a>(marks: &'a [Mark], dim: &str, camera: [f64; 3], tracking: Option<u32>) -> Vec<Chosen<'a>> {
-    let mut result: Vec<_> = marks.iter().filter(|m| m.visible && m.dimension == dim).filter_map(|mark| {
-        let distance = distance(mark.anchor(), camera);
-        (distance <= FAR).then_some(Chosen { mark, distance, near: distance <= NEAR })
-    }).collect();
-    result.sort_by(|a, b| (Some(b.mark.id) == tracking).cmp(&(Some(a.mark.id) == tracking)).then_with(|| a.distance.total_cmp(&b.distance)).then_with(|| a.mark.id.cmp(&b.mark.id)));
-    result.truncate(ENTRIES_ON_SCREEN);
-    result
+#[derive(Default)]
+pub struct Roster {
+    pub ids: Vec<u32>,
+    pending: Option<(u32, u32, u8)>,
 }
 
-pub fn show_beam(near: bool, enabled: bool, clear: bool) -> bool { near && enabled && clear }
+impl Roster {
+    pub fn update(&mut self, marks: &[Mark], dim: &str, eye: [f64; 3], tracked: Option<u32>, cap: usize, only: bool) {
+        let mut distances = [f64::INFINITY; MAX_MARKS+2];
+        for m in marks.iter().filter(|m| m.dimension == dim && m.visible && (!only || Some(m.id) == tracked)) {
+            let d = distance(m.anchor(), eye);
+            if d <= FAR { distances[m.id as usize] = d; }
+        }
+        let rank = |id: u32| if Some(id) == tracked { -1.0 } else { distances[id as usize] };
+        self.ids.retain(|&id| distances[id as usize].is_finite());
+        if self.ids.len() > cap { self.ids.sort_by(|&a,&b| rank(a).total_cmp(&rank(b))); self.ids.truncate(cap); }
+        let next = |ids: &[u32]| (1..=DEATH_ID).filter(|&id| distances[id as usize].is_finite() && !ids.contains(&id))
+            .min_by(|&a,&b| rank(a).total_cmp(&rank(b)).then(a.cmp(&b)));
+        while self.ids.len() < cap {
+            let Some(id) = next(&self.ids) else { break };
+            self.ids.push(id);
+        }
+        if let (Some(new), Some((slot, &old))) = (next(&self.ids), self.ids.iter().enumerate().max_by(|(_,a),(_,b)| rank(**a).total_cmp(&rank(**b)))) {
+            let margin = (rank(old)*0.10).max(4.0);
+            if Some(new) == tracked || rank(new)+margin < rank(old) {
+                let ticks = self.pending.filter(|&(a,b,_)| a==old && b==new).map_or(1, |(_,_,t)| t+1);
+                if ticks >= 4 || Some(new) == tracked { self.ids[slot] = new; self.pending = None; }
+                else { self.pending = Some((old,new,ticks)); }
+                return;
+            }
+        }
+        self.pending = None;
+    }
+}
+
+#[derive(Default)]
+pub struct Fade { prev: f32, value: f32 }
+impl Fade {
+    pub fn update(&mut self, on: bool, reduce: bool) {
+        let target = if on { 1.0 } else { 0.0 };
+        self.prev = self.value;
+        self.value = if reduce { target } else { (self.value + if on { 1.0/6.0 } else { -1.0/6.0 }).clamp(0.0, 1.0) };
+        if reduce || (self.value-target).abs() < 0.001 { self.value = target; }
+        if reduce { self.prev = self.value; }
+    }
+    pub fn sample(&self, fraction: f32) -> f32 { self.prev + (self.value-self.prev)*fraction.clamp(0.0,1.0) }
+    pub fn gone(&self) -> bool { self.prev == 0.0 && self.value == 0.0 }
+}
+
+pub fn show_beam(d: f64, enabled: bool, clear: bool) -> bool { d <= NEAR && enabled && clear }
+
+pub fn aim_threshold(d: f64) -> f64 {
+    (3.0 - (d-20.0).max(0.0)*0.0375).clamp(1.0, 3.0).to_radians().cos()
+}
+
+pub fn display_distance(d: f64) -> (bool, String) {
+    if d >= 1000.0 { (true, format!("{:.1}",d/1000.0)) }
+    else { (false, format!("{:.0}",d.clamp(0.0,999.0))) }
+}
+
+pub fn smoothstep(t: f32) -> f32 { let t=t.clamp(0.0,1.0); t*t*(3.0-2.0*t) }
+
+pub fn beam_strength(distance: f64, horizontal: f64, forward_y: f32) -> f32 {
+    let base = smoothstep(((distance-4.0)/8.0) as f32);
+    let vertical = smoothstep((forward_y-0.94)/0.038) * (1.0-smoothstep((horizontal/10.0) as f32));
+    base*(1.0-vertical)
+}
+
+pub fn edge_point(dir: [f32;2], size: [f32;2]) -> Option<[f32;2]> {
+    if !dir.iter().all(|v| v.is_finite()) || size[0] < 100.0 || size[1] < 80.0 { return None; }
+    let [x,y] = if dir[0].abs()+dir[1].abs() < 0.0001 { [0.0,1.0] } else { dir };
+    let t = ((size[0]*0.5-34.0)/x.abs()).min(((size[1]*0.5-28.0)/y.abs()));
+    Some([size[0]*0.5+x*t,size[1]*0.5+y*t])
+}
+
+pub fn scroll_step(current: f32, target: f32, max: f32, dt: f32) -> f32 {
+    let target = target.clamp(0.0,max);
+    if (current-target).abs() < 0.01 { target }
+    else { (current+(target-current)*(1.0-(-14.0*dt.clamp(0.0,0.1)).exp())).clamp(0.0,max) }
+}
 
 pub fn aim_score(camera: [f64; 3], forward: [f32; 3], mut icon: [f64; 3]) -> f64 {
     icon[1] += 0.5;
@@ -128,20 +185,54 @@ mod tests {
         assert_eq!(clean_name("\tالبيت\n"), "البيت");
     }
     #[test]
-    fn view_caps_markers_filters_dimensions_and_prioritizes_tracking() {
-        let mut marks: Vec<_> = (1..=7).map(|id| mark(id, id as i32 * 20)).collect();
+    fn roster_holds_close_rivals_then_replaces_after_grace() {
+        let mut r = Roster::default();
+        let mut marks = [mark(1, 30),mark(2,32)];
+        let eye = [0.0,64.0,0.0];
+        r.update(&marks,"overworld",eye,None,1,false);
+        assert_eq!(r.ids,[1]);
+        marks[1].pos[0] = 28;
+        r.update(&marks,"overworld",eye,None,1,false);
+        assert_eq!(r.ids,[1]);
+        marks[1].pos[0] = 18;
+        for _ in 0..3 { r.update(&marks,"overworld",eye,None,1,false); assert_eq!(r.ids,[1]); }
+        r.update(&marks,"overworld",eye,None,1,false);
+        assert_eq!(r.ids,[2]);
+        r.update(&marks,"overworld",eye,Some(1),1,false);
+        assert_eq!(r.ids,[1]);
         marks[0].visible = false;
-        marks[1].dimension = "nether".into();
-        let view = choose(&marks, "overworld", [0.0, 64.0, 0.0], Some(7));
-        assert_eq!(view.iter().map(|c| (c.mark.id, c.near)).collect::<Vec<_>>(), [(7, false), (3, true), (4, false)]);
-        assert!(choose(&marks, "overworld", [f64::NAN, 0.0, 0.0], None).is_empty());
+        r.update(&marks,"overworld",eye,Some(1),1,true);
+        assert!(r.ids.is_empty());
     }
     #[test]
-    fn icon_replaces_beam_when_occluded_far_or_disabled() {
-        assert!(show_beam(true, true, true));
-        for (near, enabled, clear) in [(true, true, false), (false, true, true), (true, false, true)] {
-            assert!(!show_beam(near, enabled, clear));
+    fn fade_and_beam_limits() {
+        let mut f = Fade::default();
+        f.update(true,false);
+        assert!((f.sample(0.5)-1.0/12.0).abs()<0.001);
+        for _ in 0..5 { f.update(true,false); }
+        assert_eq!(f.sample(1.0),1.0);
+        for _ in 0..7 { f.update(false,false); }
+        assert!(f.gone());
+        f.update(true,true);
+        assert_eq!(f.sample(0.0),1.0);
+        assert!(show_beam(20.0,true,true));
+        assert!(!show_beam(20.0,true,false));
+        assert_eq!(beam_strength(1.0,1.0,1.0),0.0);
+        assert_eq!(beam_strength(12.0,0.0,1.0),0.0);
+        assert_eq!(beam_strength(12.0,12.0,0.0),1.0);
+    }
+    #[test]
+    fn touch_cone_distance_scroll_and_edge() {
+        for (d,deg) in [(20.0,3.0),(60.0,1.5),(300.0,1.0)] {
+            assert!((aim_threshold(d).acos().to_degrees()-deg).abs()<0.0001);
         }
+        assert_eq!(display_distance(999.9),(false,"999".into()));
+        assert_eq!(display_distance(1230.0),(true,"1.2".into()));
+        assert_eq!(edge_point([2.0,0.0],[360.0,180.0]),Some([326.0,90.0]));
+        assert_eq!(edge_point([0.0,0.0],[360.0,180.0]),Some([180.0,152.0]));
+        let s=scroll_step(0.0,3.0,5.0,0.016);
+        assert!(s>0.0 && s<3.0);
+        assert_eq!(scroll_step(4.0,9.0,1.0,0.1),1.0);
     }
     #[test]
     fn aim_uses_icon_center_and_rejects_targets_behind_camera() {

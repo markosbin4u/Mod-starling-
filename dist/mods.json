@@ -146,7 +146,7 @@
     {
       "id": "waylight",
       "name": "Waylight",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "kind": "native",
       "side": "client",
       "license": "MIT",
@@ -165,8 +165,8 @@
       "source": "mods/waylight",
       "readme": "mods/waylight/README.md",
       "package": "dist/waylight.smod",
-      "size": 32334,
-      "sha256": "37ce47897fe28fda870e7b52b846781706bd236f0c2e3882e17ac7844376806d",
+      "size": 45426,
+      "sha256": "067ac1bf75cf38c08c4e93f7356fa6d7d0fb593c0549eb919c94f62625d72dc4",
       "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/waylight.smod"
     }
   ]
