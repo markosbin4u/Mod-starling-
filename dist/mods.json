@@ -165,8 +165,8 @@
       "source": "mods/waylight",
       "readme": "mods/waylight/README.md",
       "package": "dist/waylight.smod",
-      "size": 46041,
-      "sha256": "17e9c1b1dbea29517645de6509af1eaa70950388c3969e889b7ca7c3f73734d2",
+      "size": 46040,
+      "sha256": "69e6bfebc5485d7273b9bb3e7a9bdb0af21e6e02a9fd33aca112d0b0e4e7f82c",
       "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/waylight.smod"
     }
   ]

@@ -375,7 +375,7 @@ impl ScreenWidget for Panel {
             v.failed=false;
             let [x,_,w,_]=self.layout.list;
             if at[0]>=x+w-23.0 {
-                v.failed=!s.change(|marks| if let Some(m)=marks.iter_mut().find(|m| m.id==id) {m.favorite=!m.favorite;true} else {false});
+                v.failed= !s.change(|marks| if let Some(m)=marks.iter_mut().find(|m| m.id==id) {m.favorite= !m.favorite;true} else {false});
                 if !v.failed && v.scope==2 && s.marks.iter().any(|m| m.id==id && !m.favorite) && v.selected==Some(id) { v.selected=None; }
             } else if v.selected==Some(id) && s.marks.iter().any(|m| m.id==id && m.visible) {
                 s.tracked=if s.tracked==Some(id) {None} else {Some(id)};
@@ -419,7 +419,7 @@ pub fn mount_editor(host: &dyn ClientHost, state: Arc<Mutex<State>>, [width,heig
             icon:mark.map_or(0,|m|m.icon),favorite:mark.is_some_and(|m|m.favorite),failed:false,pos,save:None})
     };
     let initial=draft.name.clone();
-    let can_save=!initial.is_empty();
+    let can_save= !initial.is_empty();
     let draft=Arc::new(Mutex::new(draft));
     widgets.add_widget(Box::new(Editor {rect,draft:Arc::clone(&draft)}));
     let field=Arc::clone(&draft);
@@ -447,7 +447,7 @@ pub fn mount_editor(host: &dyn ClientHost, state: Arc<Mutex<State>>, [width,heig
     let favorite_label=|enabled| Text::literal(if enabled {"★"}else{"☆"});
     widgets.add_button(stone_button(Button::new([x+(w-22.0)*0.5,y+90.0,22.0,15.0],favorite_label(lock(&draft).favorite),move |button,_|{
         let mut d=lock(&fav);
-        d.favorite=!d.favorite;
+        d.favorite= !d.favorite;
         button.message=favorite_label(d.favorite);
     }).tooltip(mod_api::client::widgets::WidgetTooltip::new(words("favorite_tip","Toggle favorite"))).label_text_color(0xffffd57d)));
     widgets.add_button(stone_button(Button::new([x+w-56.0,y+90.0,49.0,15.0],words("cancel","Cancel"),move |_,host|{let _=host.mod_screen_open(ID);})));
@@ -463,7 +463,7 @@ pub fn mount_editor(host: &dyn ClientHost, state: Arc<Mutex<State>>, [width,heig
                 true
             })
         } else {s.add_styled(host,Some(&d.name),Some((d.color,d.icon,d.favorite))).is_some()};
-        d.failed=!ok;
+        d.failed= !ok;
         if ok {drop(d);drop(s);let _=host.mod_screen_open(ID);}
     }).active(can_save)));
     lock(&draft).save=Some(id);

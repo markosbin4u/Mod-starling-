@@ -147,7 +147,7 @@ pub fn beam_strength(distance: f64, horizontal: f64, forward_y: f32) -> f32 {
 pub fn edge_point(dir: [f32;2], size: [f32;2]) -> Option<[f32;2]> {
     if !dir.iter().all(|v| v.is_finite()) || size[0] < 100.0 || size[1] < 80.0 { return None; }
     let [x,y] = if dir[0].abs()+dir[1].abs() < 0.0001 { [0.0,1.0] } else { dir };
-    let t = ((size[0]*0.5-34.0)/x.abs()).min(((size[1]*0.5-28.0)/y.abs()));
+    let t = ((size[0]*0.5-34.0)/x.abs()).min((size[1]*0.5-28.0)/y.abs());
     Some([size[0]*0.5+x*t,size[1]*0.5+y*t])
 }
 

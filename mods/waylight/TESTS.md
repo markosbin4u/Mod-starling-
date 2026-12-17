@@ -2,7 +2,7 @@
 
 ## Build case
 
-The Arena checkout did not have `cargo` or a local runnable game SDK. I audited the changed source against upstream declarations and engine implementations at the exact pin, and used the repository's **host native SDK CI** for compiler, unit tests and Clippy when available. This is not the Android application’s Compile step.
+The Arena checkout did not have `cargo` or a local runnable game SDK. I reviewed the changed source against upstream declarations and engine implementations at the exact pin, then reviewed the edited call sites, borrows and deny-warnings gate again. The repository's **host native SDK CI** is the full-mod build path (`tools/native_sdk_check.py`: Cargo check, unit tests and Clippy). This is not the Android application’s Compile step.
 
 ## Tests added or extended
 
@@ -17,6 +17,8 @@ The Arena checkout did not have `cargo` or a local runnable game SDK. I audited 
 - Strict pin validation, deterministic catalog package and catalog check, versioned root ZIP and byte-for-byte file comparison: passed.
 - Sprite review: manually inspected a nearest-neighbor contact sheet of the twelve 16 px and 9 px silhouettes. Phone blending and bilingual spacing still need in-game confirmation.
 - Source scan (`src/*.rs`): no `std::net`, `std::process` or `Command::spawn`/process spawning, unsafe block or unsafe function, `dlopen`, `libc::`, `env!`, or `include_bytes!`. The `deny(unsafe_code)` lint remains; `mod_api::Command` is the existing in-game command registration, not a subprocess. Waylight still writes only its existing profile save and transient atomic-write sibling.
+
+The first CI pass compiled and ran 10 Waylight tests; its strict lint pass identified formatting warnings and the package check identified a stale deterministic package. The subsequent release build incorporates the fixes. Use `gh run list --workflow mods.yml --branch arena/5a5901c4-mod-starling` to find the final commit’s checks.
 
 ## Phone checklist
 
