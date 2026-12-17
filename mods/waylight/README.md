@@ -1,6 +1,6 @@
 # Waylight
 
-`v0.7.0` · Client-only · **Starling v0.9.2 / Java 26.3**
+`v0.7.1` · Client-only · **Starling v0.9.2 or v0.9.3 / Java 26.3**
 
 Waylight keeps personal waypoints visible through terrain, with a soft depth-tested beam nearby when clear. Markers share the same tint and 12 pixel icons in the world, list, and designer: pin, home, flag, gem, loot, skull, cross, mine, portal, bed, sword, and tree. Your latest death is a red cross. A tracked point shows its name and distance by default, and a small arrow points toward it when it leaves the screen. Other names appear when aimed at.
 
@@ -10,4 +10,4 @@ Waylight keeps personal waypoints visible through terrain, with a soft depth-tes
 - **Local saves:** `config/waylight/<profile>.txt`; WAYLIGHT1/2/3 still load. `/waypoint profile my_world` selects a manually named profile. The default profile is shared across worlds; lists distinguish dimensions, and world markers only show in the matching dimension. Older clients cannot read an icon index above their own range. No server mod or data transmission.
 - **Known limits:** no cross-mod placement negotiation with flight HUDs. The arrow appears only while an in-world HUD is available. World text labels use the engine's name-tag backdrop and do not fully fade like the icons. Android touch and appearance are not validated by host CI.
 
-Open `waylight-0.7.0.smod` with Starling or put it in the Starling folder, then **Options → Mods → Compile** and restart.
+Open the `waylight.smod` matching your Starling version or put it in the Starling folder, then **Options → Mods → Compile** and restart.

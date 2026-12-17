@@ -79,5 +79,6 @@
   "waylight.settings.reduce": "خفف المؤثرات",
   "waylight.settings.reduce.tip": "أوقف التلاشي والنبض وتنعيم التمرير وهالة الشعاع.",
   "waylight.settings.always_track": "أظهر اسم المتتبعة دائمًا",
-  "waylight.settings.always_track.tip": "أظهر اسم العلامة المتتبعة والمسافة دون تصويب."
+  "waylight.settings.always_track.tip": "أظهر اسم العلامة المتتبعة والمسافة دون تصويب.",
+  "waylight.empty_start": "اضغط جديد لحفظ موقعك"
 }

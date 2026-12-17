@@ -79,5 +79,6 @@
   "waylight.settings.reduce": "Reduce effects",
   "waylight.settings.reduce.tip": "Disable fades, pulse, scroll easing and the beam halo.",
   "waylight.settings.always_track": "Always show tracked name",
-  "waylight.settings.always_track.tip": "Show the tracked marker name and distance without aiming."
+  "waylight.settings.always_track.tip": "Show the tracked marker name and distance without aiming.",
+  "waylight.empty_start": "Tap New to mark this spot"
 }

@@ -227,9 +227,25 @@ fn frame(canvas: &mut dyn GuiCanvas, [x,y,w,h]: Rect) -> Result<(), GuiDrawError
     canvas.fill([x+1.0,y+h-3.0,w-2.0,2.0],0xff606a74)?;
     canvas.fill_gradient([x,y+2.0,4.0,h-4.0],0xff99a4b3,0xff515963)?;
     canvas.fill_gradient([x+w-4.0,y+2.0,4.0,h-4.0],0xff9aa5b4,0xff515963)?;
-    canvas.fill_gradient([x+4.0,y+3.0,w-8.0,h-6.0],0xd0344358,0xaa18242f)?;
+    canvas.fill_gradient([x+4.0,y+3.0,w-8.0,h-6.0],0xee172d38,0xdf0f1b29)?;
     Ok(())
 }
+fn header_finish(c: &mut dyn GuiCanvas, [x,y,w,h]: Rect, accent: u32) -> Result<(), GuiDrawError> {
+    c.fill_gradient([x,y,w,h],0xff344d59,0xff172938)?;
+    c.fill([x+1.0,y+1.0,w-2.0,1.0],0x926e8d99)?;
+    c.fill([x+1.0,y+h-2.0,w-2.0,1.0],0xff101925)?;
+    c.fill([x+1.0,y+h-1.0,w-2.0,1.0],0x66000000 | (accent & 0x00ffffff))?;
+    c.fill([x+1.0,y+h-1.0,w.min(67.0)-2.0,1.0],accent)
+}
+
+fn icon_well(c: &mut dyn GuiCanvas, [x,y,w,h]: Rect, tint: u32, selected: bool) -> Result<(), GuiDrawError> {
+    let color=tint & 0x00ffffff;
+    c.fill_gradient([x+1.0,y,w-2.0,h],0xff101a28,0xff213243)?;
+    c.fill([x,y+1.0,1.0,h-2.0],0x90000000 | color)?;
+    c.fill([x+w-1.0,y+1.0,1.0,h-2.0],0x66000000 | color)?;
+    c.fill([x+1.0,y,w-2.0,1.0],(if selected {0xcc000000} else {0x55000000}) | color)
+}
+
 fn contains([x,y,w,h]: Rect, [a,b]: [f32;2]) -> bool { a >= x && b >= y && a < x+w && b < y+h }
 
 fn sprite(canvas: &mut dyn GuiCanvas, index: usize, rect: Rect, tint: u32) -> Result<(), GuiDrawError> {
@@ -275,39 +291,59 @@ impl ScreenWidget for Panel {
             else if selected.is_none() { words("pick_row","Select a waypoint") }
             else { range.clone() };
         let tracked=s.tracked.and_then(|id| s.marks.iter().find(|m| m.id==id)).map_or(ACCENT,|m| 0xff000000|mark_rgb(m));
+        let accent_phase=(f64::from(host.gui_ticks())*0.036).rem_euclid(1.0) as f32;
         self.painted.fill(None);
         for (i,m) in marks.iter().skip(first).take(self.layout.rows+1).enumerate() {
             self.painted[i]=Some((m.id,ly+i as f32*ROW-partial));
         }
         let _=draw.draw_gui(&mut |c| {
             frame(c,[x,y+24.0,w,h-24.0])?;
-            c.fill_gradient(self.layout.header,0xff8c9aab,0xff4b596d)?;
-            c.fill([hx,hy+hh-1.0,hw,1.0],tracked)?;
+            header_finish(c,[hx,hy,hw,hh],tracked)?;
+            icon_well(c,[hx+2.0,hy+2.0,17.0,19.0],tracked,true)?;
+            c.fill_gradient([x+5.0,y+h-40.0,w-10.0,36.0],0xff2a3f4d,0xff172531)?;
             let _=sprite(c,0,[hx+4.0,hy+4.0,14.0,14.0],tracked);
             if confirming.is_some() || hw<155.0 { clipped_text(c,[hx+20.0,hy+5.0,hw-23.0,14.0],&title,if confirming.is_some(){0xffffb3a9}else{LIGHT}); }
             else {
                 clipped_text(c,[hx+20.0,hy+5.0,51.0,14.0],&title,LIGHT);
-                clipped_text(c,[hx+75.0,hy+5.0,hw-80.0,14.0],&status,LIGHT);
+                let show_count=hw>=228.0 && selected.is_none() && !s.muted && !s.error && !v.failed;
+                let right=if show_count {62.0} else if selected.is_some() && hw>=220.0 {22.0} else {5.0};
+                c.fill([hx+70.0,hy+6.0,1.0,11.0],0xff52707e)?;
+                clipped_text(c,[hx+75.0,hy+5.0,hw-75.0-right,14.0],&status,DIM);
                 if let Some(m)=selected && hw>=220.0 {
                     let _=sprite(c,mark_icon(m),[hx+hw-19.0,hy+4.0,14.0,14.0],0xff000000|mark_rgb(m));
                 }
             }
             if hw >= 228.0 && selected.is_none() && !s.muted && !s.error && !v.failed {
-                clipped_text(c,[hx+hw-58.0,hy+5.0,56.0,14.0],&range,DIM);
+                icon_well(c,[hx+hw-61.0,hy+4.0,57.0,15.0],tracked,false)?;
+                clipped_text(c,[hx+hw-57.0,hy+5.0,52.0,14.0],&range,DIM);
             }
             let _=c.blit_sprite("waylight:moss_left",[x,y+h-18.0,18.0,18.0],None,0xffffffff,Blend::Textured);
             let _=c.blit_sprite("waylight:moss_right",[x+w-18.0,y+h-18.0,18.0,18.0],None,0xffffffff,Blend::Textured);
             c.scope(&[],Some(self.layout.list),&mut |c| {
-                if marks.is_empty() { clipped_text(c,[lx+5.0,ly+4.0,lw-10.0,16.0],&words("empty","No matching waypoints"),DIM); }
+                if marks.is_empty() {
+                    icon_well(c,[lx+4.0,ly+2.0,18.0,18.0],tracked,true)?;
+                    let _=sprite(c,0,[lx+6.0,ly+4.0,14.0,14.0],tracked);
+                    let empty=if s.marks.is_empty() { words("empty_start","Tap New to mark this spot") }
+                        else { words("empty","No matching waypoints") };
+                    clipped_text(c,[lx+27.0,ly+4.0,lw-31.0,16.0],&empty,LIGHT);
+                }
                 for (m,(_,by)) in marks.iter().skip(first).zip(self.painted.iter().flatten()) {
                     let selected=v.selected==Some(m.id);
                     let over=contains([lx,*by,lw,ROW],mouse);
-                    let (top,bottom)=if selected {(0xff48637d,0xff263c54)} else if m.id==DEATH_ID {(0xef49343e,0xee2c2938)} else if over {(0xf140536a,0xec304359)} else {(0xee354559,0xe9263243)};
+                    let (top,bottom)=if selected {(0xff365970,0xff233a50)} else if m.id==DEATH_ID {(0xf24c3445,0xef2b2337)} else if over {(0xf1364f65,0xec263b50)} else {(0xf02b4153,0xec202e42)};
                     let tint=(if m.visible {0xff000000} else {0x96000000})|mark_rgb(m);
                     c.fill_gradient([lx,*by,lw,ROW-1.0],top,bottom)?;
                     c.fill([lx,*by,lw,1.0],if selected {0xffa1bacd} else {0x7098aabd})?;
                     c.fill([lx,*by+1.0,2.0,ROW-3.0],tint)?;
+                    icon_well(c,[lx+4.0,*by+2.0,18.0,19.0],tint,selected)?;
                     let _=sprite(c,mark_icon(m),[lx+6.0,*by+4.0,14.0,14.0],tint);
+                    if selected && !s.reduce {
+                        // A soft traveling highlight: three tiny strips, never over text.
+                        let edge=lx+2.0+(lw-26.0)*accent_phase;
+                        for (offset,alpha) in [(0.0,0x26000000),(5.0,0xc0000000),(14.0,0x26000000)] {
+                            c.fill([edge+offset,*by,if offset==5.0 {9.0} else {5.0},1.0],alpha | (tint & 0x00ffffff))?;
+                        }
+                    }
                     let same=m.dimension==dim;
                     let name=mark_name(m);
                     let chip=dimension_chip(&m.dimension);
@@ -488,8 +524,8 @@ impl ScreenWidget for Editor {
             else {Text::literal(&d.name)};
         let _=draw.draw_gui(&mut |c|{
             frame(c,[x,y+24.0,w,h-24.0])?;
-            c.fill_gradient([hx,y,hw,24.0],0xff7c899a,0xff39495d)?;
-            c.fill([hx,y+23.0,hw,1.0],tint)?;
+            header_finish(c,[hx,y,hw,24.0],tint)?;
+            icon_well(c,[hx+2.0,y+2.0,18.0,20.0],tint,true)?;
             let _=c.scope(&[],Some([hx+2.0,y,18.0,22.0]),&mut |c| c.text(&marker_glyph(d.icon,COLORS[d.color]),[hx+3.0,y+8.0],tint,false));
             clipped_text(c,[hx+22.0,y+1.0,hw-25.0,11.0],&preview,LIGHT);
             if let Some([a,b,z])=d.pos {
