@@ -56,10 +56,6 @@
   "waylight.name_distance": "%s · %s",
   "waylight.pick_row": "اختر علامة",
   "waylight.range": "%s–%s من %s",
-  "waylight.dim_overworld": "العالم",
-  "waylight.dim_nether": "النذر",
-  "waylight.dim_end": "النهاية",
-  "waylight.dim_custom": "مخصص",
   "waylight.swatch": "لون",
   "waylight.invalid_name": "اكتب اسم العلامة",
   "waylight.symbol_bed": "سرير",
@@ -80,5 +76,8 @@
   "waylight.settings.reduce.tip": "أوقف التلاشي والنبض وتنعيم التمرير وهالة الشعاع.",
   "waylight.settings.always_track": "أظهر اسم المتتبعة دائمًا",
   "waylight.settings.always_track.tip": "أظهر اسم العلامة المتتبعة والمسافة دون تصويب.",
-  "waylight.empty_start": "اضغط جديد لحفظ موقعك"
+  "waylight.empty_start": "اضغط جديد لحفظ موقعك",
+  "waylight.trail_coords": "س %s  ص %s",
+  "waylight.settings.scenery": "رسوم القائمة",
+  "waylight.settings.scenery.tip": "اعرض مناظر الغسق في القائمة وخلف العنوان."
 }

@@ -56,10 +56,6 @@
   "waylight.name_distance": "%s · %s",
   "waylight.pick_row": "Select a waypoint",
   "waylight.range": "%s–%s of %s",
-  "waylight.dim_overworld": "Overworld",
-  "waylight.dim_nether": "Nether",
-  "waylight.dim_end": "End",
-  "waylight.dim_custom": "Custom",
   "waylight.swatch": "Color",
   "waylight.invalid_name": "Enter a waypoint name",
   "waylight.symbol_bed": "Bed",
@@ -80,5 +76,8 @@
   "waylight.settings.reduce.tip": "Disable fades, pulse, scroll easing and the beam halo.",
   "waylight.settings.always_track": "Always show tracked name",
   "waylight.settings.always_track.tip": "Show the tracked marker name and distance without aiming.",
-  "waylight.empty_start": "Tap New to mark this spot"
+  "waylight.empty_start": "Tap New to mark this spot",
+  "waylight.trail_coords": "x %s  z %s",
+  "waylight.settings.scenery": "List scenery",
+  "waylight.settings.scenery.tip": "Draw dusk scenery behind the list and its header."
 }

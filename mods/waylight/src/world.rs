@@ -1,7 +1,7 @@
 //! Tick-selected world presentation. Render reads a bounded snapshot without sorting or raycasts.
 use std::{sync::OnceLock, time::Instant};
 use mod_api::{ClientHost, ClipBlock, ClipFluid, ClipOutcome, CollisionContext, HudMode, NameTagOptions, RenderGuiPostEvent, SubmitCustomGeometryEvent, Text, WorldDepth, WorldLine, WorldQuad};
-use crate::{State, core::{self, Fade, Mark, Roster}, distance_text, icons, mark_name, marker_glyph, tr};
+use crate::{State, core::{self, Fade, Mark, Roster}, distance_text, icons, mark_name, trail, tr};
 
 #[derive(Default)]
 pub struct World {
@@ -78,21 +78,22 @@ impl World {
             let centred = host.project(center).zip(dimensions).is_some_and(|(p,size)|
                 (p[0]*size[0]*0.5).hypot(p[1]*size[1]*0.5) <= 12.0);
             let pulse = if track && !state.reduce { 1.0+0.035*((host.gui_ticks() as f32+fraction)*0.12).sin() } else { 1.0 };
-            let unit = d.clamp(4.0,48.0)*f64::from(state.marker_scale*pulse*if track {1.12} else {1.0});
+            let (radius, near_alpha)=trail::world_pose(d);
+            let unit = radius*f64::from(state.marker_scale*pulse*if track {1.12} else {1.0});
             let index = crate::mark_icon(m);
-            let icon_alpha = alpha * (1.0-0.30*beam) * if centred {0.60} else {1.0};
-            if icon_alpha >= 0.99 {
-                let glyph = marker_glyph(index,rgb);
-                let _ = ev.draw.name_tag(at,&glyph,NameTagOptions::new(true,false,255).with_scale(unit as f32).with_faded_alpha(255));
-            } else {
+            let icon_alpha = alpha * near_alpha * (1.0-0.30*beam) * if centred {0.60} else {1.0};
+            if icon_alpha >= 0.025 {
                 draw_stamp(ev,index,&Stamp { center, up, left, unit, rgb, alpha: icon_alpha });
             }
-            if alpha > 0.6 && (aimed == Some(m.id) || (track && state.always_track)) {
+            if alpha*near_alpha > 0.6 && (aimed == Some(m.id) || (track && state.always_track)) {
                 let label = if track || state.aim_distance { tr("name_distance","%s · %s",vec![mark_name(m),distance_text(d)]) } else { mark_name(m) };
                 let mut label = label;
                 if track { label.style.color = Some("#c1cbd8".into()); }
                 let p = std::array::from_fn(|i| at[i]-up[i]*unit*13.0);
-                let options = NameTagOptions::new(true,true,255).with_scale(unit as f32*0.83).with_faded_alpha(205);
+                let options = NameTagOptions::new(true,false,255).with_scale(unit as f32*0.83).with_faded_alpha(215);
+                let mut shadow=label.clone(); shadow.style.color=Some("#070a18".into());
+                let q=std::array::from_fn(|i|p[i]-(up[i]+left[i])*unit*0.72);
+                let _=ev.draw.name_tag(q,&shadow,options);
                 let _ = ev.draw.name_tag(p,&label,options);
             }
         }

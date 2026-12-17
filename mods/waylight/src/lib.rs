@@ -6,6 +6,7 @@ use mod_api::{ClientPlayerCloneEvent, SettingKey, SettingSpec, ClientHost, Clien
 
 mod core;
 mod panel;
+mod trail;
 mod icons;
 mod world;
 use core::{COLORS, DEATH_ID, Mark};
@@ -31,6 +32,7 @@ struct State {
     marker_scale: f32,
     cap: usize,
     reduce: bool,
+    scenery: bool,
     always_track: bool,
     aim_distance: bool,
     tracked_only: bool,
@@ -41,7 +43,7 @@ struct State {
 }
 impl Default for State {
     fn default() -> Self {
-        Self { profile: "default".into(), path: None, marks: vec![], tracked: None, muted: false, error: false, beams: true, death_enabled: true, marker_scale: 0.0058, cap: 5, reduce: false, always_track: true, aim_distance: false, tracked_only: false, last_player: None, world: world::World::default(), dashboard: None, editing: None }
+        Self { profile: "default".into(), path: None, marks: vec![], tracked: None, muted: false, error: false, beams: true, death_enabled: true, marker_scale: 0.0058, cap: 5, reduce: false, scenery: true, always_track: true, aim_distance: false, tracked_only: false, last_player: None, world: world::World::default(), dashboard: None, editing: None }
     }
 }
 impl State {
@@ -123,7 +125,7 @@ fn write_marks(path: &Path, marks: &[Mark]) -> io::Result<()> {
 }
 
 #[derive(Default)]
-pub struct Waylight { state: Arc<Mutex<State>>, beams: OnceLock<SettingKey>, death: OnceLock<SettingKey>, compact: OnceLock<SettingKey>, aim_distance: OnceLock<SettingKey>, tracked_only: OnceLock<SettingKey>, marker_size: OnceLock<SettingKey>, marker_cap: OnceLock<SettingKey>, reduce: OnceLock<SettingKey>, always_track: OnceLock<SettingKey> }
+pub struct Waylight { state: Arc<Mutex<State>>, beams: OnceLock<SettingKey>, death: OnceLock<SettingKey>, compact: OnceLock<SettingKey>, aim_distance: OnceLock<SettingKey>, tracked_only: OnceLock<SettingKey>, marker_size: OnceLock<SettingKey>, marker_cap: OnceLock<SettingKey>, reduce: OnceLock<SettingKey>, scenery: OnceLock<SettingKey>, always_track: OnceLock<SettingKey> }
 
 #[mod_api::sunrise_mod]
 impl Hooks for Waylight {
@@ -133,6 +135,7 @@ impl Hooks for Waylight {
         for (slot, id, label, tooltip, default) in [
             (&self.beams, "beams", "waylight.settings.beams", "waylight.settings.beams.tip", true),
             (&self.death, "death", "waylight.settings.death", "waylight.settings.death.tip", true),
+            (&self.scenery, "scenery", "waylight.settings.scenery", "waylight.settings.scenery.tip", true),
             (&self.reduce, "reduce", "waylight.settings.reduce", "waylight.settings.reduce.tip", false),
             (&self.always_track, "always_track", "waylight.settings.always_track", "waylight.settings.always_track.tip", true),
             (&self.aim_distance, "aim_distance", "waylight.settings.aim_distance", "waylight.settings.aim_distance.tip", false),
@@ -181,6 +184,7 @@ impl Hooks for Waylight {
             let size = self.marker_size.get().and_then(|&key| host.setting_choice(key).ok()).unwrap_or(0);
             state.marker_scale = match size { 1 => 0.0058, 2 => 0.0070, 3 => 0.0083, _ if !legacy => 0.0070, _ => 0.0058 };
             state.cap = match self.marker_cap.get().and_then(|&key| host.setting_choice(key).ok()) { Some(0) => 3, Some(2) => 8, _ => 5 };
+            state.scenery = self.scenery.get().and_then(|&key| host.setting_bool(key).ok()).unwrap_or(true);
             state.reduce = self.reduce.get().and_then(|&key| host.setting_bool(key).ok()).unwrap_or(false);
             state.always_track = self.always_track.get().and_then(|&key| host.setting_bool(key).ok()).unwrap_or(true);
             state.aim_distance = self.aim_distance.get().and_then(|&key| host.setting_bool(key).ok()).unwrap_or(false);
@@ -238,13 +242,6 @@ fn distance_text(d: f64) -> Text {
 
 fn mark_name(mark: &Mark) -> Text {
     if mark.id == DEATH_ID && mark.name == "RIP" { words("last_death", "Last death") } else { Text::literal(&mark.name) }
-}
-
-fn marker_glyph(icon: usize, rgb: u32) -> Text {
-    let mut label = Text::literal(icons::glyph(icon).to_string());
-    label.style.font = Some("waylight:icons".into());
-    label.style.color = Some(format!("#{rgb:06x}"));
-    label
 }
 
 fn run_command(state: &Mutex<State>, host: &mut dyn ClientHost, cmd: &CommandInvocation, action: &str) -> i32 {

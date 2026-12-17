@@ -248,8 +248,6 @@ pub const PIXELS: [[&str; 16]; COUNT] = [
     ],
 ];
 
-pub fn glyph(index: usize) -> char { char::from_u32(0xe000 + index as u32).unwrap_or('◆') }
-
 pub fn rgba(pixel: u8) -> [u8; 4] {
     match pixel {
         b'O' => [16,20,28,255], b'H' => [255,255,255,255],
