@@ -6,7 +6,7 @@ pub fn name(s: &str) -> bool {
     !s.is_empty() && s.len() <= 24 && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_-".contains(&b))
 }
 pub fn resource(s: &str) -> bool {
-    s.len() <= 128 && s.split_once(':').is_some_and(|(a,b)| !a.is_empty() && !b.is_empty() && s.bytes().filter(|x| *x == b':').count() == 1 && s.bytes().all(|x| x.is_ascii_lowercase() || x.is_ascii_digit() || b"_-. /:".contains(&x) && x != b' '))
+    s.len() <= 128 && s.split_once(':').is_some_and(|(a,b)| !a.is_empty() && !b.is_empty() && s.bytes().filter(|x| *x == b':').count() == 1 && s.bytes().all(|x| x.is_ascii_lowercase() || x.is_ascii_digit() || b"_-./:".contains(&x)))
 }
 #[derive(Debug,Clone,PartialEq)]
 pub struct Point { pub dim:String, pub pos:[f64;3] }

@@ -133,9 +133,9 @@ Starling 0.9.3 only: server-side travel, kits, player tools and a Starling touch
 | --- | --- |
 | **Status** | 🧪 Experimental |
 | **Tags** | — |
-| **Package** | [`dist/starling_essentials.smod`](dist/starling_essentials.smod) (16,431 bytes) |
+| **Package** | [`dist/starling_essentials.smod`](dist/starling_essentials.smod) (17,128 bytes) |
 | **Direct download** | [⬇️ `starling_essentials.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/starling_essentials.smod) |
-| **SHA-256** | `76a021dba7a62bb5ae1bc0855ec5454e7070cb07de5ede6ab01ca42e7a2f362e` |
+| **SHA-256** | `d4a9783bf3f0eb2896968120470ab5d6b4943104a11a1f34c92bc6a5c23338b7` |
 | **Guide & source** | [`mods/starling_essentials/README.md`](mods/starling_essentials/README.md) · [`mods/starling_essentials/`](mods/starling_essentials/) |
 
 ---

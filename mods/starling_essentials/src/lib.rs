@@ -2,7 +2,7 @@
 #![deny(unsafe_code)]
 mod store;
 mod menu;
-use mod_api::{ClientHost, ClientPacketEvent, ClientPlayerLoggingOutEvent, ClientTickPreEvent, PlayerLoggedOutEvent, Command, CommandArgumentValue as Arg, CommandInvocation, CommandSource, Hooks, ItemStack, LivingDeathEvent, PermissionLevel, PlayerRef, RegisterClientCommandsEvent, RegisterCommandsEvent, Registrar, RegistrationContext, ScreenInitPostEvent, ServerAboutToStartEvent, ServerHost, SettingKey, SettingSpec, Text};
+use mod_api::{Flow, ClientHost, ClientPacketEvent, ClientPlayerLoggingOutEvent, ClientTickPreEvent, PlayerLoggedOutEvent, Command, CommandArgumentValue as Arg, CommandInvocation, CommandSource, Hooks, ItemStack, LivingDeathEvent, PermissionLevel, PlayerRef, RegisterClientCommandsEvent, RegisterCommandsEvent, Registrar, RegistrationContext, ScreenInitPostEvent, ServerAboutToStartEvent, ServerHost, SettingKey, SettingSpec, Text};
 use std::{collections::BTreeMap, path::PathBuf, sync::{Arc,Mutex,OnceLock}, time::{Duration,Instant,SystemTime,UNIX_EPOCH}};
 use store::{Data,Point};
 const ID:&str="starling_essentials";
@@ -15,7 +15,7 @@ fn lock<T>(m:&Mutex<T>)->std::sync::MutexGuard<'_,T>{m.lock().unwrap_or_else(|e|
 struct Request{ from:u128,to:u128,here:bool,until:Instant }
 impl Request { fn active(self, now:Instant)->bool {now<self.until} }
 #[derive(Default)]
-struct Session{ back:BTreeMap<u128,Point>, requests:Vec<Request> }
+struct Session{ back:BTreeMap<u128,Point>, requests:Vec<Request>, last_menu:BTreeMap<u128,Instant> }
 #[derive(Default)]
 struct Shared { session:Mutex<Session>, settings:[OnceLock<SettingKey>;3], snapshot:Mutex<menu::Snapshot> }
 #[derive(Default)]
@@ -62,16 +62,17 @@ impl Hooks for Essentials {
         if host.mod_screen()!=Some(ID)||host.local_player().is_none(){return;}
         let mut snap=lock(&self.shared.snapshot);let now=Instant::now();
         if snap.next.is_some_and(|time|now<time){return;}
-        snap.next=Some(now+Duration::from_secs(if snap.received{3}else{15}));drop(snap);
+        snap.next=Some(now+Duration::from_secs(if snap.received{3}else{60}));drop(snap);
         let _=host.send_chat("/essdata");
     }
     fn player_logged_out(&self,_:&mut dyn ServerHost,ev:&mut PlayerLoggedOutEvent<'_>){
-        let mut s=lock(&self.shared.session);s.requests.retain(|r|r.from!=ev.player&&r.to!=ev.player);
+        let mut s=lock(&self.shared.session);s.requests.retain(|r|r.from!=ev.player&&r.to!=ev.player);s.last_menu.remove(&ev.player);
     }
     fn server_about_to_start(&self,_:&mut dyn ServerHost,_:&mut ServerAboutToStartEvent){*lock(&self.shared.session)=Session::default();}
-    fn living_death(&self,host:&mut dyn ServerHost,ev:&mut LivingDeathEvent<'_>){
-        if ev.kind!="minecraft:player" || ev.cancel {return;}
+    fn living_death(&self,host:&mut dyn ServerHost,ev:&mut LivingDeathEvent<'_>)->Flow{
+        if ev.kind!="minecraft:player" || ev.cancelled {return Flow::Continue;}
         if let Some(entity)=host.entity(ev.entity) && let Some(uuid)=entity.uuid(host) && let Ok(point)=position(host,entity){lock(&self.shared.session).back.insert(uuid,point);}
+        Flow::Continue
     }
 }
 fn position(host:&dyn ServerHost,entity:mod_api::EntityRef)->ResultText<Point>{
@@ -160,9 +161,13 @@ fn execute(shared:&Shared,host:&mut dyn ServerHost,source:&CommandSource,cmd:&Co
             if left!=0{return Err(err(format!("Try again in {left}s")));}
             let stack=stack(host,id,*count)?;
             let old=d.cooldown.insert(key.clone(),now);persist(&file,&d)?;
-            if !matches!(player.give_stack(host,stack),Ok(None)) {
-                if let Some(old)=old {d.cooldown.insert(key,old);}else{d.cooldown.remove(&key);}persist(&file,&d)?;
-                return Err(err("Inventory refused the kit"));
+            match player.give_stack(host,stack) {
+                Ok(None)=>{},
+                Ok(Some(_))=>{tell(host,player,"Part of the kit could not fit; cooldown still applies");return Ok(1);},
+                Err(_)=>{
+                    if let Some(old)=old {d.cooldown.insert(key,old);}else{d.cooldown.remove(&key);}persist(&file,&d)?;
+                    return Err(err("Inventory refused the kit"));
+                },
             }
             tell(host,player,format!("Received kit {name}"));return Ok(1);
         },
@@ -172,18 +177,25 @@ fn execute(shared:&Shared,host:&mut dyn ServerHost,source:&CommandSource,cmd:&Co
 }
 fn snapshot(shared:&Shared,host:&mut dyn ServerHost,p:PlayerRef)->ResultText<i32>{
     use std::fmt::Write as _;
+    let now=Instant::now();
+    {
+        let mut session=lock(&shared.session);
+        if session.last_menu.get(&p.uuid()).is_some_and(|t| now.duration_since(*t)<Duration::from_millis(500)){return Ok(0);}
+        session.last_menu.insert(p.uuid(),now);
+    }
     let data=store::load(&path(host)?).map_err(|_|err("Could not read Essentials data"))?;
     let mut text=String::new();
     for (tag,names) in [("H",data.homes.keys().filter(|(u,_)|*u==p.uuid()).map(|(_,n)|n).take(128).collect::<Vec<_>>()),("W",data.warps.keys().take(128).collect()),("K",data.kits.keys().take(128).collect())]{
         for n in names {let _=writeln!(text,"{tag} {n}");}
     }
-    let now=Instant::now();let senders:Vec<_>=lock(&shared.session).requests.iter().filter(|r|r.active(now)&&r.to==p.uuid()).map(|r|r.from).take(128).collect();
+    let senders:Vec<_>=lock(&shared.session).requests.iter().filter(|r|r.active(now)&&r.to==p.uuid()).map(|r|r.from).take(128).collect();
     for id in senders {if let Some(name)=host.player(id).and_then(|p|p.name(host)){let _=writeln!(text,"T {name}");}}
+    let _=writeln!(text,"S {} {} {}",setting(shared,host,0),setting(shared,host,1),setting(shared,host,2));
     let _=p.send_payload(host,&mod_api::PayloadId(menu::CHANNEL.into()),mod_api::PayloadBytes(text.into_bytes()));
     Ok(1)
 }
 fn stack(host:&dyn ServerHost,id:&str,count:u32)->ResultText<ItemStack>{
-    let id=id.parse().map_err(|_|err("Invalid item id"))?;let item=host.item_key(&id).ok_or_else(||err("Item not found in the registry"))?;
+    let id=mod_api::Identifier::parse(id).map_err(|_|err("Invalid item id"))?;let item=host.item_key(&id).ok_or_else(||err("Item not found in the registry"))?;
     ItemStack::new(item,count).ok_or_else(||err("Invalid stack"))
 }
 fn requests(shared:&Shared,host:&mut dyn ServerHost,p:PlayerRef,cmd:&CommandInvocation,action:&str)->ResultText<i32>{

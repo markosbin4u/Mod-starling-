@@ -11,19 +11,28 @@ const INK:u32=0xff0b1220;
 const BUTTON:u32=0xff283a58;
 pub(crate) const CHANNEL:&str="starling_essentials:menu_v1";
 #[derive(Default)]
-pub(crate) struct Snapshot{pub rows:[Vec<String>;4],pub received:bool,pub next:Option<Instant>}
+pub(crate) struct Snapshot{pub rows:[Vec<String>;4],pub values:Option<[f64;3]>,pub received:bool,pub next:Option<Instant>}
 impl Snapshot {
     pub fn update(&mut self, bytes:&[u8]) {
         if bytes.len()>12_000{return;}
         let Ok(text)=std::str::from_utf8(bytes) else{return;};
         let mut rows:[Vec<String>;4]=Default::default();
+        let mut values=None;
         for line in text.lines(){
             let Some((kind,name))=line.split_once(' ') else{return;};
+            if kind=="S" {
+                let nums:Vec<_>=name.split(' ').collect();
+                let [a,b,c]=nums.as_slice() else{return;};
+                let (Ok(a),Ok(b),Ok(c))=(a.parse::<f64>(),b.parse::<f64>(),c.parse::<f64>())else{return;};
+                let settings=[a,b,c];
+                if values.is_some() || !settings.into_iter().zip(SETTINGS).all(|(v,(_,_,min,max,_))|(min..=max).contains(&v)){return;}
+                values=Some(settings);continue;
+            }
             let i=match kind{"H"=>0,"W"=>1,"K"=>2,"T"=>3,_=>return};
             if !(if i==3{!name.is_empty()&&name.len()<=16&&name.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_')}else{crate::store::name(name)}) || rows[i].len()>=128 {return;}
             rows[i].push(name.to_owned());
         }
-        self.rows=rows;self.received=true;
+        self.rows=rows;self.values=values;self.received=true;
     }
 }
 pub(crate) fn register(r:&mut dyn Registrar){
@@ -34,8 +43,8 @@ pub(crate) fn mount(widgets:&mut dyn ScreenWidgets,[w,h]:[f32;2],shared:Arc<Shar
     {let mut s=lock(&shared.snapshot);s.next=None;s.received=false;}
     widgets.add_widget(Box::new(Menu{rect:[0.,0.,w,h],shared,tab:if in_world{0}else{7},offset:0,pressed:None,confirm:None,status:String::new()}));
 }
-struct Menu{rect:[f32;4],shared:Arc<Shared>,tab:usize,offset:usize,pressed:Option<[f32;2]>,confirm:Option<String>,status:String}
-#[derive(Clone)]
+struct Menu{rect:[f32;4],shared:Arc<Shared>,tab:usize,offset:usize,pressed:Option<([f32;2],Option<Action>)>,confirm:Option<String>,status:String}
+#[derive(Clone,PartialEq)]
 enum Action { Send(String), Draft(String), Delete(String), Confirm, Cancel, Adjust(usize,f64), Close, Tab(usize), Page(bool) }
 struct Row{label:String,right:Option<(&'static str,Action)>,main:Action}
 fn send(line:&str)->Action{Action::Send(format!("/{line}"))}
@@ -60,7 +69,7 @@ impl Menu {
             5=>["day","noon","night","sun","rain","thunder"].into_iter().map(|s|row(s,send(s))).collect(),
             6=>[("Heal","heal"),("Feed","feed"),("Toggle flight","fly"),("Toggle god mode","god"),("Creative","gmc"),("Survival","gms"),("Adventure","gma"),("Spectator","gmsp")].into_iter().map(|(a,b)|row(a,send(b))).collect(),
             _=>SETTINGS.into_iter().enumerate().map(|(i,(_,label,_,_,default))|{
-                let value=self.shared.settings[i].get().and_then(|k|host.setting_f64(*k).ok()).unwrap_or(default);
+                let value=snap.values.map(|v|v[i]).or_else(||self.shared.settings[i].get().and_then(|k|host.setting_f64(*k).ok())).unwrap_or(default);
                 let step=if i==2{1.}else{5.};
                 Row{label:format!("{label}: {value:.0}  +"),main:Action::Adjust(i,step),right:Some(("−",Action::Adjust(i,-step)))}
             }).collect(),
@@ -98,9 +107,13 @@ impl Menu {
             Action::Cancel=>self.confirm=None,
             Action::Adjust(i,delta)=>{
                 let Some(&key)=self.shared.settings[i].get() else{return;};let (_,_,min,max,default)=SETTINGS[i];
-                let v=(host.setting_f64(key).unwrap_or(default)+delta).clamp(min,max);
-                if host.local_player().is_some(){self.send(host,&format!("/esssetting {i} {v:.0}"));}
-                if host.set_setting(key,SettingValue::Range(v)).is_err(){self.status="Setting unavailable".into();}
+                let current=lock(&self.shared.snapshot).values.map(|values|values[i]);
+                if host.local_player().is_some(){
+                    if let Some(current)=current {let v=(current+delta).clamp(min,max);self.send(host,&format!("/esssetting {i} {v:.0}"));}else{self.status="Waiting for server settings".into();}
+                } else {
+                    let v=(host.setting_f64(key).unwrap_or(default)+delta).clamp(min,max);
+                    if host.set_setting(key,SettingValue::Range(v)).is_err(){self.status="Setting unavailable".into();}
+                }
             },
         }
     }
@@ -125,13 +138,28 @@ impl ScreenWidget for Menu {
             Ok(())
         });
     }
-    fn mouse_clicked(&mut self,_:&mut dyn ClientHost,at:[f32;2],button:i32,_:u32,_:bool)->bool{if button!=0{return false;}self.pressed=Some(at);true}
+    fn mouse_clicked(&mut self,host:&mut dyn ClientHost,at:[f32;2],button:i32,_:u32,_:bool)->bool{
+        if button!=0{return false;}
+        let hit=self.layout(host).into_iter().find(|(r,_,_,_)|within(*r,at)).map(|(_,_,a,_)|a);
+        self.pressed=Some((at,hit));true
+    }
+    fn mouse_dragged(&mut self,_:&mut dyn ClientHost,_:[f32;2],button:i32,_:[f32;2],_:u32)->bool{button==0&&self.pressed.is_some()}
     fn mouse_released(&mut self,host:&mut dyn ClientHost,at:[f32;2],button:i32,_:u32)->bool{
-        if button!=0{return false;}let Some(start)=self.pressed.take()else{return false;};
+        if button!=0{return false;}let Some((start,pressed))=self.pressed.take()else{return false;};
         let dy=at[1]-start[1];if dy.abs()>8. {self.scroll(host,(-dy/ROW).round() as isize);return true;}
-        if let Some((_,_,action,_))=self.layout(host).into_iter().find(|(r,_,_,_)|within(*r,start)&&within(*r,at)){self.activate(host,action);}
+        if let Some(action)=pressed && self.layout(host).into_iter().any(|(r,_,a,_)|a==action&&within(r,start)&&within(r,at)){self.activate(host,action);}
         true
     }
     fn mouse_scrolled(&mut self,host:&mut dyn ClientHost,_:[f32;2],scroll:[f64;2],_:u32)->bool{self.scroll(host,-scroll[1].signum() as isize);true}
 }
 impl Menu {fn scroll(&mut self,host:&dyn ClientHost,delta:isize){if self.confirm.is_none(){self.offset=self.offset.saturating_add_signed(delta).min(self.rows(host).len().saturating_sub(self.capacity()));}}}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]fn snapshot_rejects_command_text_and_partial_updates(){
+        let mut snap=Snapshot::default();snap.update(b"H base\nT Alex_1\nS 30 60 5\n");
+        assert_eq!(snap.rows[0],["base"]);assert_eq!(snap.values,Some([30.,60.,5.]));
+        snap.update(b"H other\nT @a\n");assert_eq!(snap.rows[0],["base"]);
+    }
+}
