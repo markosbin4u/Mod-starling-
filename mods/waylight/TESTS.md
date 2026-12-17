@@ -18,7 +18,9 @@ The Arena checkout did not have `cargo` or a local runnable game SDK. I reviewed
 - Sprite review: manually inspected a nearest-neighbor contact sheet of the twelve 16 px and 9 px silhouettes. Phone blending and bilingual spacing still need in-game confirmation.
 - Source scan (`src/*.rs`): no `std::net`, `std::process` or `Command::spawn`/process spawning, unsafe block or unsafe function, `dlopen`, `libc::`, `env!`, or `include_bytes!`. The `deny(unsafe_code)` lint remains; `mod_api::Command` is the existing in-game command registration, not a subprocess. Waylight still writes only its existing profile save and transient atomic-write sibling.
 
-The first CI pass compiled and ran 10 Waylight tests; its strict lint pass identified formatting warnings and the package check identified a stale deterministic package. The subsequent release build incorporates the fixes. Use `gh run list --workflow mods.yml --branch arena/5a5901c4-mod-starling` to find the final commit’s checks.
+**Release build passed:** [Mods CI #49941467170](https://github.com/markosbin4u/Mod-starling-/actions/runs/49941467170) on package commit `a7f966a`; both `native-sdk-check` (pinned check, 10 Waylight Rust tests, Clippy with warnings denied) and `validate-and-pack` passed. The first pass caught and the release fixes strict formatting lints and a stale package.
+
+`waylight-0.7.0.smod`: 49,722 bytes, SHA-256 `e60c418bb1ba4d05c274cd59e66c6ce9da5abe52bb51c4f1d7b67c6b2470d1b8`. Built from the deterministic catalog archive with `cd work && zip -r ../waylight-0.7.0.smod .`; all 43 files match the deterministic package byte for byte after extraction.
 
 ## Phone checklist
 
