@@ -2,7 +2,7 @@
 #![deny(unsafe_code)]
 
 use std::{fs, io::{self, Read}, path::{Path, PathBuf}, sync::{Arc, Mutex, MutexGuard, OnceLock}};
-use mod_api::{ClientPlayerCloneEvent, ClientPlayerLoggingInEvent, ClientPlayerLoggingOutEvent, SettingKey, SettingSpec, ClientHost, ClientTickPreEvent, Command, CommandArgumentValue, CommandInvocation, Hooks, KeyConflictContext, KeyRegistration, RenderGuiPostEvent, RegisterClientCommandsEvent, Registrar, RegistrationContext, ScreenInitPostEvent, SubmitCustomGeometryEvent, Text};
+use mod_api::{ClientPacketEvent, PayloadBytes, PayloadId, PlayerLoggedInEvent, ServerHost,ClientPlayerCloneEvent, ClientPlayerLoggingInEvent, ClientPlayerLoggingOutEvent, SettingKey, SettingSpec, ClientHost, ClientTickPreEvent, Command, CommandArgumentValue, CommandInvocation, Hooks, KeyConflictContext, KeyRegistration, RenderGuiPostEvent, RegisterClientCommandsEvent, Registrar, RegistrationContext, ScreenInitPostEvent, SubmitCustomGeometryEvent, Text};
 
 mod core;
 mod panel;
@@ -12,12 +12,22 @@ mod world;
 use core::{COLORS, DEATH_ID, Mark};
 const ID: &str = "waylight";
 const EDITOR: &str = "waylight_editor";
+const LOCAL_PROFILE_CHANNEL: &str = "waylight:local_profile_v1";
+static LOCAL_PROFILE: Mutex<Option<(u128, String)>> = Mutex::new(None);
 const LIMIT: u64 = 64 * 1024;
 
 fn tr(key: &str, fallback: &str, args: Vec<Text>) -> Text {
     Text::translate_with_fallback(format!("{ID}.{key}"), fallback, args)
 }
 fn words(key: &str, fallback: &str) -> Text { tr(key, fallback, vec![]) }
+fn world_profile_key(path: &Path) -> String {
+    // Stable across launches; never use randomized HashMap hashing or the display name.
+    let hash = path.as_os_str().as_encoded_bytes().iter().fold(
+        0x6c62272e07bb014262b821756295c58du128,
+        |hash, byte| (hash ^ u128::from(*byte)).wrapping_mul(0x0000000001000000000000000000013bu128),
+    );
+    format!("{hash:032x}")
+}
 fn profile_hint() -> Text { words("profile_required", "Choose a save: /waypoint profile my_world") }
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> { value.lock().unwrap_or_else(|error| error.into_inner()) }
 
@@ -59,7 +69,9 @@ impl State {
         self.editing = None;
     }
     fn load(&mut self, host: &dyn ClientHost, profile: &str) -> bool {
-        let path = host.config_dir().join(ID).join(format!("{profile}.txt"));
+        self.load_path(host.config_dir().join(ID).join(format!("{profile}.txt")))
+    }
+    fn load_path(&mut self, path: PathBuf) -> bool {
         let loaded = read_marks(&path);
         if let Ok(marks) = loaded {
             self.path = Some(path);
@@ -136,6 +148,7 @@ pub struct Waylight { state: Arc<Mutex<State>>, beams: OnceLock<SettingKey>, dea
 #[mod_api::sunrise_mod]
 impl Hooks for Waylight {
     fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
+        r.payload_handlers().registrar("1").play_raw(PayloadId(LOCAL_PROFILE_CHANNEL.into()), None);
         r.register_key_mapping(KeyRegistration::new("panel", "key.keyboard.k")
             .label("waylight.key.panel").category("waylight.key.category").context(KeyConflictContext::InGame));
         for (slot, id, label, tooltip, default) in [
@@ -174,10 +187,35 @@ impl Hooks for Waylight {
             }));
         }
     }
+    fn player_logged_in(&self, host: &mut dyn ServerHost, ev: &mut PlayerLoggedInEvent<'_>) {
+        let Some(player) = host.player(ev.player) else { return };
+        if !player.is_singleplayer_owner(host) { return; }
+        let Some(folder) = host.world_dir() else { return };
+        // Only an opaque local profile key goes over the integrated connection.
+        let key = world_profile_key(&folder);
+        *lock(&LOCAL_PROFILE) = Some((ev.player, key.clone()));
+        if player.send_payload(host, &PayloadId(LOCAL_PROFILE_CHANNEL.into()), PayloadBytes(key.into_bytes())).is_err() {
+            lock(&LOCAL_PROFILE).take();
+        }
+    }
+    fn client_packet(&self, host: &mut dyn ClientHost, ev: &mut ClientPacketEvent<'_>) {
+        let Some(payload) = &ev.packet.custom_payload else { return };
+        if payload.channel != LOCAL_PROFILE_CHANNEL || payload.data.len() != 32 { return; }
+        let Some(player) = host.local_player() else { return };
+        let mut pending = lock(&LOCAL_PROFILE);
+        if !pending.as_ref().is_some_and(|(uuid, key)| *uuid == player.uuid() && key.as_bytes() == payload.data) { return; }
+        let Some((_, key)) = pending.take() else { return };
+        drop(pending);
+        let mut state = lock(&self.state);
+        if state.path.is_none() {
+            state.load_path(host.config_dir().join(ID).join("worlds").join(format!("{key}.txt")));
+        }
+    }
     fn client_player_logging_in(&self, _: &mut dyn ClientHost, _: &mut ClientPlayerLoggingInEvent) {
         lock(&self.state).clear_session();
     }
     fn client_player_logging_out(&self, _: &mut dyn ClientHost, _: &mut ClientPlayerLoggingOutEvent) {
+        lock(&LOCAL_PROFILE).take();
         lock(&self.state).clear_session();
     }
     fn client_tick_pre(&self, host: &mut dyn ClientHost, _: &mut ClientTickPreEvent) {
@@ -281,6 +319,13 @@ fn run_command(state: &Mutex<State>, host: &mut dyn ClientHost, cmd: &CommandInv
 #[cfg(test)]
 mod session_tests {
     use super::*;
+    #[test]
+    fn folder_keys_are_stable_and_separate() {
+        let a = Path::new("saves/A");
+        assert_eq!(world_profile_key(a), world_profile_key(a));
+        assert_ne!(world_profile_key(a), world_profile_key(Path::new("saves/B")));
+        assert_eq!(world_profile_key(a).len(), 32);
+    }
     #[test]
     fn entering_another_world_drops_profile_and_pending_actions() {
         let mut state = State {path: Some(PathBuf::from("default.txt")), tracked: Some(7), editing: Some(7), last_player: Some((0,"overworld".into(),[0;3])), ..State::default()};

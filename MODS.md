@@ -11,7 +11,7 @@ Unless noted in the mod description, packages target **Starling v0.9.2** (`v0.9.
 | [Infinite Villager Trades](mods/infinite_trades/README.md) | `infinite_trades` | ⚙️ `Native` | `0.1.0` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/infinite_trades.smod) |
 | [Litematica](mods/schem_planner/README.md) | `schem_planner` | ⚙️ `Native` | `0.6.1` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
 | [Starling Essentials](mods/starling_essentials/README.md) | `starling_essentials` | ⚙️ `Native` | `0.1.0` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/starling_essentials.smod) |
-| [Waylight](mods/waylight/README.md) | `waylight` | ⚙️ `Native` | `0.8.2` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/waylight.smod) |
+| [Waylight](mods/waylight/README.md) | `waylight` | ⚙️ `Native` | `0.8.3` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/waylight.smod) |
 
 ---
 
@@ -142,7 +142,7 @@ Starling 0.9.3 only: server-side travel, kits, player tools and a Starling touch
 
 ## <img src="mods/waylight/icon.png" width="48" height="48" alt="Waylight icon"> Waylight
 
-`waylight` · v`0.8.2` · ⚙️ `Native` · `side = "client"` · MIT
+`waylight` · v`0.8.3` · ⚙️ `Native` · `side = "both"` · MIT
 
 Local waypoints with soft beacon beams nearby, tiny distant markers and a touch dashboard.
 
@@ -156,7 +156,7 @@ Local waypoints with soft beacon beams nearby, tiny distant markers and a touch 
 | --- | --- |
 | **Status** | 🧪 Experimental · Host SDK tests; phone rendering and touch require an in-game check. |
 | **Tags** | — |
-| **Package** | [`dist/waylight.smod`](dist/waylight.smod) (64,690 bytes) |
+| **Package** | [`dist/waylight.smod`](dist/waylight.smod) (65,680 bytes) |
 | **Direct download** | [⬇️ `waylight.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/waylight.smod) |
-| **SHA-256** | `e4a3165e09ca348c3316030a96b45d3b4e2ef257a8455ed6f6ef8e08c2c91bea` |
+| **SHA-256** | `575fa379ee88bd669954a706acc919b23e33f36604ad33a33aad73cb6a2d57a1` |
 | **Guide & source** | [`mods/waylight/README.md`](mods/waylight/README.md) · [`mods/waylight/`](mods/waylight/) |

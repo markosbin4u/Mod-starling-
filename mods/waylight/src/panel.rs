@@ -154,6 +154,12 @@ fn apply(action: Action, state: &Mutex<State>, view: &Mutex<View>, rows: usize, 
         Action::Sort => { v.order = (v.order+1)%3; v.offset = 0.0; }
         Action::Mute => s.muted = !s.muted,
         Action::Add | Action::Edit => {
+            if s.path.is_none() {
+                drop(v);
+                drop(s);
+                let _ = host.open_chat("/waypoint profile ");
+                return;
+            }
             if matches!(action, Action::Edit) && v.selected.is_none() { return; }
             s.editing = if matches!(action, Action::Edit) { v.selected } else { None };
             drop(v);
@@ -293,7 +299,7 @@ impl ScreenWidget for Panel {
             }
             c.scope(&[],Some(self.layout.list),&mut |c| {
                 if marks.is_empty() {
-                    let empty=if s.path.is_none() { crate::profile_hint() } else if s.marks.is_empty() { words("empty_start","Tap New to mark this spot") } else { words("empty","No matching waypoints") };
+                    let empty=if s.path.is_none() { words("profile_tap_new", "Tap New to choose a save") } else if s.marks.is_empty() { words("empty_start","Tap New to mark this spot") } else { words("empty","No matching waypoints") };
                     if s.marks.is_empty() && lh>=44.0 {
                         if s.scenery {trail::campsite(c,[lx,ly+1.0,lw,lh-14.0],clock,s.reduce);}
                         let tw=host.text_width(&empty) as f32;

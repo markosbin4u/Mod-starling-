@@ -1,12 +1,12 @@
 id = "waylight"
 name = "Waylight"
-version = "0.8.2"
+version = "0.8.3"
 api = "0.2"
 description = "Phone-friendly personal waypoints: soft close beacons, matching pixel-art markers and a touch dashboard."
 authors = ["markosbin4u"]
 license = "MIT"
 homepage = "https://github.com/markosbin4u/Mod-starling-"
-side = "client"
+side = "both"
 
 [native]
 game = "26.3"
