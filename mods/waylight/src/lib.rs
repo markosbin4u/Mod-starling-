@@ -2,7 +2,7 @@
 #![deny(unsafe_code)]
 
 use std::{fs, io::{self, Read}, path::{Path, PathBuf}, sync::{Arc, Mutex, MutexGuard, OnceLock}};
-use mod_api::{ClientPlayerCloneEvent, SettingKey, SettingSpec, ClientHost, ClientTickPreEvent, Command, CommandArgumentValue, CommandInvocation, Hooks, KeyConflictContext, KeyRegistration, RenderGuiPostEvent, RegisterClientCommandsEvent, Registrar, RegistrationContext, ScreenInitPostEvent, SubmitCustomGeometryEvent, Text};
+use mod_api::{ClientPlayerCloneEvent, ClientPlayerLoggingInEvent, ClientPlayerLoggingOutEvent, SettingKey, SettingSpec, ClientHost, ClientTickPreEvent, Command, CommandArgumentValue, CommandInvocation, Hooks, KeyConflictContext, KeyRegistration, RenderGuiPostEvent, RegisterClientCommandsEvent, Registrar, RegistrationContext, ScreenInitPostEvent, SubmitCustomGeometryEvent, Text};
 
 mod core;
 mod panel;
@@ -18,10 +18,10 @@ fn tr(key: &str, fallback: &str, args: Vec<Text>) -> Text {
     Text::translate_with_fallback(format!("{ID}.{key}"), fallback, args)
 }
 fn words(key: &str, fallback: &str) -> Text { tr(key, fallback, vec![]) }
+fn profile_hint() -> Text { words("profile_required", "Choose a save: /waypoint profile my_world") }
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> { value.lock().unwrap_or_else(|error| error.into_inner()) }
 
 struct State {
-    profile: String,
     path: Option<PathBuf>,
     marks: Vec<Mark>,
     tracked: Option<u32>,
@@ -43,22 +43,28 @@ struct State {
 }
 impl Default for State {
     fn default() -> Self {
-        Self { profile: "default".into(), path: None, marks: vec![], tracked: None, muted: false, error: false, beams: true, death_enabled: true, marker_scale: 0.0058, cap: 5, reduce: false, scenery: true, always_track: true, aim_distance: false, tracked_only: false, last_player: None, world: world::World::default(), dashboard: None, editing: None }
+        Self { path: None, marks: vec![], tracked: None, muted: false, error: false, beams: true, death_enabled: true, marker_scale: 0.0058, cap: 5, reduce: false, scenery: true, always_track: true, aim_distance: false, tracked_only: false, last_player: None, world: world::World::default(), dashboard: None, editing: None }
     }
 }
 impl State {
-    fn ensure(&mut self, host: &dyn ClientHost) {
-        if self.path.is_none() {
-            let profile = self.profile.clone();
-            let _ = self.load(host, &profile);
-        }
+    fn clear_session(&mut self) {
+        self.path = None;
+        self.marks.clear();
+        self.tracked = None;
+        self.muted = false;
+        self.error = false;
+        self.last_player = None;
+        self.world = world::World::default();
+        self.dashboard = None;
+        self.editing = None;
     }
     fn load(&mut self, host: &dyn ClientHost, profile: &str) -> bool {
         let path = host.config_dir().join(ID).join(format!("{profile}.txt"));
         let loaded = read_marks(&path);
         if let Ok(marks) = loaded {
             self.path = Some(path);
-            self.profile = profile.into();
+            self.last_player = None;
+            self.editing = None;
             self.marks = marks;
             self.tracked = None;
             self.world = world::World::default();
@@ -86,7 +92,7 @@ impl State {
         self.add_styled(host, name, None)
     }
     fn add_styled(&mut self, host: &dyn ClientHost, name: Option<&str>, style: Option<(usize, usize, bool)>) -> Option<u32> {
-        self.ensure(host);
+        self.path.as_ref()?;
         let pos = host.local_player()?.entity().position(host)?;
         if pos.iter().any(|v| !v.is_finite() || v.abs() >= 30_000_000.0) { return None; }
         let pos = pos.map(|v| v.floor() as i32);
@@ -168,6 +174,12 @@ impl Hooks for Waylight {
             }));
         }
     }
+    fn client_player_logging_in(&self, _: &mut dyn ClientHost, _: &mut ClientPlayerLoggingInEvent) {
+        lock(&self.state).clear_session();
+    }
+    fn client_player_logging_out(&self, _: &mut dyn ClientHost, _: &mut ClientPlayerLoggingOutEvent) {
+        lock(&self.state).clear_session();
+    }
     fn client_tick_pre(&self, host: &mut dyn ClientHost, _: &mut ClientTickPreEvent) {
         let Some(player) = host.local_player() else {
             let mut state = lock(&self.state);
@@ -177,7 +189,6 @@ impl Hooks for Waylight {
         };
         {
             let mut state = lock(&self.state);
-            state.ensure(host);
             state.beams = self.beams.get().and_then(|&key| host.setting_bool(key).ok()).unwrap_or(true);
             state.death_enabled = self.death.get().and_then(|&key| host.setting_bool(key).ok()).unwrap_or(true);
             let legacy = self.compact.get().and_then(|&key| host.setting_bool(key).ok()).unwrap_or(true);
@@ -247,7 +258,7 @@ fn mark_name(mark: &Mark) -> Text {
 fn run_command(state: &Mutex<State>, host: &mut dyn ClientHost, cmd: &CommandInvocation, action: &str) -> i32 {
     let Some(CommandArgumentValue::String(name)) = cmd.argument("name") else { return 0 };
     let mut state = lock(state);
-    state.ensure(host);
+    if host.local_player().is_none() { return 0; }
     let ok = match action {
         "add" => state.add(host, Some(name)).is_some(),
         "profile" if core::profile_ok(name) => state.load(host, name),
@@ -261,7 +272,20 @@ fn run_command(state: &Mutex<State>, host: &mut dyn ClientHost, cmd: &CommandInv
         _ => false,
     };
     drop(state);
-    let msg = if ok { words("saved", "Waypoint updated") } else { words("failed", "Not saved: check the profile, name or waypoint limit") };
+    let msg = if !ok && state.path.is_none() { profile_hint() } else if ok { words("saved", "Waypoint updated") } else { words("failed", "Not saved: check the profile, name or waypoint limit") };
     let _ = host.chat_line(msg);
     i32::from(ok)
+}
+
+#[cfg(test)]
+mod session_tests {
+    use super::*;
+    #[test]
+    fn entering_another_world_drops_profile_and_pending_actions() {
+        let mut state = State {path: Some(PathBuf::from("default.txt")), tracked: Some(7), editing: Some(7), last_player: Some((0,"overworld".into(),[0;3])), ..State::default()};
+        state.clear_session();
+        assert!(state.path.is_none() && state.tracked.is_none() && state.editing.is_none() && state.last_player.is_none());
+        assert!(state.marks.is_empty());
+        assert!(!state.change(|_| panic!("must not edit with no selected profile")));
+    }
 }

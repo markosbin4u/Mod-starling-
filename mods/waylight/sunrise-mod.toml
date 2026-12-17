@@ -1,6 +1,6 @@
 id = "waylight"
 name = "Waylight"
-version = "0.8.1"
+version = "0.8.2"
 api = "0.2"
 description = "Phone-friendly personal waypoints: soft close beacons, matching pixel-art markers and a touch dashboard."
 authors = ["markosbin4u"]
