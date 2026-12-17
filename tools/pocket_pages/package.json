@@ -1,0 +1,8 @@
+{
+  "name": "pocket-discs-pages",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {"build": "node build.mjs"},
+  "dependencies": {"@ffmpeg/core": "0.12.10", "fflate": "0.8.4"}
+}

@@ -1,0 +1,41 @@
+name: Pocket Discs Pages
+on:
+  push:
+    branches: [main]
+    paths: ['tools/pocket_pages/**', 'tools/pocket_studio/studio.css', '.github/workflows/pocket-discs-pages.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+        working-directory: tools/pocket_pages
+      - run: npm run build -- "$RUNNER_TEMP/pocket-pages"
+        working-directory: tools/pocket_pages
+      - name: Test the browser worker and generated pack
+        run: |
+          node tools/pocket_pages/test-worker.cjs "$RUNNER_TEMP/pocket-pages" mods/pocket_discs_demo/assets/pocket_discs_demo/sounds/track.ogg "$RUNNER_TEMP/record.zip"
+          unzip -t "$RUNNER_TEMP/record.zip"
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: ${{ runner.temp }}/pocket-pages
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Deploy Pocket Discs Studio
+        id: deploy
+        uses: actions/deploy-pages@v4

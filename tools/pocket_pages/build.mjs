@@ -1,0 +1,12 @@
+import {mkdir, cp, copyFile, writeFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+const src = fileURLToPath(new URL('./', import.meta.url));
+const out = resolve(process.argv[2] || '../../dist/pocket-pages');
+await mkdir(resolve(out, 'vendor'), {recursive: true});
+for (const name of ['index.html','pages.js','encoder.js']) await copyFile(resolve(src,name),resolve(out,name));
+await copyFile(resolve(src,'../pocket_studio/studio.css'),resolve(out,'studio.css'));
+await cp(resolve(src,'node_modules/@ffmpeg/core/dist/umd/ffmpeg-core.js'),resolve(out,'vendor/ffmpeg-core.js'));
+await cp(resolve(src,'node_modules/@ffmpeg/core/dist/umd/ffmpeg-core.wasm'),resolve(out,'ffmpeg-core.wasm'));
+await copyFile(resolve(src,'node_modules/fflate/umd/index.js'),resolve(out,'vendor/fflate.js'));
+await writeFile(resolve(out,'.nojekyll'),'');
