@@ -218,6 +218,18 @@ fn number(host: &dyn Host, slot: &OnceLock<SettingKey>, default: f64) -> f64 {
 }
 
 impl Shared {
+    fn is_integrated_owner(&self, host: &dyn ClientHost) -> bool {
+        host.local_player().is_some_and(|player| {
+            Store::lock(&self.store).integrated_owner == Some(player.uuid())
+        })
+    }
+
+    fn has_server_placement(&self, host: &dyn ClientHost) -> bool {
+        host.has_channel(&holo::payload_id())
+            || host.has_channel(&easy_place::payload_id())
+            || self.is_integrated_owner(host)
+    }
+
     pub(crate) fn mark_hud_dirty(&self) {
         self.hud_dirty.store(true, Ordering::Relaxed);
     }
@@ -1005,6 +1017,9 @@ impl Hooks for SchemPlanner {
             return;
         }
         if let Some(player) = host.player(ev.player) {
+            if player.is_singleplayer_owner(host) {
+                Store::lock(&self.shared.store).integrated_owner = Some(player.uuid());
+            }
             let restored = commands::restore_on_join(&self.shared, host, player, prefs);
             if !restored {
                 self.shared
@@ -1085,6 +1100,9 @@ impl Hooks for SchemPlanner {
 
     fn player_logged_out(&self, host: &mut dyn ServerHost, ev: &mut PlayerLoggedOutEvent<'_>) {
         let mut store = Store::lock(&self.shared.store);
+        if store.integrated_owner == Some(ev.player) {
+            store.integrated_owner = None;
+        }
         let (had_sidebar, mine) = store
             .sessions
             .get_mut(&ev.player)
@@ -1267,6 +1285,7 @@ impl Hooks for SchemPlanner {
 
     fn server_stopping(&self, host: &mut dyn ServerHost, _: &mut ServerStoppingEvent) {
         let mut store = Store::lock(&self.shared.store);
+        store.integrated_owner = None;
         let players = host.players().server_players();
         let now = store.tick;
         for p in players {
@@ -1386,7 +1405,7 @@ impl Hooks for SchemPlanner {
             // The picker is the panel's answer to `/schem load`: the same files, tapped instead of
             // typed. It reads the folder directly, so it works on a server without this mod.
             Some(ui_files_screen::SCREEN_ID) => {
-                ui_files_screen::mount(host, event.screen, event.widgets)
+                ui_files_screen::mount(&self.shared, host, event.screen, event.widgets)
             }
             _ => {}
         }

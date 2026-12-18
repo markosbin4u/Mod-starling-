@@ -1,6 +1,6 @@
 # Litematica
 
-`schem_planner` · `native` · v`0.6.1` · `side = "both"` · **[Arabic guide](README_AR.md)**
+`schem_planner` · `native` · v`0.6.2` · `side = "both"` · **[Arabic guide](README_AR.md)**
 
 > **Unofficial Starling port inspired by Litematica — not affiliated with masa.** Formerly titled *Schematic Build Planner*. Since v`0.3.5` the mod's display name is simply **Litematica** (with the **LM** icon and full **`/litematica …`** mirror added in v`0.3.4`; `/schem …` also works), while the package id stays **`schem_planner`** (`schem_planner.smod`, `libschem_planner.so`, `schem_planner:*` channels) so it updates **in place** over v0.3.1–v0.3.5 without installing a duplicate mod or losing saved placements. v`0.3.6` keeps `schem_planner:holo` v3, `schem_planner:control` v2 (14 actions), `schem_planner:easy` v1 and `schem_planner.state*` unchanged.
 
@@ -12,12 +12,12 @@ Touch-first, English/Arabic build planner and **Litematica-style world hologram*
 | **Status** | Pinned to **Starling v0.9.2** (`4dd6385`) and CI-gated against that exact `sunrise-mod-api`. **v0.4.0** was verified in-game on Starling v0.9.1 (Android ARM64, Compile) before the pin moved; every release since is compiled by the device's own Compile, which is the only compiler this project has. |
 | **Package** | [`dist/schem_planner.smod`](../../dist/schem_planner.smod) |
 | **Runtime dependencies** | `sunrise-mod-api` + vendored `schem-core` (safe Rust, **zero crates.io packages**) |
-| **Localization / tests** | **473** paired `en_us` / `ar_sa` keys · **213** mod unit tests + **40** tooling tests (`SchemPlannerGateTests`) |
+| **Localization / tests** | **473** paired `en_us` / `ar_sa` keys · **214** mod unit tests + **40** tooling tests (`SchemPlannerGateTests`) |
 | **License / credits** | [MIT](../../LICENSE) · [NOTICE](NOTICE) |
 
 ## Which build: v0.9.2 or Preview 8
 
-A native mod is compiled against the exact Starling it runs on, so there is one package per Starling. Both are **v0.6.1** and identical apart from that pin.
+A native mod is compiled against the exact Starling it runs on, so there is one package per Starling. Both are **v0.6.2** and identical apart from that pin.
 
 | Your Starling | Download |
 | --- | --- |
@@ -370,3 +370,5 @@ python3 tools/native_sdk_check.py run --mod schem_planner
 See [Engine notes](../../docs/ENGINE_NOTES.md#how-compile-v2-stages-a-native-mod), [Schematic toolkit documentation](../../docs/SCHEMATICS.md) and [Adding a mod](../../docs/ADD_MOD.md).
 
 **Attribution:** `src/holo.rs`, `src/holo_core.rs`, `src/auto_core.rs`, `src/auto_place.rs`, `src/easy_core.rs`, `src/easy_place.rs` and `src/controls.rs` are original Starling `mod_api` code (MIT). Verifier colours, alpha conventions and property semantics match Litematica's documented behavior via `schem_core::verify` without copying any Litematica Fabric renderer/printer code, mixins or assets; Litematica is an official mod by **masa (maruohon)** and **Sakura-Ryoko**, with printer design credit to **aleksilassila** (see [NOTICE](NOTICE)).
+
+**0.6.2:** The picker and placement controls keep the server command path for singleplayer/LAN hosts and compatible servers. Unsupported servers still offer a read-only preview.

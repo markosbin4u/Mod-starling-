@@ -71,19 +71,25 @@ pub trait FileActions: Send {
 }
 
 /// The real actions: send the command, then close so the panel is not left covering the ghost.
-struct FilesSend;
+struct FilesSend {
+    integrated_owner: bool,
+}
+
+fn load_line(server_placement: bool, name: &str) -> String {
+    let command = if server_placement { "/schem load" } else { "/schemlocal load" };
+    format!("{command} {}", quote_arg(name))
+}
 
 impl FileActions for FilesSend {
     fn open(&mut self, host: &mut dyn ClientHost, name: &str) {
-        // A local preview is not rendered while a server owns hologram sync.
-        let command = if host.has_channel(&crate::holo::payload_id()) {
-            "/schem load"
-        } else {
-            "/schemlocal load"
-        };
-        let quoted = quote_arg(name);
+        let line = load_line(
+            self.integrated_owner
+                || host.has_channel(&crate::holo::payload_id())
+                || host.has_channel(&crate::easy_place::payload_id()),
+            name,
+        );
         host.close_screen();
-        let _ = host.send_chat(&format!("{command} {quoted}"));
+        let _ = host.send_chat(&line);
     }
 
     fn close(&mut self, host: &mut dyn ClientHost) {
@@ -518,7 +524,7 @@ impl ScreenWidget for FilesScreen {
 }
 
 /// Mounts the picker. Called from `screen_init_post`, for this mod's screen only.
-pub fn mount(host: &dyn ClientHost, screen: &ScreenView<'_>, widgets: &mut dyn ScreenWidgets) {
+pub fn mount(shared: &crate::Shared, host: &dyn ClientHost, screen: &ScreenView<'_>, widgets: &mut dyn ScreenWidgets) {
     if screen.mod_screen != Some(SCREEN_ID) {
         return;
     }
@@ -527,7 +533,7 @@ pub fn mount(host: &dyn ClientHost, screen: &ScreenView<'_>, widgets: &mut dyn S
     widgets.add_widget(Box::new(FilesScreen::new(
         layout,
         files,
-        Box::new(FilesSend),
+        Box::new(FilesSend { integrated_owner: shared.is_integrated_owner(host) }),
     )));
 }
 
@@ -619,11 +625,17 @@ mod tests {
     }
 
     #[test]
+    fn picker_keeps_server_placement_and_local_preview_distinct() {
+        assert_eq!(load_line(true, "My Build.litematic"), "/schem load \"My Build.litematic\"");
+        assert_eq!(load_line(false, "My Build.litematic"), "/schemlocal load \"My Build.litematic\"");
+    }
+
+    #[test]
     fn a_row_maps_to_the_file_on_the_page_on_show() {
         let files: Vec<FileEntry> = (0..PER_PAGE + 3)
             .map(|index| entry(&format!("f{index}"), 1024))
             .collect();
-        let mut screen = FilesScreen::new(Layout::for_window(360.0, 100.0), files, Box::new(FilesSend));
+        let mut screen = FilesScreen::new(Layout::for_window(360.0, 100.0), files, Box::new(FilesSend { integrated_owner: false }));
         let visible = screen.layout.rows.len();
         assert!(visible > 0 && visible < PER_PAGE);
         let mut seen = Vec::new();

@@ -523,6 +523,8 @@ impl ClientHolo {
     }
 
     pub fn apply_sync(&mut self, msg: HoloSync) {
+        // An authoritative command placement supersedes a stale read-only preview.
+        self.local_want = None;
         if !msg.active {
             self.sync = Some(msg);
             self.failed = None;

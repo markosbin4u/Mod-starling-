@@ -322,7 +322,7 @@ impl MaterialsScreen {
     /// this is a read of state that every other part of the mod is also reading.
     fn refresh(&mut self, host: &dyn ClientHost) {
         let all = self.all_layers;
-        let server = if host.has_channel(&crate::holo::payload_id()) {
+        let server = if self.shared.has_server_placement(host) {
             let prefs = self.shared.prefs(host);
             let store = crate::session::Store::lock(&self.shared.store);
             host.local_player().and_then(|player| {

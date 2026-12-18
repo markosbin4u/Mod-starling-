@@ -130,7 +130,7 @@
     {
       "id": "schem_planner",
       "name": "Litematica",
-      "version": "0.6.1",
+      "version": "0.6.2",
       "kind": "native",
       "side": "both",
       "license": "MIT",
@@ -164,8 +164,8 @@
       "source": "mods/schem_planner",
       "readme": "mods/schem_planner/README.md",
       "package": "dist/schem_planner.smod",
-      "size": 399430,
-      "sha256": "4ea2be2acd43dd2dddd4f3d8ede8acfc4fd4fc30527a9170b122115308b67356",
+      "size": 399961,
+      "sha256": "dc713c939938d2cd8416a1f7cce3c68e8fe779048a0ce97566dfdddadf93dda0",
       "download": "https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod"
     },
     {

@@ -10,7 +10,7 @@ Unless noted in the mod description, packages target **Starling v0.9.2** (`v0.9.
 | [Frame Doctor](mods/frame_doctor/README.md) | `frame_doctor` | ⚙️ `Native` | `0.1.0` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/frame_doctor.smod) |
 | [Infinite Villager Trades](mods/infinite_trades/README.md) | `infinite_trades` | ⚙️ `Native` | `0.1.0` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/infinite_trades.smod) |
 | [Pocket Discs](mods/pocket_discs_demo/README.md) | `pocket_discs_demo` | 📦 `Content` | `0.1.0` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/pocket_discs_demo.smod) |
-| [Litematica](mods/schem_planner/README.md) | `schem_planner` | ⚙️ `Native` | `0.6.1` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
+| [Litematica](mods/schem_planner/README.md) | `schem_planner` | ⚙️ `Native` | `0.6.2` | ✅ Tested | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
 | [Starling Essentials](mods/starling_essentials/README.md) | `starling_essentials` | ⚙️ `Native` | `0.1.0` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/starling_essentials.smod) |
 | [Waylight](mods/waylight/README.md) | `waylight` | ⚙️ `Native` | `0.8.3` | 🧪 Experimental | [⬇️ Direct](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/waylight.smod) |
 
@@ -111,7 +111,7 @@ A custom music disc for Starling 0.9.3 jukeboxes.
 
 ## <img src="mods/schem_planner/icon.png" width="48" height="48" alt="Litematica icon"> Litematica
 
-`schem_planner` · v`0.6.1` · ⚙️ `Native` · `side = "both"` · MIT
+`schem_planner` · v`0.6.2` · ⚙️ `Native` · `side = "both"` · MIT
 
 Litematica — an unofficial Starling port inspired by the Litematica schematic mod (not affiliated with masa): touch-first EN/AR true-colour holograms with Balanced five-color verification, a single-layer floor ring, feet/ground alignment, a tidy /litematica (/schem) touch panel, a short phone HUD (Y progress, Need + shulkers, plain have/total items, <= 15 lines), rebindable Controls (/schemkeys), Easy Place ON by default (aim at a ghost & tap/hold Place; /litematica easy off opts out per session), and an opt-in (default OFF) Survival-fair auto-placer with fair wrong-block replacement (default ON), quiet once-per-stall pause notices and real plain items, even with an empty hand. Also works on servers without the mod: a client-only ghost build (/schemlocal) that never places or sends anything. 0.6.0 adds building a schematic from the world (/schem create: stick plus two corners, saved into config/schematics) and a file picker inside the panel.
 
@@ -133,9 +133,9 @@ Litematica — an unofficial Starling port inspired by the Litematica schematic 
 | --- | --- |
 | **Status** | ✅ Tested · Starling v0.9.1 — Android ARM64 (in-game, Compile) |
 | **Tags** | `utility`, `building`, `litematica`, `schematics`, `touch`, `bilingual` |
-| **Package** | [`dist/schem_planner.smod`](dist/schem_planner.smod) (399,430 bytes) |
+| **Package** | [`dist/schem_planner.smod`](dist/schem_planner.smod) (399,961 bytes) |
 | **Direct download** | [⬇️ `schem_planner.smod`](https://raw.githubusercontent.com/markosbin4u/Mod-starling-/main/dist/schem_planner.smod) |
-| **SHA-256** | `4ea2be2acd43dd2dddd4f3d8ede8acfc4fd4fc30527a9170b122115308b67356` |
+| **SHA-256** | `dc713c939938d2cd8416a1f7cce3c68e8fe779048a0ce97566dfdddadf93dda0` |
 | **Guide & source** | [`mods/schem_planner/README.md`](mods/schem_planner/README.md) · [`mods/schem_planner/`](mods/schem_planner/) |
 
 ---

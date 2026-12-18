@@ -150,7 +150,7 @@ impl DashboardActions for Send {
             crate::build::command(&self.0, host, row.command.ends_with(" cancel"));
             return;
         }
-        if !host.has_channel(&crate::holo::payload_id()) && self.0.holo.with_client(|st| st.local_want.is_some()) {
+        if !self.0.has_server_placement(host) && self.0.holo.with_client(|st| st.local_want.is_some()) {
             let local = match row.command {
                 "schem layer step 1" => Some("/schemlocal layer next"),
                 "schem layer step -1" => Some("/schemlocal layer prev"),

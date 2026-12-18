@@ -1068,6 +1068,8 @@ fn resolve_place_costs(
 
 #[derive(Default)]
 pub struct Store {
+    /// The local integrated-server owner, independent of payload negotiation.
+    pub integrated_owner: Option<u128>,
     pub sessions: BTreeMap<u128, Session>,
     pub saved: BTreeMap<u128, SavedPlacement>,
     pub saved_loaded: bool,
