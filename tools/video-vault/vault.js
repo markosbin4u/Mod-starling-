@@ -29,7 +29,7 @@ function render() {
     const img=document.createElement('img'); img.loading='lazy'; img.referrerPolicy='no-referrer'; img.alt='';
     const empty=document.createElement('div'); empty.className='placeholder'; empty.textContent='▶';
     const u=web(r.url); const provider=u ? source(u) : {};
-    const thumbnail=r.image || web(r.thumb)?.href || provider.thumb;
+    const thumbnail=r.image || r.cover || web(r.thumb)?.href || provider.thumb;
     if (thumbnail) { img.src=thumbnail; img.onerror=()=>img.replaceWith(empty); card.append(img); } else card.append(empty);
     const heading=document.createElement('h3'); heading.textContent=r.title; info.append(heading);
     const actions=document.createElement('div'); actions.className='actions';
@@ -37,6 +37,14 @@ function render() {
       actions.append(link('المصدر',u.href));
       if(provider.embed || provider.direct) actions.append(button('شاهد هنا',()=>play(u,provider)));
       actions.append(button('نسخ لـ Dirpy',async()=>{ try { await navigator.clipboard.writeText(u.href); window.open('https://dirpy.com/','_blank','noopener,noreferrer'); $('status').textContent='تم نسخ الرابط. الصقه في Dirpy إن كان يدعمه.'; } catch { $('status').textContent='تعذّر النسخ تلقائيًا؛ انسخ الرابط من المصدر والصقه في Dirpy.'; } }));
+      actions.append(button('استيراد غلاف',()=>{
+        const input=document.createElement('input'); input.type='file'; input.accept='image/png,image/jpeg,image/webp,image/gif';
+        input.onchange=()=>{const file=input.files[0]; if(!file)return;
+          if(!/^image\/(png|jpeg|webp|gif)$/.test(file.type)||file.size>1500000){$('status').textContent='اختر صورة مدعومة بحجم لا يتجاوز 1.5 ميغابايت.';return;}
+          const reader=new FileReader(); reader.onload=()=>save(records.map(entry=>entry.id===r.id?{...entry,cover:reader.result}:entry)); reader.readAsDataURL(file);
+        }; input.click();
+      }));
+      if(provider.metadataKey) actions.append(button('جلب الغلاف',()=>fetchCover(r.id,provider.metadataKey)));
       actions.append(button('الصورة',()=>{const value=prompt('رابط مباشر للصورة المصغرة (اتركه فارغًا للإزالة)',r.thumb || ''); if(value===null)return; const t=web(value); if(value.trim()&&!t){$('status').textContent='رابط الصورة غير صالح.';return;} save(records.map(entry=>entry.id===r.id?{...entry,thumb:t?.href}:entry));}));
     }
     actions.append(button('حذف',()=>{if(confirm('حذف من المكتبة؟'))save(records.filter(entry=>entry.id!==r.id));}));
@@ -57,12 +65,24 @@ $('add').onsubmit=async e=>{
   form.reset(); $('status').textContent='تم حفظ الرابط.';
   const metadataKey=source(u).metadataKey;
   if(!metadataKey || t) return;
+  await fetchCover(entry.id,metadataKey);
+};
+async function fetchCover(id,metadataKey) {
+  $('status').textContent='جاري البحث عن الصورة المصغرة…';
   try {
     const response=await fetch(`/api/thumbnail/${encodeURIComponent(metadataKey)}`);
+    if(!response.ok) throw new Error('Thumbnail request failed');
     const image=web((await response.json()).image);
     if(!image) throw new Error('No thumbnail');
-    if(records.some(r=>r.id===entry.id && !r.thumb)) save(records.map(r=>r.id===entry.id && !r.thumb?{...r,thumb:image.href}:r));
-  } catch { $('status').textContent='تم حفظ الرابط. لم يُرجع المصدر صورة، تقدر تضيفها بزر الصورة.'; }
+    if(records.some(r=>r.id===id) && save(records.map(r=>r.id===id?{...r,thumb:image.href,cover:undefined}:r))) $('status').textContent='تم حفظ رابط الصورة المصغّرة.';
+  } catch { $('status').textContent='لم يُرجع المصدر صورة. تقدر تستورد غلافًا من جهازك.'; }
+}
+$('open-generator').onclick=()=>{
+  const frame=document.createElement('iframe'); frame.title='Perchance'; frame.referrerPolicy='no-referrer';
+  frame.src='https://perchance.org/ai-text-to-image-generator';
+  $('generator-frame').replaceChildren(frame); $('generator').showModal();
 };
+$('close-generator').onclick=()=>$('generator').close();
+$('generator').onclose=()=>$('generator-frame').replaceChildren();
 $('images').onchange=async e=>{ for(const file of e.target.files){ if(!/^image\/(png|jpeg|webp|gif)$/.test(file.type)||file.size>1500000){$('status').textContent='اختر صورة مدعومة بحجم لا يتجاوز 1.5 ميغابايت.';continue;} const reader=new FileReader(); reader.onload=()=>save([{id:crypto.randomUUID(),image:reader.result,title:file.name},...records]); reader.readAsDataURL(file); } e.target.value=''; };
 render();
