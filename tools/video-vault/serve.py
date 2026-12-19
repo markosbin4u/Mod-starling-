@@ -91,9 +91,9 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--port', type=int, default=8770)
     args = ap.parse_args()
-    password = os.environ.get('VAULT_PASSWORD') or getpass.getpass('Vault password (12+ characters): ')
-    if len(password) < 12:
-        ap.error('Choose a password of at least 12 characters.')
+    password = os.environ.get('VAULT_PASSWORD') or getpass.getpass('Vault password: ')
+    if not password.strip():
+        ap.error('Choose a non-empty password.')
     with ThreadingHTTPServer(('127.0.0.1', args.port), Handler) as server:
         server.auth = b'Basic ' + base64.b64encode(f'owner:{password}'.encode())
         print(f'Open http://127.0.0.1:{args.port} and sign in as owner.', flush=True)

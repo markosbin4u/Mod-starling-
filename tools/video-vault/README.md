@@ -5,3 +5,5 @@ Run `python3 tools/video-vault/serve.py` on the computer that will open the vaul
 The library is browser-local, not encrypted by the login password. Keep the same browser profile, host and port; moving between origins does not move saved data. For privacy from other people using the same device, use a separate OS account or browser profile. HTTP Basic logout is browser-managed; close the private browser session to clear its login, but note that private browsing can also discard library storage.
 
 The automatic Pornhub thumbnail lookup reads public Open Graph metadata from the canonical video page, sends only the video ID, and does not follow redirects, use cookies, or bypass restrictions. If metadata or remote image loading is unavailable, enter the thumbnail URL manually. The thumbnail itself is loaded in the browser from its source. The site does not download videos.
+
+The password is set each time the server starts and is not saved. Restart to choose a new one without wiping the browser library. Short passwords are accepted for local use; use a strong password if configuring remote access.
