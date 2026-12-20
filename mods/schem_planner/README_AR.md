@@ -344,3 +344,5 @@ python3 tools/native_sdk_check.py run --mod schem_planner
 مرخّص تحت **MIT** مع حفظ نصوص الحقوق في [`NOTICE`](NOTICE) و[`LICENSE`](../../LICENSE): مبني على نواة مستقلة عن اللعبة مأخوذة عن منفذ Horizon / [Horizonmatica](https://github.com/horizon-rust/horizonmatica) (MIT)، مع الفضل في فكرة وتصميم **[Litematica](https://github.com/maruohon/litematica)** لـ **masa (maruohon)** و**Sakura-Ryoko** وتصميم الطابعة لـ **aleksilassila**. ملفات `holo*.rs` و`auto_*.rs` و`easy_*.rs` و`controls.rs` كود أصلي لـ Starling `mod_api` (MIT)؛ لم يُنسخ أي كود أو أصل من نسخة Fabric المرخّصة LGPL أو من `litematica-printer`.
 
 **0.6.2:** التحميل والتعديل من القائمة يستخدمان نفس مسار الأوامر في العالم الفردي وعلى السيرفر المدعوم. السيرفر بدون المود يبقى للمعاينة فقط.
+
+**Starling 0.9.3:** استخدم [حزمة 0.9.3](../../dist/starling-0.9.3/schem_planner.smod) ثم اضغط **Compile**. تم التحقق من الحزمة والإصدار المستهدف، وليس البناء أو اللعب على أندرويد. على سيرفر ما عليه المود، اكتب `/schemlocal` لعرض ملفات هاتفك؛ المعاينة فقط، وEasy Place وAuto Place يحتاجان المود على السيرفر.

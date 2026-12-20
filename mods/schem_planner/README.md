@@ -372,3 +372,9 @@ See [Engine notes](../../docs/ENGINE_NOTES.md#how-compile-v2-stages-a-native-mod
 **Attribution:** `src/holo.rs`, `src/holo_core.rs`, `src/auto_core.rs`, `src/auto_place.rs`, `src/easy_core.rs`, `src/easy_place.rs` and `src/controls.rs` are original Starling `mod_api` code (MIT). Verifier colours, alpha conventions and property semantics match Litematica's documented behavior via `schem_core::verify` without copying any Litematica Fabric renderer/printer code, mixins or assets; Litematica is an official mod by **masa (maruohon)** and **Sakura-Ryoko**, with printer design credit to **aleksilassila** (see [NOTICE](NOTICE)).
 
 **0.6.2:** The picker and placement controls keep the server command path for singleplayer/LAN hosts and compatible servers. Unsupported servers still offer a read-only preview.
+
+## Starling v0.9.3 and multiplayer commands
+
+The [v0.9.3 source package](../../dist/starling-0.9.3/schem_planner.smod) targets the released `e8f7d15` build. Import it and run **Options > Mods > Compile**. Packaging and pin verified; native compilation and Android gameplay are not verified for this variant.
+
+On a server without the mod, run `/schemlocal` to list the phone's files and open a read-only hologram. `/schem load` and `/litematica load` are server commands. Easy Place and Auto Place require the mod on the server too.
